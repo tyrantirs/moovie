@@ -1,0 +1,7 @@
+{
+  "/actors/page": "app/actors/page.js",
+  "/movie/[id]/page": "app/movie/[id]/page.js",
+  "/page": "app/page.js",
+  "/stream/movie/[id]/page": "app/stream/movie/[id]/page.js",
+  "/tv-shows/page": "app/tv-shows/page.js"
+}

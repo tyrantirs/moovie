@@ -1,0 +1,184 @@
+'use client';
+
+import React, { useCallback, useEffect, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { SiteHeader } from '@/components/navigation/SiteHeader';
+import { SiteFooter } from '@/components/navigation/SiteFooter';
+import { PosterCard } from '@/components/cards/PosterCard';
+import { PersonCard } from '@/components/cards/PersonCard';
+import { Button, Skeleton, Tabs } from '@/components/primitives';
+import { ErrorState } from '@/components/feedback/ErrorState';
+import { fetchMultiSearch } from '@/lib/api/search';
+import { addSearchTerm } from '@/lib/history';
+import { primeGenres } from '@/lib/genres';
+import type { SearchMovie, SearchPerson, SearchShow } from '@/types/tmdb';
+
+export function SearchView() {
+  const searchParams = useSearchParams();
+  const router = useRouter();
+  const initialQ = searchParams.get('q') || '';
+  const [query, setQuery] = useState(initialQ);
+  const [tab, setTab] = useState('all');
+  const [movies, setMovies] = useState<SearchMovie[]>([]);
+  const [tv, setTv] = useState<SearchShow[]>([]);
+  const [people, setPeople] = useState<SearchPerson[]>([]);
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(false);
+
+  useEffect(() => {
+    primeGenres();
+  }, []);
+
+  useEffect(() => {
+    setQuery(searchParams.get('q') || '');
+    setPage(1);
+  }, [searchParams]);
+
+  const run = useCallback(async (q: string, p: number) => {
+    if (!q.trim()) {
+      setMovies([]);
+      setTv([]);
+      setPeople([]);
+      return;
+    }
+    setLoading(true);
+    setError(false);
+    try {
+      const res = await fetchMultiSearch(q.trim(), p);
+      setMovies((prev) => (p === 1 ? res.movies : [...prev, ...res.movies]));
+      setTv((prev) => (p === 1 ? res.tv : [...prev, ...res.tv]));
+      setPeople((prev) => (p === 1 ? res.people : [...prev, ...res.people]));
+      setTotalPages(res.total_pages);
+    } catch {
+      setError(true);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    run(query, page);
+  }, [query, page, run]);
+
+  const onSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!query.trim()) return;
+    addSearchTerm(query.trim());
+    router.push(`/search?q=${encodeURIComponent(query.trim())}`);
+  };
+
+  const totalCount = movies.length + tv.length + people.length;
+
+  return (
+    <>
+      <SiteHeader />
+      <main id="main" className="container-lm catalog">
+        <header className="catalog__head">
+          <div>
+            <p className="eyebrow catalog__eyebrow">The Index</p>
+            <h1 className="catalog__title display">Search</h1>
+          </div>
+
+          <form onSubmit={onSubmit} className="catalog__search">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.6">
+              <circle cx="11" cy="11" r="7" />
+              <path d="m21 21-4.3-4.3" />
+            </svg>
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search movies, shows, people…"
+            />
+          </form>
+        </header>
+
+        {query.trim() && (
+          <div style={{ marginBottom: 'var(--s-6)' }}>
+            <Tabs
+              value={tab}
+              onChange={setTab}
+              tabs={[
+                { label: 'All', value: 'all', count: totalCount },
+                { label: 'Movies', value: 'movies', count: movies.length },
+                { label: 'Shows', value: 'tv', count: tv.length },
+                { label: 'People', value: 'people', count: people.length },
+              ]}
+            />
+          </div>
+        )}
+
+        {loading && page === 1 ? (
+          <div className="catalog__grid">
+            {Array.from({ length: 12 }).map((_, i) => (
+              <Skeleton key={i} shape="poster" />
+            ))}
+          </div>
+        ) : error ? (
+          <ErrorState onRetry={() => run(query, page)} />
+        ) : !query.trim() ? (
+          <div className="catalog__empty meta">Enter a title or person to search TMDB.</div>
+        ) : totalCount === 0 ? (
+          <div className="catalog__empty meta">No results found for &ldquo;{query}&rdquo;.</div>
+        ) : (
+          <>
+            <div className="catalog__grid">
+              {(tab === 'all' || tab === 'movies') &&
+                movies.map((m) => (
+                  <PosterCard
+                    key={`m-${m.id}`}
+                    id={m.id}
+                    type="movie"
+                    title={m.title || m.original_title || 'Untitled'}
+                    posterPath={m.poster_path}
+                    rating={m.vote_average}
+                    releaseDate={m.release_date}
+                    genreIds={m.genre_ids}
+                    adult={m.adult}
+                  />
+                ))}
+              {(tab === 'all' || tab === 'tv') &&
+                tv.map((s) => (
+                  <PosterCard
+                    key={`t-${s.id}`}
+                    id={s.id}
+                    type="tv"
+                    title={s.name || s.original_name || 'Untitled'}
+                    posterPath={s.poster_path}
+                    rating={s.vote_average}
+                    releaseDate={s.first_air_date}
+                    genreIds={s.genre_ids}
+                  />
+                ))}
+              {(tab === 'all' || tab === 'people') &&
+                people.map((p) => (
+                  <PersonCard
+                    key={`p-${p.id}`}
+                    id={p.id}
+                    name={p.name}
+                    profilePath={p.profile_path}
+                    department={p.known_for_department}
+                  />
+                ))}
+            </div>
+
+            {page < totalPages && (
+              <div className="catalog__pagination">
+                <Button
+                  variant="outline"
+                  loading={loading}
+                  onClick={() => setPage((p) => p + 1)}
+                >
+                  Load more
+                </Button>
+              </div>
+            )}
+          </>
+        )}
+      </main>
+      <SiteFooter />
+    </>
+  );
+}

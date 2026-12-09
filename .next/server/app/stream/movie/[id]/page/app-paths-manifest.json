@@ -1,0 +1,3 @@
+{
+  "/stream/movie/[id]/page": "app/stream/movie/[id]/page.js"
+}

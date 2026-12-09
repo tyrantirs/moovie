@@ -1,0 +1,61 @@
+import tmdbClient from '@/lib/tmdb';
+import type {
+  MovieCredit,
+  MovieDetails,
+  MovieImages,
+  MovieResponse,
+  MovieVideo,
+} from '@/types/tmdb';
+
+export async function fetchDiscoverMovies(
+  url = 'https://api.themoviedb.org/3/discover/movie'
+): Promise<MovieResponse> {
+  const res = await tmdbClient.get<MovieResponse>(url);
+  return res.data;
+}
+
+export async function fetchMovie(id: string): Promise<MovieDetails> {
+  const res = await tmdbClient.get<MovieDetails>(`3/movie/${id}`);
+  return res.data;
+}
+
+export async function fetchMovieCredits(id: string): Promise<MovieCredit> {
+  const res = await tmdbClient.get<MovieCredit>(`3/movie/${id}/credits`);
+  return res.data;
+}
+
+export async function fetchMovieImages(id: string): Promise<MovieImages> {
+  const res = await tmdbClient.get<MovieImages>(
+    `3/movie/${id}/images?include_image_language=en`
+  );
+  return res.data;
+}
+
+export async function fetchSimilarMovies(id: string): Promise<MovieResponse> {
+  const res = await tmdbClient.get<MovieResponse>(
+    `3/movie/${id}/similar?language=en-US&page=1`
+  );
+  return res.data;
+}
+
+export async function fetchMovieVideos(
+  id: string
+): Promise<{ id: string; results: MovieVideo[] }> {
+  const res = await tmdbClient.get<{ id: string; results: MovieVideo[] }>(
+    `3/movie/${id}/videos?language=en-US`
+  );
+  return res.data;
+}
+
+export async function fetchMovieReviews(id: string) {
+  const res = await tmdbClient.get<{
+    results: Array<{
+      id: string;
+      author: string;
+      content: string;
+      created_at?: string;
+      author_details?: { rating?: number | null };
+    }>;
+  }>(`3/movie/${id}/reviews?language=en-US&page=1`);
+  return res.data.results ?? [];
+}
