@@ -149,6 +149,50 @@
   }
 }
 
+.pin-input {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+
+  &__box {
+    width: 3.5rem;
+    height: 3.75rem;
+    padding: 0;
+    border-radius: var(--r-md);
+    border: 1px solid var(--rule-strong);
+    background: rgba(11, 10, 8, 0.65);
+    color: var(--bone-50);
+    font-family: var(--font-mono);
+    font-size: 1.5rem;
+    font-weight: 700;
+    line-height: 1;
+    text-align: center;
+    caret-color: var(--ember);
+    transition: border-color var(--dur-fast) var(--ease-out),
+      background-color var(--dur-fast) var(--ease-out),
+      box-shadow var(--dur-fast) var(--ease-out),
+      transform var(--dur-fast) var(--ease-out);
+
+    &:focus {
+      outline: none;
+      border-color: var(--ember);
+      background: rgba(11, 10, 8, 0.9);
+      box-shadow: 0 0 0 3px rgba(255, 90, 31, 0.16);
+    }
+
+    &:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+
+    @media (max-width: 420px) {
+      width: 3rem;
+      height: 3.25rem;
+      font-size: 1.3rem;
+    }
+  }
+}
+
 .auth-pin {
   display: flex;
   flex-direction: column;

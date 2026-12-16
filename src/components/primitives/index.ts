@@ -3,6 +3,7 @@ export { Chip } from './Chip';
 export { Dialog } from './Dialog';
 export { Drawer } from './Drawer';
 export { Pill } from './Pill';
+export { PinInput } from './PinInput';
 export { Skeleton } from './Skeleton';
 export { Spinner } from './Spinner';
 export { Tabs } from './Tabs';

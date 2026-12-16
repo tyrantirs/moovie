@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { SiteHeader } from '@/components/navigation/SiteHeader';
 import { SiteFooter } from '@/components/navigation/SiteFooter';
-import { Button } from '@/components/primitives';
+import { Button, PinInput } from '@/components/primitives';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
 
@@ -150,22 +150,8 @@ export function AuthView({ mode }: AuthViewProps) {
 
               {!isSignUp && (
                 <div className="auth-field">
-                  <label className="auth-field__label" htmlFor="auth-pin">
-                    4-digit PIN
-                  </label>
-                  <input
-                    id="auth-pin"
-                    name="pin"
-                    type="password"
-                    inputMode="numeric"
-                    autoComplete="off"
-                    required
-                    maxLength={4}
-                    placeholder="••••"
-                    className="auth-field__input"
-                    value={pin}
-                    onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
-                  />
+                  <span className="auth-field__label">4-digit PIN</span>
+                  <PinInput value={pin} onChange={setPin} ariaLabel="4-digit PIN" />
                 </div>
               )}
 

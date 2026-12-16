@@ -3,7 +3,7 @@
 import React, { useState } from 'react';
 import { SiteHeader } from '@/components/navigation/SiteHeader';
 import { SiteFooter } from '@/components/navigation/SiteFooter';
-import { Button } from '@/components/primitives';
+import { Button, PinInput } from '@/components/primitives';
 import { useAuth } from '@/context/AuthContext';
 import { useSettings } from '@/context/SettingsContext';
 import { useToast } from '@/context/ToastContext';
@@ -246,19 +246,10 @@ export function SettingsView() {
                       onChange={(e) => setLoginUsername(e.target.value)}
                     />
                   </label>
-                  <label className="settings-field">
+                  <div className="settings-field">
                     <span>4-digit PIN</span>
-                    <input
-                      type="password"
-                      inputMode="numeric"
-                      autoComplete="off"
-                      required
-                      maxLength={4}
-                      placeholder="4-digit PIN"
-                      value={loginPin}
-                      onChange={(e) => setLoginPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
-                    />
-                  </label>
+                    <PinInput value={loginPin} onChange={setLoginPin} ariaLabel="4-digit PIN" />
+                  </div>
                   <Button type="submit" variant="primary" size="md" block loading={loginLoading}>
                     Log In
                   </Button>
