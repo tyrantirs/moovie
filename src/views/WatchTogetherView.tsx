@@ -455,14 +455,13 @@ export function WatchTogetherView() {
                 </button>
                 <div className="wt-room__title-wrap">
                   <h1 className="wt-room__title">{activeRoom.mediaTitle}</h1>
-                  <div className="wt-room__badges">
-                    <span className="wt-badge wt-badge--code">{activeRoom.id}</span>
-                    {activeRoom.mediaType === 'tv' && (
+                  {activeRoom.mediaType === 'tv' && (
+                    <div className="wt-room__badges">
                       <span className="wt-badge">
                         S{activeRoom.season} E{activeRoom.episode}
                       </span>
-                    )}
-                  </div>
+                    </div>
+                  )}
                 </div>
               </div>
 
