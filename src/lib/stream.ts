@@ -123,8 +123,8 @@ export function registerDedicatedStreamResolver(resolver: DedicatedStreamResolve
 function buildVumetoSlug(title: string): string {
   return title
     .trim()
-    .replace(/[^a-zA-Z0-9]+/g, '-')
-    .replace(/^-|-$/g, '');
+    .replace(/[^a-zA-Z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '');
 }
 
 async function resolveVumetoStreamUrl(
