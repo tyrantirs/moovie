@@ -95,7 +95,7 @@ export function CommunityChat() {
         </header>
         <div className="community-chat__messages" ref={listRef} aria-live="polite">
           {messages.length === 0 ? <p className="community-chat__empty">{channel === 'general' ? 'Welcome to Moovie. Say hello!' : 'Need a hand? Ask the community.'}</p> : messages.map((message) => <article className="community-chat__message" key={message.id}>
-            <time>{new Date(message.timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</time>
+            <time>{new Date(message.timestamp).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true })}</time>
             <div><strong>{message.sender}</strong>{isKlipyUrl(message.text) ? <img className="community-chat__gif" src={message.text} alt="Shared GIF" loading="lazy" /> : <p>{message.text}</p>}</div>
           </article>)}
         </div>
