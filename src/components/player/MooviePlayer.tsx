@@ -171,7 +171,6 @@ export function MooviePlayer({
   const [activeSubLang, setActiveSubLang] = useState<string | null>(null);
   const [activeCueText, setActiveCueText] = useState<string>('');
   const [vaultMessage, setVaultMessage] = useState<string | null>(null);
-  const [customUrlInput, setCustomUrlInput] = useState('');
   const [resolving, setResolving] = useState(true);
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
@@ -235,9 +234,9 @@ export function MooviePlayer({
       }
 
       if (partner.status === 404) {
-        setVaultMessage('Title not found in vault — switch mirror below or paste a direct stream URL.');
+        setVaultMessage('This title is not available in the stream vault yet.');
       } else if (partner.status === 429) {
-        setVaultMessage('Stream rate limit reached — please wait a moment or switch mirror below.');
+        setVaultMessage('Stream rate limit reached — please wait a moment and try again.');
       }
 
       const fallbackUrl = await resolveDedicatedStreamUrl(
@@ -638,34 +637,12 @@ export function MooviePlayer({
             onClick={(e) => e.stopPropagation()}
           >
             <span className="eyebrow">Moovie Server</span>
-            <h3>{videoError ? 'Stream could not be loaded.' : 'Ready for your stream.'}</h3>
+            <h3>{videoError ? 'Stream could not be loaded.' : 'Stream unavailable.'}</h3>
             <p>
               {videoError
-                ? 'Check the stream URL or switch to another mirror below.'
-                : vaultMessage || 'Connect a dedicated stream resolver or paste a direct MP4 / HLS URL below.'}
+                ? 'Playback failed for this stream. Please try again later.'
+                : vaultMessage || 'No stream is currently available for this title.'}
             </p>
-            <form
-              className="moovie-player__url-form"
-              onSubmit={(e) => {
-                e.preventDefault();
-                const trimmed = customUrlInput.trim();
-                if (!trimmed) return;
-                setVideoError(false);
-                setStreamUrl(trimmed);
-              }}
-            >
-              <input
-                type="url"
-                className="moovie-player__url-input"
-                placeholder="https://example.com/stream.mp4"
-                value={customUrlInput}
-                onChange={(e) => setCustomUrlInput(e.target.value)}
-                aria-label="Direct stream URL"
-              />
-              <button type="submit" className="moovie-player__url-btn">
-                Load
-              </button>
-            </form>
           </div>
         )}
       </div>
