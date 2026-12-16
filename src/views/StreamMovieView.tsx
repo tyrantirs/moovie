@@ -106,6 +106,7 @@ export function StreamMovieView({ id }: { id: string }) {
               posterPath={movie.poster_path}
               mediaId={movie.id}
               mediaType="movie"
+              backHref={`/movie/${id}`}
             />
 
             <div className="container-lm stream-page__stack">

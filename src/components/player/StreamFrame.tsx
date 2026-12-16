@@ -4,6 +4,8 @@ import React, { useEffect, useRef, useState } from 'react';
 import { getWebImage } from '@/lib/image';
 import { startProgressTracking } from '@/lib/progress';
 import { useAmbientColor } from '@/hooks/useAmbientColor';
+import { isMoovieServerUrl } from '@/lib/stream';
+import { MooviePlayer } from './MooviePlayer';
 
 interface StreamFrameProps {
   embedUrl: string;
@@ -14,6 +16,9 @@ interface StreamFrameProps {
   mediaType?: 'movie' | 'tv';
   season?: number;
   episode?: number;
+  backHref?: string;
+  canNextEpisode?: boolean;
+  onNextEpisode?: () => void;
 }
 
 const LOADING_MESSAGES = [
@@ -32,7 +37,11 @@ export function StreamFrame({
   mediaType = 'movie',
   season = 0,
   episode = 0,
+  backHref,
+  canNextEpisode = false,
+  onNextEpisode,
 }: StreamFrameProps) {
+  const useMooviePlayer = isMoovieServerUrl(embedUrl);
   const rootRef = useRef<HTMLDivElement>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [hasError, setHasError] = useState(false);
@@ -80,21 +89,38 @@ export function StreamFrame({
 
       <div className="stream-frame__stage">
         <div className="stream-frame__player">
-          {embedUrl && !hasError && (
-            <iframe
-              key={`${embedUrl}-${reloadKey}`}
-              src={embedUrl}
+          {useMooviePlayer ? (
+            <MooviePlayer
               title={title}
-              className="stream-frame__iframe"
-              allow="autoplay *; fullscreen *; encrypted-media *; picture-in-picture *"
-              allowFullScreen
-              frameBorder="0"
-              onLoad={() => setIsLoading(false)}
-              onError={() => {
-                setIsLoading(false);
-                setHasError(true);
-              }}
+              backdropPath={backdropPath}
+              posterPath={posterPath}
+              mediaId={mediaId}
+              mediaType={mediaType}
+              season={season || 1}
+              episode={episode || 1}
+              backHref={backHref}
+              canNextEpisode={canNextEpisode}
+              onNextEpisode={onNextEpisode}
+              onReady={() => setIsLoading(false)}
             />
+          ) : (
+            embedUrl &&
+            !hasError && (
+              <iframe
+                key={`${embedUrl}-${reloadKey}`}
+                src={embedUrl}
+                title={title}
+                className="stream-frame__iframe"
+                allow="autoplay *; fullscreen *; encrypted-media *; picture-in-picture *"
+                allowFullScreen
+                frameBorder="0"
+                onLoad={() => setIsLoading(false)}
+                onError={() => {
+                  setIsLoading(false);
+                  setHasError(true);
+                }}
+              />
+            )
           )}
 
           {isLoading && !hasError && (

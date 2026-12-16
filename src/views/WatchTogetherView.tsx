@@ -12,7 +12,8 @@ import { fetchMovie } from '@/lib/api/movies';
 import { fetchTvShow } from '@/lib/api/tv';
 import { fetchMultiSearch } from '@/lib/api/search';
 import { getWebImage } from '@/lib/image';
-import { buildStreamUrl, getServers } from '@/lib/stream';
+import { buildStreamUrl, getServers, isMoovieServerUrl } from '@/lib/stream';
+import { MooviePlayer } from '@/components/player/MooviePlayer';
 import {
   addRoomMessage,
   createRoom,
@@ -557,15 +558,27 @@ export function WatchTogetherView() {
                     />
                   )}
                   <div className="wt-player-frame">
-                    <iframe
-                      key={`${embedUrl}-${reloadKey}`}
-                      src={embedUrl}
-                      title={activeRoom.mediaTitle}
-                      className="wt-player-frame__iframe"
-                      allow="autoplay *; fullscreen *; encrypted-media *; picture-in-picture *"
-                      allowFullScreen
-                      referrerPolicy="origin"
-                    />
+                    {isMoovieServerUrl(embedUrl) ? (
+                      <MooviePlayer
+                        title={activeRoom.mediaTitle}
+                        backdropPath={activeRoom.backdropPath}
+                        posterPath={activeRoom.posterPath}
+                        mediaId={activeRoom.mediaId}
+                        mediaType={activeRoom.mediaType}
+                        season={activeRoom.season}
+                        episode={activeRoom.episode}
+                      />
+                    ) : (
+                      <iframe
+                        key={`${embedUrl}-${reloadKey}`}
+                        src={embedUrl}
+                        title={activeRoom.mediaTitle}
+                        className="wt-player-frame__iframe"
+                        allow="autoplay *; fullscreen *; encrypted-media *; picture-in-picture *"
+                        allowFullScreen
+                        referrerPolicy="origin"
+                      />
+                    )}
                   </div>
                 </div>
 

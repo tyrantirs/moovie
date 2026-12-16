@@ -36,6 +36,7 @@ export const movieServers: Server[] = [
   { name: '111Movies', urlTemplate: 'https://player.vidlove.cc/embed/movie/{tmdbId}' },
   { name: 'CineSrc', urlTemplate: 'https://cinesrc.st/embed/movie/{tmdbId}?color=%23ff5a1f' },
   { name: 'Vidcore', urlTemplate: 'https://vidcore.io/movie/{tmdbId}?autoPlay=true&theme=ff5a1f' },
+  { name: 'Moovie Server', urlTemplate: 'moovie://movie/{tmdbId}' },
 ];
 
 export const tvServers: Server[] = [
@@ -54,7 +55,14 @@ export const tvServers: Server[] = [
   { name: '111Movies', urlTemplate: 'https://player.vidlove.cc/embed/tv/{externalId}/{season}/{episode}' },
   { name: 'CineSrc', urlTemplate: 'https://cinesrc.st/embed/tv/{externalId}?s={season}&e={episode}&color=%23ff5a1f' },
   { name: 'Vidcore', urlTemplate: 'https://vidcore.io/tv/{externalId}/{season}/{episode}?autoPlay=true&theme=ff5a1f&nextButton=true&autoNext=true' },
+  { name: 'Moovie Server', urlTemplate: 'moovie://tv/{externalId}/{season}/{episode}' },
 ];
+
+export const MOOVIE_SERVER_NAME = 'Moovie Server';
+
+export function isMoovieServerUrl(url: string | undefined | null): boolean {
+  return Boolean(url && url.startsWith('moovie://'));
+}
 
 export function getServers(type: 'movie' | 'tv' = 'movie'): Server[] {
   return type === 'movie' ? movieServers : tvServers;

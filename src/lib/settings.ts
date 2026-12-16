@@ -279,7 +279,12 @@ export function loadSettings(): AppSettings {
       ...(saved.playback || {}),
       sourcePriority:
         saved.playback?.sourcePriority?.length
-          ? saved.playback.sourcePriority
+          ? [
+              ...saved.playback.sourcePriority,
+              ...DEFAULT_SOURCE_PRIORITY.filter(
+                (name) => !saved.playback!.sourcePriority!.includes(name)
+              ),
+            ]
           : DEFAULT_SOURCE_PRIORITY,
       playerControls:
         saved.playback?.playerControls?.length
