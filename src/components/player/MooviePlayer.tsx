@@ -40,6 +40,23 @@ const SUBTITLE_FONT_MAP: Record<string, string> = {
 const QUALITY_OPTIONS: StreamQuality[] = ['auto', '360p', '480p', '720p', '1080p'];
 const SPEED_OPTIONS = [0.5, 0.75, 1, 1.25, 1.5, 2];
 
+function toPlayableUrl(url: string): string {
+  try {
+    const parsed = new URL(url);
+    const host = parsed.hostname.toLowerCase();
+    if (
+      host.endsWith('.b-cdn.net') ||
+      host === 'streamlyfun.nl' ||
+      host.endsWith('.streamlyfun.nl')
+    ) {
+      return `/api/hls?url=${encodeURIComponent(url)}`;
+    }
+  } catch {
+    // keep relative/non-URL strings as-is
+  }
+  return url;
+}
+
 function formatTime(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
   const total = Math.floor(seconds);
@@ -272,6 +289,7 @@ export function MooviePlayer({
     const video = videoRef.current;
     if (!video || !streamUrl) return;
 
+    const sourceUrl = toPlayableUrl(streamUrl);
     const isHls = /\.m3u8(\?|$)/i.test(streamUrl) || streamUrl.includes('master.m3u8');
     let hls: Hls | null = null;
 
@@ -280,7 +298,7 @@ export function MooviePlayer({
         enableWorker: true,
         lowLatencyMode: false,
       });
-      hls.loadSource(streamUrl);
+      hls.loadSource(sourceUrl);
       hls.attachMedia(video);
       hls.on(Hls.Events.MANIFEST_PARSED, () => {
         if (!settings.playback.lowDataMode) {
@@ -293,7 +311,7 @@ export function MooviePlayer({
         }
       });
     } else {
-      video.src = streamUrl;
+      video.src = sourceUrl;
       if (!settings.playback.lowDataMode) {
         video.play().catch(() => {});
       }
@@ -611,7 +629,7 @@ export function MooviePlayer({
             <track
               key={`${sub.lang}-${sub.url}`}
               kind="subtitles"
-              src={sub.url}
+              src={toPlayableUrl(sub.url)}
               srcLang={sub.lang}
               label={sub.label}
               default={sub.default}
