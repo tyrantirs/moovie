@@ -10,6 +10,7 @@ import { WatchlistProvider } from '@/context/WatchlistContext';
 import { ToastContainer } from '@/components/feedback/ToastContainer';
 import { CommandPalette } from '@/components/navigation/CommandPalette';
 import { MiniPlayer } from '@/components/player/MiniPlayer';
+import { CommunityChat } from '@/components/chat/CommunityChat';
 import { useReveal } from '@/hooks/useReveal';
 import { installAntiInspect, uninstallAntiInspect } from '@/lib/antiInspect';
 
@@ -36,6 +37,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
                   {children}
                   <CommandPalette />
                   <MiniPlayer />
+                  <CommunityChat />
                   <ToastContainer />
                 </div>
               </MiniPlayerProvider>

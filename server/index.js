@@ -12,6 +12,15 @@ import jwt from 'jsonwebtoken';
 import { WebSocketServer } from 'ws';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
+// Load deployment-only settings from server/.env without adding a runtime dependency.
+try {
+  const localEnv = fs.readFileSync(path.join(__dirname, '.env'), 'utf8');
+  for (const line of localEnv.split(/\r?\n/)) {
+    const match = line.match(/^\s*([A-Z_][A-Z0-9_]*)\s*=\s*(.*?)\s*$/);
+    if (!match || match[1] !== 'KLIPY_API_KEY' || process.env.KLIPY_API_KEY) continue;
+    process.env.KLIPY_API_KEY = match[2].replace(/^(?:"([\s\S]*)"|'([\s\S]*)')$/, (_whole, doubleQuoted, singleQuoted) => doubleQuoted ?? singleQuoted);
+  }
+} catch { /* A local env file is optional. */ }
 const PORT = Number(process.env.PORT || 4000);
 const JWT_SECRET = process.env.JWT_SECRET || 'moovie-vps-secret-change-in-prod';
 const DB_DIR = process.env.DB_DIR || path.join(__dirname, 'data');
@@ -504,6 +513,76 @@ app.delete('/api/comments/:type/:id/:commentId', (req, res) => {
 });
 
 // ── Watch Together Routes ────────────────────────────────────────────────────
+const COMMUNITY_CHANNELS = new Set(['general', 'help']);
+
+app.get('/api/community-chat/:channel/messages', (req, res) => {
+  const channel = String(req.params.channel || '').toLowerCase();
+  if (!COMMUNITY_CHANNELS.has(channel)) return res.status(404).json({ error: 'Chat channel not found.' });
+  const rows = db.prepare(
+    'SELECT * FROM wt_messages WHERE room_id = ? ORDER BY timestamp DESC LIMIT 100'
+  ).all(`CHAT_${channel.toUpperCase()}`).reverse();
+  res.json({ messages: rows.map((row) => ({
+    id: row.id,
+    channel,
+    sender: row.sender,
+    text: row.text,
+    timestamp: row.timestamp,
+  })) });
+});
+
+app.post('/api/community-chat/:channel/messages', requireAuth, (req, res) => {
+  const channel = String(req.params.channel || '').toLowerCase();
+  if (!COMMUNITY_CHANNELS.has(channel)) return res.status(404).json({ error: 'Chat channel not found.' });
+  const text = String(req.body?.text || '').trim();
+  if (!text || text.length > 400) return res.status(400).json({ error: 'Message must be between 1 and 400 characters.' });
+  if (text.startsWith('http') && !/^https:\/\/static\.klipy\.com\//i.test(text)) {
+    return res.status(400).json({ error: 'Only Klipy GIF links can be shared as media.' });
+  }
+  const message = {
+    id: `msg_${crypto.randomUUID()}`,
+    channel,
+    roomId: `CHAT_${channel.toUpperCase()}`,
+    sender: String(req.user.name || 'Guest').trim() || 'Guest',
+    text,
+    timestamp: new Date().toISOString(),
+  };
+  db.prepare('INSERT INTO wt_messages (id, room_id, sender, sender_role, text, timestamp) VALUES (?, ?, ?, ?, ?, ?)')
+    .run(message.id, message.roomId, message.sender, 'member', message.text, message.timestamp);
+  broadcastRoomEvent(message.roomId, { type: 'message_added', message });
+  res.status(201).json({ message });
+});
+
+app.get('/api/gifs/search', async (req, res) => {
+  const apiKey = process.env.KLIPY_API_KEY;
+  if (!apiKey) return res.status(503).json({ error: 'GIF search is not configured.' });
+  const query = String(req.query.q || '').trim().slice(0, 80);
+  const endpoint = query ? 'search' : 'trending';
+  const url = new URL(`https://api.klipy.com/api/v1/${encodeURIComponent(apiKey)}/gifs/${endpoint}`);
+  if (query) url.searchParams.set('q', query);
+  url.searchParams.set('per_page', '24');
+  url.searchParams.set('customer_id', 'moovieweb');
+  try {
+    const response = await fetch(url, { signal: AbortSignal.timeout(10000) });
+    if (!response.ok) return res.status(502).json({ error: 'Klipy GIF search failed.' });
+    const payload = await response.json();
+    if (!payload?.result) return res.status(502).json({ error: 'Klipy GIF search failed.' });
+    const data = payload.data;
+    const items = Array.isArray(data) ? data : (data?.items || data?.data || []);
+    const gifs = items.map((item) => {
+      const formats = item.media_formats || item.mediaFormats || item;
+      const medium = formats.md || formats.sm || formats.hd || {};
+      const small = formats.sm || formats.xs || medium;
+      const urlValue = typeof medium === 'string' ? medium : medium.gif?.url || medium.webp?.url || medium.url;
+      const previewValue = typeof small === 'string' ? small : small.webp?.url || small.gif?.url || small.url;
+      return { id: String(item.id || item.slug || urlValue || ''), title: String(item.title || item.content_description || 'GIF'), url: urlValue, preview: previewValue };
+    }).filter((gif) => gif.url && gif.url.startsWith('https://static.klipy.com/'));
+    res.set('Cache-Control', 'public, max-age=60');
+    res.json({ gifs });
+  } catch {
+    res.status(502).json({ error: 'Klipy GIF search is unavailable.' });
+  }
+});
+
 app.get('/api/rooms', (_req, res) => {
   const rows = db.prepare('SELECT * FROM wt_rooms ORDER BY updated_at DESC').all();
   res.json({ rooms: rows.map(mapRoom) });
