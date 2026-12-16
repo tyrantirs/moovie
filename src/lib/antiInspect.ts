@@ -8,7 +8,6 @@ let listeners: Array<{ target: EventTarget; type: string; handler: EventListener
 let wasOpen = false;
 
 const shouldGuard = () => {
-  if (process.env.NODE_ENV === 'production') return true;
   const flag = process.env.NEXT_PUBLIC_ANTI_INSPECT;
   return flag === 'true' || flag === '1';
 };

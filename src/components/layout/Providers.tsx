@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect } from 'react';
+import React from 'react';
 import { ToastProvider } from '@/context/ToastContext';
 import { AuthProvider } from '@/context/AuthContext';
 import { SettingsProvider } from '@/context/SettingsContext';
@@ -11,15 +11,9 @@ import { ToastContainer } from '@/components/feedback/ToastContainer';
 import { CommandPalette } from '@/components/navigation/CommandPalette';
 import { MiniPlayer } from '@/components/player/MiniPlayer';
 import { useReveal } from '@/hooks/useReveal';
-import { installAntiInspect, uninstallAntiInspect } from '@/lib/antiInspect';
 
 export function Providers({ children }: { children: React.ReactNode }) {
   useReveal();
-
-  useEffect(() => {
-    installAntiInspect();
-    return () => uninstallAntiInspect();
-  }, []);
 
   return (
     <ToastProvider>
