@@ -5,6 +5,8 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Drawer } from '@/components/primitives';
 import { useCommandPalette } from '@/context/CommandPaletteContext';
+import { useAuth } from '@/context/AuthContext';
+import { useToast } from '@/context/ToastContext';
 
 interface NavItem {
   label: string;
@@ -40,6 +42,8 @@ const primaryNav: NavItem[] = [
 export function SiteHeader() {
   const pathname = usePathname() || '/';
   const { openPalette } = useCommandPalette();
+  const { user, ready, signOut } = useAuth();
+  const { addToast } = useToast();
   const [scrolled, setScrolled] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [modKey, setModKey] = useState('Ctrl+');
@@ -57,6 +61,12 @@ export function SiteHeader() {
   const openFromDrawer = () => {
     setDrawerOpen(false);
     openPalette();
+  };
+
+  const handleSignOut = () => {
+    signOut();
+    setDrawerOpen(false);
+    addToast('Signed out.', 'info');
   };
 
   return (
@@ -101,6 +111,33 @@ export function SiteHeader() {
             </svg>
           </Link>
 
+          {ready &&
+            (user ? (
+              <div className="site-header__user">
+                <span className="site-header__avatar" aria-hidden="true">
+                  {user.name.slice(0, 1).toUpperCase()}
+                </span>
+                <span className="site-header__user-name">{user.name.split(' ')[0]}</span>
+                <button
+                  type="button"
+                  className="site-header__icon-btn site-header__logout"
+                  aria-label="Sign out"
+                  title="Sign out"
+                  onClick={handleSignOut}
+                >
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
+                    <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+                    <polyline points="16 17 21 12 16 7" />
+                    <line x1="21" y1="12" x2="9" y2="12" />
+                  </svg>
+                </button>
+              </div>
+            ) : (
+              <Link href="/sign-in" className="site-header__auth-btn">
+                Sign in
+              </Link>
+            ))}
+
           <button
             className="site-header__icon-btn site-header__menu"
             type="button"
@@ -136,6 +173,39 @@ export function SiteHeader() {
             <span className="eyebrow site-header__drawer-num">✦</span>
             <span className="site-header__drawer-label">Search &amp; Jump</span>
           </button>
+
+          {ready &&
+            (user ? (
+              <button
+                type="button"
+                className="site-header__drawer-link"
+                onClick={handleSignOut}
+              >
+                <span className="eyebrow site-header__drawer-num">→</span>
+                <span className="site-header__drawer-label">
+                  Sign out ({user.name.split(' ')[0]})
+                </span>
+              </button>
+            ) : (
+              <>
+                <Link
+                  href="/sign-in"
+                  className={`site-header__drawer-link ${pathname === '/sign-in' ? 'is-active' : ''}`}
+                  onClick={() => setDrawerOpen(false)}
+                >
+                  <span className="eyebrow site-header__drawer-num">06</span>
+                  <span className="site-header__drawer-label">Sign in</span>
+                </Link>
+                <Link
+                  href="/sign-up"
+                  className={`site-header__drawer-link ${pathname === '/sign-up' ? 'is-active' : ''}`}
+                  onClick={() => setDrawerOpen(false)}
+                >
+                  <span className="eyebrow site-header__drawer-num">07</span>
+                  <span className="site-header__drawer-label">Create account</span>
+                </Link>
+              </>
+            ))}
         </nav>
       </Drawer>
     </header>
