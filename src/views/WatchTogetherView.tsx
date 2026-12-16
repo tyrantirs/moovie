@@ -13,7 +13,6 @@ import { fetchTvShow } from '@/lib/api/tv';
 import { fetchMultiSearch } from '@/lib/api/search';
 import { getWebImage } from '@/lib/image';
 import { buildStreamUrl, getServers } from '@/lib/stream';
-import { isAdminName } from '@/lib/auth';
 import {
   addRoomMessage,
   createRoom,
@@ -632,18 +631,21 @@ export function WatchTogetherView() {
                       <span>Say hello in the chat below.</span>
                     </div>
                   ) : (
-                    messages.map((msg) =>
-                      msg.senderRole === 'system' ? (
-                        <div key={msg.id} className="wt-msg wt-msg--system">
-                          <span>{msg.text}</span>
-                        </div>
-                      ) : (
-                        <div key={msg.id} className="wt-msg">
-                          {!isAdminName(msg.sender) && (
-                            <span className="wt-msg__avatar" aria-hidden="true">
-                              {msg.sender.slice(0, 1).toUpperCase()}
-                            </span>
-                          )}
+                    messages.map((msg) => {
+                      if (msg.senderRole === 'system') {
+                        return (
+                          <div key={msg.id} className="wt-msg wt-msg--system">
+                            <span>{msg.text}</span>
+                          </div>
+                        );
+                      }
+                      const isOwn =
+                        msg.sender.trim().toLowerCase() === displayName.trim().toLowerCase();
+                      return (
+                        <div
+                          key={msg.id}
+                          className={`wt-msg ${isOwn ? 'wt-msg--own' : ''}`}
+                        >
                           <div className="wt-msg__body">
                             <div className="wt-msg__meta">
                               <span className="wt-msg__sender">{msg.sender}</span>
@@ -655,8 +657,8 @@ export function WatchTogetherView() {
                             <p className="wt-msg__text">{msg.text}</p>
                           </div>
                         </div>
-                      )
-                    )
+                      );
+                    })
                   )}
                 </div>
 
