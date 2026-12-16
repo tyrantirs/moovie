@@ -58,6 +58,7 @@ export function WatchTogetherView() {
 
   const [reloadKey, setReloadKey] = useState(0);
   const [showMediaPicker, setShowMediaPicker] = useState(false);
+  const [theatreMode, setTheatreMode] = useState(false);
 
   const [lobbySearchInput, setLobbySearchInput] = useState('');
   const [lobbySearchQuery, setLobbySearchQuery] = useState('');
@@ -272,10 +273,20 @@ export function WatchTogetherView() {
     [router]
   );
 
+  useEffect(() => {
+    if (!theatreMode) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setTheatreMode(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [theatreMode]);
+
   const leaveRoom = () => {
     setActiveRoom(null);
     setMessages([]);
     setShowMediaPicker(false);
+    setTheatreMode(false);
     apiRequest<{ rooms: WatchTogetherRoom[] }>('/api/rooms')
       .then((res) => {
         if (Array.isArray(res.rooms)) setRooms(res.rooms);
@@ -440,9 +451,25 @@ export function WatchTogetherView() {
   return (
     <>
       <SiteHeader />
-      <main id="main" className="wt-page">
+      <main id="main" className={`wt-page ${theatreMode ? 'wt-page--theatre' : ''}`}>
         {activeRoom ? (
           <div className="container-lm wt-room">
+            {theatreMode && (
+              <>
+                <div
+                  className="wt-theatre-shade"
+                  aria-hidden="true"
+                  onClick={() => setTheatreMode(false)}
+                />
+                <button
+                  type="button"
+                  className="wt-theatre-exit"
+                  onClick={() => setTheatreMode(false)}
+                >
+                  Exit Theatre Mode
+                </button>
+              </>
+            )}
             <header className="wt-room__bar">
               <div className="wt-room__bar-left">
                 <button
@@ -465,6 +492,14 @@ export function WatchTogetherView() {
               </div>
 
               <div className="wt-room__bar-actions">
+                <Button
+                  variant={theatreMode ? 'primary' : 'outline'}
+                  size="sm"
+                  aria-pressed={theatreMode}
+                  onClick={() => setTheatreMode((v) => !v)}
+                >
+                  Theatre Mode
+                </Button>
                 <Button
                   variant="outline"
                   size="sm"

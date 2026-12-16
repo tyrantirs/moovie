@@ -1,5 +1,45 @@
 .wt-page {
   padding-bottom: var(--s-9);
+
+  &--theatre {
+    .wt-stage {
+      position: relative;
+      z-index: 60;
+    }
+  }
+}
+
+.wt-theatre-shade {
+  position: fixed;
+  inset: 0;
+  z-index: 55;
+  background: rgba(0, 0, 0, 0.86);
+  backdrop-filter: blur(2px);
+  cursor: pointer;
+}
+
+.wt-theatre-exit {
+  position: fixed;
+  top: var(--s-4);
+  right: var(--s-4);
+  z-index: 65;
+  padding: 0.5rem 1rem;
+  border-radius: var(--r-pill);
+  border: 1px solid var(--rule-strong);
+  background: rgba(19, 17, 14, 0.92);
+  color: var(--bone-50);
+  font-family: var(--font-ui);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  cursor: pointer;
+  box-shadow: var(--shadow-lift);
+  transition: background-color var(--dur-fast), border-color var(--dur-fast), color var(--dur-fast);
+
+  &:hover {
+    background: var(--ember);
+    border-color: var(--ember);
+    color: var(--ink-900);
+  }
 }
 
 // ── Lobby ────────────────────────────────────────────────────────────────────
