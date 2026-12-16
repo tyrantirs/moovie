@@ -512,6 +512,68 @@ app.delete('/api/comments/:type/:id/:commentId', (req, res) => {
   res.json({ comments: listCommentsForMedia(type, id, getVoterKey(req)) });
 });
 
+app.get('/api/vumeto', async (req, res) => {
+  const mediaId = String(req.query.tmdbId || '');
+  const type = req.query.type === 'tv' ? 'tv' : 'movie';
+  const season = Math.max(1, Number(req.query.season || 1));
+  const episode = Math.max(1, Number(req.query.episode || 1));
+  if (!/^\d+$/.test(mediaId) || !Number.isSafeInteger(season) || !Number.isSafeInteger(episode)) {
+    return res.status(400).json({ error: 'Invalid Vumeto title or episode.' });
+  }
+
+  const host = req.headers['x-forwarded-host'] || req.headers.host || 'moovie.fun';
+  const proto = req.headers['x-forwarded-proto'] || 'https';
+  const parentOrigin = `${proto}://${String(host).split(',')[0].trim()}`;
+  const playerOrigin = 'https://player.vumeto.live';
+  const embedPath = type === 'movie'
+    ? `/embed/movie/${mediaId}`
+    : `/embed/tv/${mediaId}/${season}/${episode}`;
+  const embedUrl = new URL(embedPath, playerOrigin);
+  embedUrl.searchParams.set('parentOrigin', parentOrigin);
+  embedUrl.searchParams.set('autoplay', '1');
+  embedUrl.searchParams.set('muted', '0');
+
+  try {
+    const page = await fetch(embedUrl, {
+      headers: { 'User-Agent': 'Mozilla/5.0', Referer: 'https://vumeto.live/' },
+      signal: AbortSignal.timeout(12000),
+    });
+    if (!page.ok) return res.status(502).json({ error: 'Vumeto player is unavailable.' });
+    const html = await page.text();
+    const session = html.match(/<meta name="vumeto-session" content="([^"]+)"/i)?.[1];
+    if (!session) return res.status(502).json({ error: 'Vumeto did not provide a player session.' });
+
+    const resolveUrl = new URL('/_player/resolve', playerOrigin);
+    resolveUrl.searchParams.set('type', type);
+    resolveUrl.searchParams.set('id', mediaId);
+    resolveUrl.searchParams.set('provider', 'stream-library');
+    if (type === 'tv') {
+      resolveUrl.searchParams.set('season', String(season));
+      resolveUrl.searchParams.set('episode', String(episode));
+    }
+    const resolved = await fetch(resolveUrl, {
+      headers: {
+        Accept: 'application/json',
+        Origin: playerOrigin,
+        Referer: embedUrl.toString(),
+        'User-Agent': 'Mozilla/5.0',
+        'X-Vumeto-Session': session,
+      },
+      signal: AbortSignal.timeout(35000),
+    });
+    if (!resolved.ok) return res.status(502).json({ error: 'Vumeto could not resolve this episode.' });
+    const payload = await resolved.json();
+    const source = Array.isArray(payload?.sources)
+      ? payload.sources.find((item) => typeof item?.url === 'string' && item.url.startsWith('https://media.vumeto.live/') && /\.m3u8(?:\?|$)/i.test(item.url))
+      : null;
+    if (!source) return res.status(404).json({ error: 'Vumeto has no HLS source for this title.' });
+    res.set('Cache-Control', 'no-store');
+    return res.json({ success: true, streamUrl: source.url, quality: source.quality || source.label || 'auto' });
+  } catch {
+    return res.status(502).json({ error: 'Unable to reach Vumeto.' });
+  }
+});
+
 // ── Watch Together Routes ────────────────────────────────────────────────────
 const COMMUNITY_CHANNELS = new Set(['general', 'help']);
 
