@@ -299,10 +299,10 @@ app.post('/api/auth/signup', async (req, res) => {
   if (username.length < 2 || username.length > 24) {
     return res.status(400).json({ error: 'Username must be 2–24 characters.' });
   }
-  if (!/^[a-zA-Z0-9._-]+$/.test(username)) {
+  if (!/^[a-z]+$/.test(username)) {
     return res
       .status(400)
-      .json({ error: 'Username can only contain letters, numbers, dots, underscores, and hyphens.' });
+      .json({ error: 'Username must contain lowercase letters only.' });
   }
 
   const exists = db
@@ -332,7 +332,9 @@ app.post('/api/auth/signup', async (req, res) => {
 });
 
 app.post('/api/auth/signin', async (req, res) => {
-  const username = String(req.body?.username ?? req.body?.name ?? '').trim();
+  const username = String(req.body?.username ?? req.body?.name ?? '')
+    .trim()
+    .toLowerCase();
   const pin = String(req.body?.pin ?? '').trim();
   if (!username || !pin) {
     return res.status(400).json({ error: 'Please enter your username and PIN.' });

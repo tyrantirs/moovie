@@ -78,7 +78,7 @@ export function AuthView({ mode }: AuthViewProps) {
             </h1>
             <p className="auth-card__sub">
               {isSignUp
-                ? "Pick a username. We'll give you a 4-digit PIN to remember."
+                ? "Pick a lowercase username. We'll give you a 4-digit PIN to remember."
                 : 'Enter your username and PIN to return to your screening room.'}
             </p>
           </div>
@@ -141,10 +141,21 @@ export function AuthView({ mode }: AuthViewProps) {
                   type="text"
                   autoComplete="username"
                   required
-                  placeholder={isSignUp ? 'Choose a username' : 'Enter your username'}
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  maxLength={24}
+                  placeholder={isSignUp ? 'Choose a lowercase username' : 'Enter your username'}
                   className="auth-field__input"
                   value={username}
-                  onChange={(e) => setUsername(e.target.value)}
+                  onChange={(e) =>
+                    setUsername(
+                      e.target.value
+                        .toLowerCase()
+                        .replace(/[^a-z]/g, '')
+                        .slice(0, 24)
+                    )
+                  }
                 />
               </div>
 

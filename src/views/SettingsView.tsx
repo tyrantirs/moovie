@@ -240,10 +240,21 @@ export function SettingsView() {
                     <input
                       type="text"
                       autoComplete="username"
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      spellCheck={false}
+                      maxLength={24}
                       required
                       placeholder="Enter your username"
                       value={loginUsername}
-                      onChange={(e) => setLoginUsername(e.target.value)}
+                      onChange={(e) =>
+                        setLoginUsername(
+                          e.target.value
+                            .toLowerCase()
+                            .replace(/[^a-z]/g, '')
+                            .slice(0, 24)
+                        )
+                      }
                     />
                   </label>
                   <div className="settings-field">
