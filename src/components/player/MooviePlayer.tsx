@@ -172,6 +172,8 @@ export function MooviePlayer({
   const [activeCueText, setActiveCueText] = useState<string>('');
   const [vaultMessage, setVaultMessage] = useState<string | null>(null);
   const [resolving, setResolving] = useState(true);
+  const [checkingServer, setCheckingServer] = useState<'Arceus' | 'Zekrom' | null>('Arceus');
+  const [activeServer, setActiveServer] = useState<'arceus' | 'zekrom'>('arceus');
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
@@ -192,6 +194,8 @@ export function MooviePlayer({
     if (fallbackAttemptedRef.current || fallbackResolvingRef.current) return;
     fallbackAttemptedRef.current = true;
     fallbackResolvingRef.current = true;
+    setCheckingServer('Zekrom');
+    setResolving(true);
     try {
       const fallbackUrl = await resolveDedicatedStreamUrl(
         mediaId,
@@ -202,6 +206,7 @@ export function MooviePlayer({
         releaseYear
       );
       if (fallbackUrl && fallbackUrl !== streamUrl) {
+        setActiveServer('zekrom');
         setVideoError(false);
         setStreamUrl(fallbackUrl);
       } else {
@@ -211,6 +216,8 @@ export function MooviePlayer({
       setVideoError(true);
     } finally {
       fallbackResolvingRef.current = false;
+      setCheckingServer(null);
+      setResolving(false);
     }
   }, [mediaId, mediaType, season, episode, title, releaseYear, streamUrl]);
 
@@ -234,6 +241,7 @@ export function MooviePlayer({
     fallbackAttemptedRef.current = false;
     fallbackResolvingRef.current = false;
     setResolving(true);
+    setCheckingServer('Arceus');
     setVideoError(false);
     setIsPlaying(false);
     setCurrentTime(0);
@@ -250,6 +258,7 @@ export function MooviePlayer({
       if (cancelled) return;
 
       if (partner.data?.success && partner.data.streamUrl) {
+        setActiveServer('arceus');
         setStreamUrl(partner.data.streamUrl);
         setQualitySources(partner.data.qualitySources || []);
         setActiveQualityLabel(partner.data.qualitySources?.[0]?.label || partner.data.quality || null);
@@ -270,6 +279,7 @@ export function MooviePlayer({
       }
 
       fallbackAttemptedRef.current = true;
+      setCheckingServer('Zekrom');
       const fallbackUrl = await resolveDedicatedStreamUrl(
         mediaId,
         mediaType,
@@ -279,6 +289,7 @@ export function MooviePlayer({
         releaseYear
       );
       if (!cancelled) {
+        if (fallbackUrl) setActiveServer('zekrom');
         setStreamUrl(fallbackUrl);
       }
     }
@@ -290,6 +301,7 @@ export function MooviePlayer({
       .finally(() => {
         if (!cancelled) {
           setResolving(false);
+          setCheckingServer(null);
           onReady?.();
         }
       });
@@ -298,6 +310,49 @@ export function MooviePlayer({
       cancelled = true;
     };
   }, [mediaId, mediaType, season, episode, title, releaseYear, settings.playback.autoEnableSubtitles, onReady]);
+
+  const selectServer = async (server: 'arceus' | 'zekrom') => {
+    if (server === activeServer && streamUrl && !videoError) return;
+    setResolving(true);
+    setCheckingServer(server === 'arceus' ? 'Arceus' : 'Zekrom');
+    setVideoError(false);
+    setVaultMessage(null);
+    fallbackAttemptedRef.current = server === 'zekrom';
+    try {
+      if (server === 'arceus') {
+        const partner = await fetchPartnerStream(mediaId, mediaType, season, episode);
+        if (partner.data?.success && partner.data.streamUrl) {
+          setActiveServer('arceus');
+          setQualitySources(partner.data.qualitySources || []);
+          setActiveQualityLabel(partner.data.qualitySources?.[0]?.label || partner.data.quality || null);
+          setSubtitleTracks(partner.data.subtitles || []);
+          setStreamUrl(partner.data.streamUrl);
+          return;
+        }
+        setVaultMessage(partner.data?.error || 'Arceus has no stream for this title.');
+        setVideoError(true);
+        return;
+      }
+
+      const url = await resolveDedicatedStreamUrl(mediaId, mediaType, season, episode, title, releaseYear);
+      if (url) {
+        setActiveServer('zekrom');
+        setQualitySources([]);
+        setActiveQualityLabel(null);
+        setSubtitleTracks([]);
+        setStreamUrl(url);
+      } else {
+        setVaultMessage('Zekrom has no stream for this title.');
+        setVideoError(true);
+      }
+    } catch {
+      setVaultMessage(`${server === 'arceus' ? 'Arceus' : 'Zekrom'} could not load this title.`);
+      setVideoError(true);
+    } finally {
+      setResolving(false);
+      setCheckingServer(null);
+    }
+  };
 
   useEffect(() => {
     const video = videoRef.current;
@@ -651,6 +706,13 @@ export function MooviePlayer({
         </video>
       )}
 
+      {resolving && checkingServer && (
+        <div className="moovie-player__checking" role="status" aria-live="polite">
+          <span className="moovie-player__checking-spinner" aria-hidden="true" />
+          <span>Checking {checkingServer}</span>
+        </div>
+      )}
+
       <div
         className="moovie-player__surface"
         onClick={togglePlay}
@@ -718,6 +780,14 @@ export function MooviePlayer({
           aria-label="Player settings"
           onClick={(e) => e.stopPropagation()}
         >
+          <div className="moovie-player__popover-group">
+            <span className="moovie-player__popover-label">Server</span>
+            <div className="moovie-player__popover-pills">
+              <button type="button" className={`moovie-player__pill ${activeServer === 'arceus' ? 'is-active' : ''}`} onClick={() => void selectServer('arceus')}>Arceus</button>
+              <button type="button" className={`moovie-player__pill ${activeServer === 'zekrom' ? 'is-active' : ''}`} onClick={() => void selectServer('zekrom')}>Zekrom</button>
+            </div>
+          </div>
+
           <div className="moovie-player__popover-group">
             <span className="moovie-player__popover-label">Quality</span>
             <div className="moovie-player__popover-pills">
