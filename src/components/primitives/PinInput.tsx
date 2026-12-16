@@ -21,12 +21,12 @@ export function PinInput({
 }: PinInputProps) {
   const inputsRef = useRef<Array<HTMLInputElement | null>>([]);
   const digits = Array.from({ length }, (_, index) => value[index] ?? '');
-  const activeIndex = Math.min(value.length, length - 1);
 
   const focusBox = (index: number) => {
     const target = Math.max(0, Math.min(index, length - 1));
-    inputsRef.current[target]?.focus();
-    inputsRef.current[target]?.select();
+    const input = inputsRef.current[target];
+    input?.focus();
+    input?.select();
   };
 
   const applyDigits = (index: number, raw: string) => {
@@ -35,24 +35,32 @@ export function PinInput({
       if (index < value.length) {
         const next = value.slice(0, index) + value.slice(index + 1);
         onChange(next);
-        focusBox(Math.min(index, Math.max(0, next.length - 1)));
+        focusBox(index);
       }
       return;
     }
 
-    const base = index < value.length ? value.slice(0, index) : value;
-    const next = (base + numeric).slice(0, length);
+    const next =
+      index < value.length
+        ? (value.slice(0, index) + numeric + value.slice(index + numeric.length)).slice(0, length)
+        : (value + numeric).slice(0, length);
     onChange(next);
-    focusBox(next.length >= length ? length - 1 : next.length);
+    focusBox(Math.min(index + numeric.length, length - 1));
   };
 
   const handleKeyDown = (index: number, e: React.KeyboardEvent<HTMLInputElement>) => {
     if (e.key === 'Backspace') {
       e.preventDefault();
-      if (value.length === 0) return;
-      const next = value.slice(0, -1);
-      onChange(next);
-      focusBox(Math.min(next.length, length - 1));
+      if (!value.length) return;
+      if (index < value.length) {
+        const next = value.slice(0, index) + value.slice(index + 1);
+        onChange(next);
+        focusBox(index);
+      } else {
+        const next = value.slice(0, -1);
+        onChange(next);
+        focusBox(Math.min(next.length, length - 1));
+      }
       return;
     }
     if (e.key === 'ArrowLeft') {
@@ -71,7 +79,7 @@ export function PinInput({
     const numeric = e.clipboardData.getData('text').replace(/\D/g, '').slice(0, length);
     if (!numeric) return;
     onChange(numeric);
-    focusBox(numeric.length >= length ? length - 1 : numeric.length);
+    focusBox(Math.min(numeric.length, length - 1));
   };
 
   return (
@@ -92,9 +100,7 @@ export function PinInput({
           disabled={disabled}
           autoFocus={autoFocus && index === 0}
           value={digit}
-          onFocus={() => {
-            if (index !== activeIndex) focusBox(activeIndex);
-          }}
+          onFocus={(e) => e.currentTarget.select()}
           onChange={(e) => applyDigits(index, e.target.value)}
           onKeyDown={(e) => handleKeyDown(index, e)}
           onPaste={handlePaste}
