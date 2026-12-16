@@ -209,6 +209,64 @@ export async function resolveDedicatedStreamUrl(
   return exact ? exact.url : sorted[sorted.length - 1].url;
 }
 
+export interface StreamSubtitleTrack {
+  label: string;
+  lang: string;
+  url: string;
+  default?: boolean;
+}
+
+export interface StreamQualitySource {
+  height: number;
+  label: string;
+  streamUrl: string;
+  quality: string;
+}
+
+export interface PartnerStreamResponse {
+  success: boolean;
+  mode?: 'hls' | string;
+  expiresIn?: number;
+  streamUrl?: string;
+  quality?: string;
+  qualitySources?: StreamQualitySource[];
+  audioLanguage?: string;
+  hasDub?: boolean;
+  subtitles?: StreamSubtitleTrack[];
+  thumbnail?: string;
+  error?: string;
+}
+
+export async function fetchPartnerStream(
+  mediaId: string | number,
+  type: 'movie' | 'tv' | 'anime' = 'movie',
+  season = 1,
+  episode = 1
+): Promise<{ data: PartnerStreamResponse | null; status: number }> {
+  const params = new URLSearchParams({
+    tmdbId: String(mediaId),
+    type,
+  });
+  if (type === 'tv' || type === 'anime') {
+    params.set('season', String(Math.max(1, season)));
+    params.set('episode', String(Math.max(1, episode)));
+  }
+
+  try {
+    const res = await fetch(`/api/watch?${params.toString()}`, {
+      method: 'GET',
+      headers: { Accept: 'application/json' },
+    });
+    const json = (await res.json().catch(() => null)) as PartnerStreamResponse | null;
+    if (!res.ok || !json?.success || !json.streamUrl) {
+      return { data: json, status: res.status };
+    }
+    return { data: json, status: res.status };
+  } catch {
+    return { data: null, status: 0 };
+  }
+}
+
 export function buildStreamUrl(
   mediaId: string | number,
   type: 'movie' | 'tv' = 'movie',
