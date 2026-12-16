@@ -270,7 +270,7 @@ export function SettingsView() {
               <div className="settings-connections">
                 <div className="settings-conn-row">
                   <div>
-                    <h3>Connect Febbox account for Aurora</h3>
+                    <h3>Connect Febbox</h3>
                     <p>Connect your free Febbox account to get Extra streams with wide catalog &amp; 4K</p>
                   </div>
                   <Button
