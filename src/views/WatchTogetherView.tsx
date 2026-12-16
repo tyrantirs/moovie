@@ -54,7 +54,7 @@ export function WatchTogetherView() {
   const [messages, setMessages] = useState<WatchTogetherMessage[]>([]);
 
   const [chatInput, setChatInput] = useState('');
-  const chatEndRef = useRef<HTMLDivElement>(null);
+  const chatMessagesRef = useRef<HTMLDivElement>(null);
 
   const [reloadKey, setReloadKey] = useState(0);
   const [showMediaPicker, setShowMediaPicker] = useState(false);
@@ -213,7 +213,9 @@ export function WatchTogetherView() {
   }, [activeRoom?.id]);
 
   useEffect(() => {
-    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    const el = chatMessagesRef.current;
+    if (!el) return;
+    el.scrollTop = el.scrollHeight;
   }, [messages.length, activeRoom?.id]);
 
   useEffect(() => {
@@ -623,7 +625,7 @@ export function WatchTogetherView() {
                   <span className="wt-chat__title">Live Chat</span>
                 </div>
 
-                <div className="wt-chat__messages">
+                <div className="wt-chat__messages" ref={chatMessagesRef}>
                   {messages.length === 0 ? (
                     <div className="wt-chat__empty">
                       <p>No messages yet.</p>
@@ -654,7 +656,6 @@ export function WatchTogetherView() {
                       )
                     )
                   )}
-                  <div ref={chatEndRef} />
                 </div>
 
                 <form className="wt-chat__form" onSubmit={handleSendChat}>
