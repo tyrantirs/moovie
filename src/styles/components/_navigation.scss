@@ -57,18 +57,26 @@
     line-height: 1;
   }
 
-  &__name {
+  &__mark-text {
     font-family: var(--font-display);
-    font-weight: 500;
-    font-size: var(--fs-lg);
-    letter-spacing: var(--ls-tight);
-    font-variation-settings: 'opsz' 72, 'SOFT' 40;
-  }
+    font-weight: 800;
+    font-size: 1.85rem;
+    letter-spacing: -0.06em;
+    line-height: 1;
+    color: var(--bone-50);
+    background: linear-gradient(135deg, #ff5a1f 0%, #ff8a00 100%);
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    text-transform: lowercase;
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    padding-right: 2px;
+    transition: transform var(--dur-fast) var(--ease-out);
 
-  &__kicker {
-    margin-top: 3px;
-    color: var(--bone-400);
-    font-size: 0.625rem;
+    &:hover {
+      transform: scale(1.05);
+    }
   }
 
   &__nav {

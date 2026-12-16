@@ -62,10 +62,9 @@ export function SiteHeader() {
   return (
     <header className={`site-header ${scrolled ? 'is-scrolled' : ''}`}>
       <div className="container-lm site-header__inner">
-        <Link href="/" className="site-header__logo" aria-label="Moovie home">
+        <Link href="/" className="site-header__logo" aria-label="moovie home">
           <span className="site-header__wordmark">
-            <span className="site-header__name">Moovie</span>
-            <span className="site-header__kicker eyebrow">A Cinema Periodical</span>
+            <span className="site-header__mark-text">moovie</span>
           </span>
         </Link>
 
