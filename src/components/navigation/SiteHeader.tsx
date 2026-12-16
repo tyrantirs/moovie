@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Drawer } from '@/components/primitives';
@@ -37,12 +37,11 @@ const primaryNav: NavItem[] = [
     match: (p) => p === '/actors' || p.startsWith('/actor/'),
     num: 4,
   },
-  { label: 'Watchlist', path: '/watchlist', match: (p) => p === '/watchlist', num: 5 },
   {
     label: 'Watch Together',
     path: '/watch-together',
     match: (p) => p.startsWith('/watch-together'),
-    num: 6,
+    num: 5,
   },
 ];
 
@@ -53,6 +52,8 @@ export function SiteHeader() {
   const { addToast } = useToast();
   const [scrolled, setScrolled] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const profileRef = useRef<HTMLDivElement>(null);
   const [modKey, setModKey] = useState('Ctrl+');
 
   useEffect(() => {
@@ -65,6 +66,30 @@ export function SiteHeader() {
     return () => window.removeEventListener('scroll', onScroll);
   }, []);
 
+  useEffect(() => {
+    setProfileOpen(false);
+  }, [pathname]);
+
+  useEffect(() => {
+    if (!profileOpen) return;
+    const onPointerDown = (event: MouseEvent | TouchEvent) => {
+      if (!profileRef.current?.contains(event.target as Node)) {
+        setProfileOpen(false);
+      }
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setProfileOpen(false);
+    };
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('touchstart', onPointerDown);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('touchstart', onPointerDown);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [profileOpen]);
+
   const openFromDrawer = () => {
     setDrawerOpen(false);
     openPalette();
@@ -73,6 +98,7 @@ export function SiteHeader() {
   const handleSignOut = () => {
     signOut();
     setDrawerOpen(false);
+    setProfileOpen(false);
     addToast('Signed out.', 'info');
   };
 
@@ -112,47 +138,85 @@ export function SiteHeader() {
             <kbd className="site-header__search-kbd">{modKey}K</kbd>
           </button>
 
-          <Link href="/watchlist" className="site-header__icon-btn" aria-label="Watchlist">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
-              <path d="M19 21 12 16l-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z" />
-            </svg>
-          </Link>
-
-          <Link href="/settings" className="site-header__icon-btn" aria-label="Settings" title="Settings">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
-              <circle cx="12" cy="12" r="3" />
-              <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
-            </svg>
-          </Link>
-
-          {ready &&
-            (user ? (
-              <div className="site-header__user">
-                {!isAdminName(user.name) && (
-                  <span className="site-header__avatar" aria-hidden="true">
-                    {user.name.slice(0, 1).toUpperCase()}
-                  </span>
+          {ready && (
+            <div className="site-header__profile" ref={profileRef}>
+              <button
+                type="button"
+                className={`site-header__auth-btn site-header__profile-btn ${profileOpen ? 'is-open' : ''}`}
+                aria-haspopup="menu"
+                aria-expanded={profileOpen}
+                onClick={() => setProfileOpen((open) => !open)}
+              >
+                {user ? (
+                  <>
+                    {!isAdminName(user.name) && (
+                      <span className="site-header__avatar" aria-hidden="true">
+                        {user.name.slice(0, 1).toUpperCase()}
+                      </span>
+                    )}
+                    <span>{user.name.split(' ')[0]}</span>
+                  </>
+                ) : (
+                  'Profile'
                 )}
-                <span className="site-header__user-name">{user.name.split(' ')[0]}</span>
-                <button
-                  type="button"
-                  className="site-header__icon-btn site-header__logout"
-                  aria-label="Sign out"
-                  title="Sign out"
-                  onClick={handleSignOut}
-                >
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
-                    <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
-                    <polyline points="16 17 21 12 16 7" />
-                    <line x1="21" y1="12" x2="9" y2="12" />
-                  </svg>
-                </button>
-              </div>
-            ) : (
-              <Link href="/sign-in" className="site-header__auth-btn">
-                Sign in
-              </Link>
-            ))}
+              </button>
+
+              {profileOpen && (
+                <div className="site-header__profile-menu" role="menu">
+                  {user && (
+                    <div className="site-header__profile-who">
+                      Signed in as <strong>{user.name}</strong>
+                    </div>
+                  )}
+                  <Link
+                    href="/watchlist"
+                    role="menuitem"
+                    className={`site-header__profile-item ${pathname === '/watchlist' ? 'is-active' : ''}`}
+                    onClick={() => setProfileOpen(false)}
+                  >
+                    Watchlist
+                  </Link>
+                  <Link
+                    href="/settings"
+                    role="menuitem"
+                    className={`site-header__profile-item ${pathname === '/settings' ? 'is-active' : ''}`}
+                    onClick={() => setProfileOpen(false)}
+                  >
+                    Settings
+                  </Link>
+                  {user ? (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="site-header__profile-item site-header__profile-item--signout"
+                      onClick={handleSignOut}
+                    >
+                      Sign out
+                    </button>
+                  ) : (
+                    <>
+                      <Link
+                        href="/sign-in"
+                        role="menuitem"
+                        className={`site-header__profile-item ${pathname === '/sign-in' ? 'is-active' : ''}`}
+                        onClick={() => setProfileOpen(false)}
+                      >
+                        Sign in
+                      </Link>
+                      <Link
+                        href="/sign-up"
+                        role="menuitem"
+                        className={`site-header__profile-item ${pathname === '/sign-up' ? 'is-active' : ''}`}
+                        onClick={() => setProfileOpen(false)}
+                      >
+                        Create account
+                      </Link>
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
 
           <button
             className="site-header__icon-btn site-header__menu"
@@ -190,47 +254,56 @@ export function SiteHeader() {
             <span className="site-header__drawer-label">Search &amp; Jump</span>
           </button>
 
-          <Link
-            href="/settings"
-            className={`site-header__drawer-link ${pathname === '/settings' ? 'is-active' : ''}`}
-            onClick={() => setDrawerOpen(false)}
-          >
-            <span className="eyebrow site-header__drawer-num">⚙</span>
-            <span className="site-header__drawer-label">Settings</span>
-          </Link>
-
-          {ready &&
-            (user ? (
-              <button
-                type="button"
-                className="site-header__drawer-link"
-                onClick={handleSignOut}
-              >
-                <span className="eyebrow site-header__drawer-num">→</span>
-                <span className="site-header__drawer-label">
-                  Sign out ({user.name.split(' ')[0]})
-                </span>
-              </button>
-            ) : (
-              <>
+          {ready && (
+            <details className="site-header__drawer-profile">
+              <summary className="site-header__drawer-link site-header__drawer-summary">
+                <span className="eyebrow site-header__drawer-num">06</span>
+                <span className="site-header__drawer-label">Profile</span>
+              </summary>
+              <div className="site-header__drawer-sub">
                 <Link
-                  href="/sign-in"
-                  className={`site-header__drawer-link ${pathname === '/sign-in' ? 'is-active' : ''}`}
+                  href="/watchlist"
+                  className={`site-header__drawer-sublink ${pathname === '/watchlist' ? 'is-active' : ''}`}
                   onClick={() => setDrawerOpen(false)}
                 >
-                  <span className="eyebrow site-header__drawer-num">06</span>
-                  <span className="site-header__drawer-label">Sign in</span>
+                  Watchlist
                 </Link>
                 <Link
-                  href="/sign-up"
-                  className={`site-header__drawer-link ${pathname === '/sign-up' ? 'is-active' : ''}`}
+                  href="/settings"
+                  className={`site-header__drawer-sublink ${pathname === '/settings' ? 'is-active' : ''}`}
                   onClick={() => setDrawerOpen(false)}
                 >
-                  <span className="eyebrow site-header__drawer-num">07</span>
-                  <span className="site-header__drawer-label">Create account</span>
+                  Settings
                 </Link>
-              </>
-            ))}
+                {user ? (
+                  <button
+                    type="button"
+                    className="site-header__drawer-sublink"
+                    onClick={handleSignOut}
+                  >
+                    Sign out ({user.name.split(' ')[0]})
+                  </button>
+                ) : (
+                  <>
+                    <Link
+                      href="/sign-in"
+                      className={`site-header__drawer-sublink ${pathname === '/sign-in' ? 'is-active' : ''}`}
+                      onClick={() => setDrawerOpen(false)}
+                    >
+                      Sign in
+                    </Link>
+                    <Link
+                      href="/sign-up"
+                      className={`site-header__drawer-sublink ${pathname === '/sign-up' ? 'is-active' : ''}`}
+                      onClick={() => setDrawerOpen(false)}
+                    >
+                      Create account
+                    </Link>
+                  </>
+                )}
+              </div>
+            </details>
+          )}
         </nav>
       </Drawer>
     </header>
