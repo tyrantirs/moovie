@@ -123,8 +123,12 @@ export function StreamTVShowView({
             <ArrowLeftLongIcon size={16} />
             <span>Back to series</span>
           </Link>
-          <Button variant="outline" size="sm" href="https://www.watchparty.me/">
-            Watch Party
+          <Button
+            variant="outline"
+            size="sm"
+            to={`/watch-together?type=tv&id=${id}&season=${season}&episode=${episode}`}
+          >
+            Watch Together
           </Button>
         </div>
 

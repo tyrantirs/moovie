@@ -37,6 +37,12 @@ const primaryNav: NavItem[] = [
     num: 4,
   },
   { label: 'Watchlist', path: '/watchlist', match: (p) => p === '/watchlist', num: 5 },
+  {
+    label: 'Watch Together',
+    path: '/watch-together',
+    match: (p) => p.startsWith('/watch-together'),
+    num: 6,
+  },
 ];
 
 export function SiteHeader() {

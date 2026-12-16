@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation';
 import { getWebImage } from '@/lib/image';
 import { genreName } from '@/lib/genres';
 import { useWatchlist } from '@/context/WatchlistContext';
+import { WatchTogetherIcon } from '@/components/svg/Icons';
 
 interface PosterCardProps {
   id: number | string;
@@ -129,6 +130,19 @@ export function PosterCard({
                 <path d="m5 13 4 4L19 7" />
               </svg>
             )}
+          </button>
+          <button
+            type="button"
+            className="poster-card__peek-btn"
+            aria-label={`Watch ${title} together`}
+            title="Watch Together"
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              router.push(`/watch-together?type=${type}&id=${id}`);
+            }}
+          >
+            <WatchTogetherIcon size={16} />
           </button>
         </div>
       </div>

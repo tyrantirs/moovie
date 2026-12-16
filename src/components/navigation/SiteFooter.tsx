@@ -21,6 +21,7 @@ const columns: FooterCol[] = [
       { label: 'TV Shows', href: '/tv-shows' },
       { label: 'Actors', href: '/actors' },
       { label: 'Watchlist', href: '/watchlist' },
+      { label: 'Watch Together', href: '/watch-together' },
     ],
   },
   {

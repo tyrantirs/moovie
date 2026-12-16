@@ -1,0 +1,669 @@
+'use client';
+
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import { SiteHeader } from '@/components/navigation/SiteHeader';
+import { SiteFooter } from '@/components/navigation/SiteFooter';
+import { Button } from '@/components/primitives';
+import { useAuth } from '@/context/AuthContext';
+import { useToast } from '@/context/ToastContext';
+import { fetchMovie } from '@/lib/api/movies';
+import { fetchTvShow } from '@/lib/api/tv';
+import { fetchMultiSearch } from '@/lib/api/search';
+import { getWebImage } from '@/lib/image';
+import { buildStreamUrl, getServers } from '@/lib/stream';
+import {
+  addRoomMessage,
+  createRoom,
+  getRoomById,
+  getRoomMessages,
+  getRooms,
+  saveRoom,
+  subscribeWatchTogether,
+  type WatchTogetherMessage,
+  type WatchTogetherRoom,
+} from '@/lib/watchTogether';
+
+interface PickerItem {
+  id: number;
+  type: 'movie' | 'tv';
+  title: string;
+  year: string;
+  posterPath?: string;
+}
+
+const PAGE_SIZE = 20;
+
+function formatTime(iso: string): string {
+  try {
+    return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  } catch {
+    return '';
+  }
+}
+
+export function WatchTogetherView() {
+  const router = useRouter();
+  const { user } = useAuth();
+  const { addToast } = useToast();
+
+  const [rooms, setRooms] = useState<WatchTogetherRoom[]>([]);
+  const [activeRoom, setActiveRoom] = useState<WatchTogetherRoom | null>(null);
+  const [messages, setMessages] = useState<WatchTogetherMessage[]>([]);
+
+  const [chatInput, setChatInput] = useState('');
+  const chatEndRef = useRef<HTMLDivElement>(null);
+
+  const [reloadKey, setReloadKey] = useState(0);
+  const [showMediaPicker, setShowMediaPicker] = useState(false);
+
+  const [lobbySearchInput, setLobbySearchInput] = useState('');
+  const [lobbySearchQuery, setLobbySearchQuery] = useState('');
+  const [page, setPage] = useState(1);
+
+  const [searchQuery, setSearchQuery] = useState('');
+  const [searchResults, setSearchResults] = useState<PickerItem[]>([]);
+  const [searching, setSearching] = useState(false);
+
+  const displayName = user?.name || 'Guest';
+
+  useEffect(() => {
+    setRooms(getRooms());
+
+    if (typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const roomParam = params.get('room');
+    const typeParam = params.get('type');
+    const idParam = params.get('id');
+    const seasonParam = Number(params.get('season') || '1') || 1;
+    const episodeParam = Number(params.get('episode') || '1') || 1;
+
+    if (roomParam) {
+      const found = getRoomById(roomParam);
+      if (found) {
+        setActiveRoom(found);
+        setMessages(getRoomMessages(found.id));
+      } else {
+        addToast(`Room "${roomParam}" was not found.`, 'warning');
+      }
+      return;
+    }
+
+    if (idParam && (typeParam === 'movie' || typeParam === 'tv')) {
+      const host = user?.name || 'Host';
+      (async () => {
+        try {
+          if (typeParam === 'movie') {
+            const m = await fetchMovie(idParam);
+            const created = createRoom({
+              title: m.title,
+              hostName: host,
+              isPublic: true,
+              mediaType: 'movie',
+              mediaId: String(m.id),
+              mediaTitle: m.title,
+              posterPath: m.poster_path || undefined,
+              backdropPath: m.backdrop_path || undefined,
+            });
+            setRooms(getRooms());
+            setActiveRoom(created);
+            setMessages(getRoomMessages(created.id));
+            router.replace(`/watch-together?room=${created.id}`);
+          } else {
+            const tv = await fetchTvShow(idParam);
+            const created = createRoom({
+              title: tv.name,
+              hostName: host,
+              isPublic: true,
+              mediaType: 'tv',
+              mediaId: String(tv.id),
+              mediaTitle: tv.name,
+              posterPath: tv.poster_path || undefined,
+              backdropPath: tv.backdrop_path || undefined,
+              season: seasonParam,
+              episode: episodeParam,
+            });
+            setRooms(getRooms());
+            setActiveRoom(created);
+            setMessages(getRoomMessages(created.id));
+            router.replace(`/watch-together?room=${created.id}`);
+          }
+        } catch {
+          addToast('Could not load title for Watch Together.', 'error');
+        }
+      })();
+    }
+  }, [addToast, router, user?.name]);
+
+  useEffect(() => {
+    return subscribeWatchTogether((event) => {
+      if (event.type === 'room_updated') {
+        setRooms(getRooms());
+        setActiveRoom((prev) =>
+          prev && prev.id.toUpperCase() === event.room.id.toUpperCase() ? event.room : prev
+        );
+      } else if (event.type === 'message_added') {
+        setActiveRoom((prev) => {
+          if (prev && prev.id.toUpperCase() === event.message.roomId.toUpperCase()) {
+            setMessages(getRoomMessages(prev.id));
+          }
+          return prev;
+        });
+      }
+    });
+  }, []);
+
+  useEffect(() => {
+    chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages.length, activeRoom?.id]);
+
+  useEffect(() => {
+    const q = searchQuery.trim();
+    if (!q) {
+      setSearchResults([]);
+      return;
+    }
+    const timer = window.setTimeout(async () => {
+      setSearching(true);
+      try {
+        const res = await fetchMultiSearch(q);
+        const combined: PickerItem[] = [
+          ...res.movies.slice(0, 5).map((m) => ({
+            id: m.id,
+            type: 'movie' as const,
+            title: m.title || 'Untitled',
+            year: (m.release_date || '').slice(0, 4),
+            posterPath: m.poster_path || undefined,
+          })),
+          ...res.tv.slice(0, 5).map((t) => ({
+            id: t.id,
+            type: 'tv' as const,
+            title: t.name || 'Untitled',
+            year: (t.first_air_date || '').slice(0, 4),
+            posterPath: t.poster_path || undefined,
+          })),
+        ];
+        setSearchResults(combined);
+      } catch {
+        setSearchResults([]);
+      } finally {
+        setSearching(false);
+      }
+    }, 300);
+
+    return () => window.clearTimeout(timer);
+  }, [searchQuery]);
+
+  const enterRoom = useCallback(
+    (room: WatchTogetherRoom) => {
+      setActiveRoom(room);
+      setMessages(getRoomMessages(room.id));
+      setShowMediaPicker(false);
+      router.push(`/watch-together?room=${room.id}`);
+    },
+    [router]
+  );
+
+  const leaveRoom = () => {
+    setActiveRoom(null);
+    setMessages([]);
+    setShowMediaPicker(false);
+    setRooms(getRooms());
+    router.push('/watch-together');
+  };
+
+  const handleLobbySearch = (e: React.FormEvent) => {
+    e.preventDefault();
+    setLobbySearchQuery(lobbySearchInput.trim());
+    setPage(1);
+  };
+
+  const handleClearLobbySearch = () => {
+    setLobbySearchInput('');
+    setLobbySearchQuery('');
+    setPage(1);
+  };
+
+  const filteredRooms = useMemo(() => {
+    const q = lobbySearchQuery.toLowerCase();
+    if (!q) return rooms;
+    return rooms.filter((r) => r.mediaTitle.toLowerCase().includes(q));
+  }, [rooms, lobbySearchQuery]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredRooms.length / PAGE_SIZE));
+  const pagedRooms = useMemo(() => {
+    const start = (page - 1) * PAGE_SIZE;
+    return filteredRooms.slice(start, start + PAGE_SIZE);
+  }, [filteredRooms, page]);
+
+  const handleCopyInvite = async () => {
+    if (!activeRoom || typeof window === 'undefined') return;
+    const url = `${window.location.origin}/watch-together?room=${activeRoom.id}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      addToast('Invite link copied.', 'success');
+    } catch {
+      addToast(`Room code: ${activeRoom.id}`, 'info');
+    }
+  };
+
+  const updateActiveRoom = (
+    patch: Partial<WatchTogetherRoom>,
+    systemNote?: string
+  ) => {
+    if (!activeRoom) return;
+    const updated = saveRoom({ ...activeRoom, ...patch });
+    setActiveRoom(updated);
+    setRooms(getRooms());
+    if (systemNote) {
+      addRoomMessage(updated.id, {
+        sender: 'System',
+        senderRole: 'system',
+        text: systemNote,
+      });
+      setMessages(getRoomMessages(updated.id));
+    }
+  };
+
+  const handleSelectMediaForRoom = (item: PickerItem) => {
+    if (!activeRoom) return;
+    updateActiveRoom(
+      {
+        title: item.title,
+        mediaType: item.type,
+        mediaId: String(item.id),
+        mediaTitle: item.title,
+        posterPath: item.posterPath,
+        season: 1,
+        episode: 1,
+        serverIndex: 0,
+      },
+      `${displayName} switched to "${item.title}".`
+    );
+    setShowMediaPicker(false);
+    setSearchQuery('');
+    setSearchResults([]);
+  };
+
+  const handleSendChat = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeRoom) return;
+    const trimmed = chatInput.trim();
+    if (!trimmed) return;
+    const isHost = displayName.toLowerCase() === activeRoom.hostName.toLowerCase();
+    addRoomMessage(activeRoom.id, {
+      sender: displayName,
+      senderRole: isHost ? 'host' : 'guest',
+      text: trimmed,
+    });
+    setMessages(getRoomMessages(activeRoom.id));
+    setChatInput('');
+  };
+
+  const servers = useMemo(
+    () => (activeRoom ? getServers(activeRoom.mediaType) : []),
+    [activeRoom]
+  );
+
+  const embedUrl = useMemo(() => {
+    if (!activeRoom) return '';
+    return buildStreamUrl(
+      activeRoom.mediaId,
+      activeRoom.mediaType,
+      activeRoom.serverIndex,
+      activeRoom.season,
+      activeRoom.episode
+    );
+  }, [activeRoom]);
+
+  const ambientImage = activeRoom?.backdropPath
+    ? getWebImage(activeRoom.backdropPath, 'medium')
+    : activeRoom?.posterPath
+    ? getWebImage(activeRoom.posterPath, 'medium')
+    : '';
+
+  return (
+    <>
+      <SiteHeader />
+      <main id="main" className="wt-page">
+        {activeRoom ? (
+          <div className="container-lm wt-room">
+            <header className="wt-room__bar">
+              <div className="wt-room__bar-left">
+                <button
+                  type="button"
+                  className="wt-room__back-btn"
+                  onClick={leaveRoom}
+                >
+                  ← Rooms
+                </button>
+                <div className="wt-room__title-wrap">
+                  <h1 className="wt-room__title">{activeRoom.mediaTitle}</h1>
+                  <div className="wt-room__badges">
+                    <span className="wt-badge wt-badge--code">{activeRoom.id}</span>
+                    {activeRoom.mediaType === 'tv' && (
+                      <span className="wt-badge">
+                        S{activeRoom.season} E{activeRoom.episode}
+                      </span>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div className="wt-room__bar-actions">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setShowMediaPicker((v) => !v)}
+                >
+                  {showMediaPicker ? 'Close' : 'Change Title'}
+                </Button>
+                <Button variant="primary" size="sm" onClick={handleCopyInvite}>
+                  Copy Invite
+                </Button>
+              </div>
+            </header>
+
+            {showMediaPicker && (
+              <section className="wt-picker" aria-label="Choose movie or show">
+                <div className="wt-picker__row">
+                  <input
+                    type="search"
+                    className="wt-input"
+                    placeholder="Search TMDB for a movie or TV show..."
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    autoFocus
+                  />
+                  {searching && <span className="wt-picker__status">Searching…</span>}
+                </div>
+                {searchResults.length > 0 && (
+                  <div className="wt-picker__results">
+                    {searchResults.map((item) => (
+                      <button
+                        key={`${item.type}-${item.id}`}
+                        type="button"
+                        className="wt-picker__item"
+                        onClick={() => handleSelectMediaForRoom(item)}
+                      >
+                        <span className="wt-picker__item-title">{item.title}</span>
+                        <span className="wt-picker__item-meta">
+                          {item.type.toUpperCase()} {item.year ? `· ${item.year}` : ''}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </section>
+            )}
+
+            <div className="wt-stage">
+              <section className="wt-stage__player-col">
+                <div className="wt-player-wrap">
+                  {ambientImage && (
+                    <div
+                      className="wt-player-wrap__bloom"
+                      style={{ backgroundImage: `url(${ambientImage})` }}
+                      aria-hidden="true"
+                    />
+                  )}
+                  <div className="wt-player-frame">
+                    <iframe
+                      key={`${embedUrl}-${reloadKey}`}
+                      src={embedUrl}
+                      title={activeRoom.mediaTitle}
+                      className="wt-player-frame__iframe"
+                      allow="autoplay *; fullscreen *; encrypted-media *; picture-in-picture *"
+                      allowFullScreen
+                      referrerPolicy="origin"
+                    />
+                  </div>
+                </div>
+
+                <div className="wt-controls">
+                  <div className="wt-controls__now">
+                    {activeRoom.posterPath && (
+                      <img
+                        src={getWebImage(activeRoom.posterPath, 'small')}
+                        alt={activeRoom.mediaTitle}
+                        className="wt-controls__poster"
+                      />
+                    )}
+                    <div className="wt-controls__meta">
+                      <p className="eyebrow wt-controls__eyebrow">
+                        {activeRoom.mediaType === 'tv'
+                          ? `S${activeRoom.season} E${activeRoom.episode}`
+                          : 'Feature Film'}
+                      </p>
+                      <h2 className="wt-controls__media-title">
+                        <Link
+                          href={
+                            activeRoom.mediaType === 'movie'
+                              ? `/movie/${activeRoom.mediaId}`
+                              : `/tv-show/${activeRoom.mediaId}`
+                          }
+                        >
+                          {activeRoom.mediaTitle}
+                        </Link>
+                      </h2>
+                    </div>
+                    <button
+                      type="button"
+                      className="wt-ctrl-btn"
+                      onClick={() => setReloadKey((k) => k + 1)}
+                    >
+                      ↻ Reload
+                    </button>
+                  </div>
+
+                  {activeRoom.mediaType === 'tv' && (
+                    <div className="wt-controls__tv-bar">
+                      <label className="wt-tv-field">
+                        <span>Season</span>
+                        <input
+                          type="number"
+                          min={1}
+                          value={activeRoom.season}
+                          onChange={(e) => {
+                            const season = Math.max(1, Number(e.target.value) || 1);
+                            updateActiveRoom({ season, episode: 1 });
+                          }}
+                        />
+                      </label>
+                      <label className="wt-tv-field">
+                        <span>Episode</span>
+                        <input
+                          type="number"
+                          min={1}
+                          value={activeRoom.episode}
+                          onChange={(e) => {
+                            const episode = Math.max(1, Number(e.target.value) || 1);
+                            updateActiveRoom({ episode });
+                          }}
+                        />
+                      </label>
+                    </div>
+                  )}
+
+                  <div className="wt-controls__servers">
+                    <span className="eyebrow wt-controls__servers-label">Servers</span>
+                    <div className="wt-server-list">
+                      {servers.map((srv, idx) => (
+                        <button
+                          key={srv.name}
+                          type="button"
+                          className={`wt-server-pill ${
+                            activeRoom.serverIndex === idx ? 'is-active' : ''
+                          }`}
+                          onClick={() => updateActiveRoom({ serverIndex: idx })}
+                        >
+                          {srv.name}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </section>
+
+              <aside className="wt-chat" aria-label="Room chat">
+                <div className="wt-chat__header">
+                  <span className="wt-chat__title">Live Chat</span>
+                </div>
+
+                <div className="wt-chat__messages">
+                  {messages.length === 0 ? (
+                    <div className="wt-chat__empty">
+                      <p>No messages yet.</p>
+                      <span>Say hello in the chat below.</span>
+                    </div>
+                  ) : (
+                    messages.map((msg) =>
+                      msg.senderRole === 'system' ? (
+                        <div key={msg.id} className="wt-msg wt-msg--system">
+                          <span>{msg.text}</span>
+                        </div>
+                      ) : (
+                        <div key={msg.id} className="wt-msg">
+                          <span className="wt-msg__avatar" aria-hidden="true">
+                            {msg.sender.slice(0, 1).toUpperCase()}
+                          </span>
+                          <div className="wt-msg__body">
+                            <div className="wt-msg__meta">
+                              <span className="wt-msg__sender">{msg.sender}</span>
+                              {msg.senderRole === 'host' && (
+                                <span className="wt-msg__host">HOST</span>
+                              )}
+                              <span className="wt-msg__time">{formatTime(msg.timestamp)}</span>
+                            </div>
+                            <p className="wt-msg__text">{msg.text}</p>
+                          </div>
+                        </div>
+                      )
+                    )
+                  )}
+                  <div ref={chatEndRef} />
+                </div>
+
+                <form className="wt-chat__form" onSubmit={handleSendChat}>
+                  <input
+                    type="text"
+                    className="wt-input"
+                    placeholder="Type a message…"
+                    value={chatInput}
+                    onChange={(e) => setChatInput(e.target.value)}
+                    maxLength={400}
+                  />
+                  <Button type="submit" variant="primary" size="sm">
+                    Send
+                  </Button>
+                </form>
+              </aside>
+            </div>
+          </div>
+        ) : (
+          <div className="container-lm wt-lobby">
+            <header className="wt-lobby__head">
+              <p className="eyebrow wt-lobby__eyebrow">Screening Rooms</p>
+              <h1 className="wt-lobby__title display">Watch Together</h1>
+              <p className="wt-lobby__sub">
+                Pick a room below and join to watch together with live chat.
+              </p>
+            </header>
+
+            <form className="wt-lobby__search" onSubmit={handleLobbySearch}>
+              <input
+                type="search"
+                className="wt-input"
+                placeholder="Search if a movie is being watched..."
+                value={lobbySearchInput}
+                onChange={(e) => setLobbySearchInput(e.target.value)}
+              />
+              <Button type="submit" variant="primary" size="md">
+                Search
+              </Button>
+              {lobbySearchQuery && (
+                <Button type="button" variant="outline" size="md" onClick={handleClearLobbySearch}>
+                  Clear
+                </Button>
+              )}
+            </form>
+
+            {pagedRooms.length === 0 ? (
+              <div className="wt-lobby__empty">
+                <p>
+                  {lobbySearchQuery
+                    ? `No rooms are currently watching "${lobbySearchQuery}".`
+                    : 'No active rooms right now.'}
+                </p>
+              </div>
+            ) : (
+              <div className="wt-rooms-grid">
+                {pagedRooms.map((room) => (
+                  <article key={room.id} className="wt-room-card">
+                    <div className="wt-room-card__media">
+                      {room.posterPath ? (
+                        <img
+                          src={getWebImage(room.posterPath, 'medium')}
+                          alt={room.mediaTitle}
+                          className="wt-room-card__poster"
+                        />
+                      ) : (
+                        <div className="wt-room-card__placeholder" aria-hidden="true">
+                          <span>{room.mediaTitle.slice(0, 1).toUpperCase()}</span>
+                        </div>
+                      )}
+                    </div>
+                    <div className="wt-room-card__body">
+                      <h2 className="wt-room-card__title">{room.mediaTitle}</h2>
+                      <p className="wt-room-card__meta">
+                        <span>
+                          {room.mediaType === 'tv'
+                            ? `TV · S${room.season} E${room.episode}`
+                            : 'Movie'}
+                        </span>
+                      </p>
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        block
+                        onClick={() => enterRoom(room)}
+                      >
+                        Join
+                      </Button>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
+
+            {totalPages > 1 && (
+              <div className="wt-pagination">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={page <= 1}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                >
+                  Previous
+                </Button>
+                <span className="wt-pagination__info">
+                  Page {page} of {totalPages}
+                </span>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={page >= totalPages}
+                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                >
+                  Next
+                </Button>
+              </div>
+            )}
+          </div>
+        )}
+      </main>
+      <SiteFooter />
+    </>
+  );
+}

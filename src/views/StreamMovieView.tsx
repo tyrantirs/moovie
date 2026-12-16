@@ -84,9 +84,9 @@ export function StreamMovieView({ id }: { id: string }) {
           <Button
             variant="outline"
             size="sm"
-            href="https://www.watchparty.me/"
+            to={`/watch-together?type=movie&id=${id}`}
           >
-            Watch Party
+            Watch Together
           </Button>
         </div>
 

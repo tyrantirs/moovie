@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/primitives';
+import { WatchTogetherIcon } from '@/components/svg/Icons';
 import { TrailerControls } from './TrailerControls';
 import { TrailerIframe } from './TrailerIframe';
 import { genreName, primeGenres } from '@/lib/genres';
@@ -214,6 +215,17 @@ export function BillboardHero({
             }
           >
             {inList ? 'On your list' : 'Watchlist'}
+          </Button>
+
+          <Button
+            variant="outline"
+            size="lg"
+            iconOnly
+            to={`/watch-together?type=${type}&id=${id}`}
+            aria-label={`Watch ${title} together`}
+            title="Watch Together"
+          >
+            <WatchTogetherIcon size={18} />
           </Button>
 
           <Button variant="ghost" size="lg" to={resolvedDetailRoute} aria-label="More info">
