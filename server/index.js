@@ -23,11 +23,13 @@ db.pragma('journal_mode = WAL');
 
 // ── Schema ───────────────────────────────────────────────────────────────────
 const existingUserCols = db.prepare('PRAGMA table_info(users)').all().map((c) => c.name);
-const legacyUsers =
-  existingUserCols.length > 0 && !existingUserCols.includes('username')
-    ? db.prepare('SELECT * FROM users').all()
-    : [];
-if (legacyUsers.length >= 0 && existingUserCols.length > 0 && !existingUserCols.includes('username')) {
+const needsUserTableMigration =
+  existingUserCols.length > 0 &&
+  !['id', 'username', 'pin', 'created_at'].every((col) => existingUserCols.includes(col));
+const legacyUsers = needsUserTableMigration
+  ? db.prepare('SELECT * FROM users').all()
+  : [];
+if (needsUserTableMigration) {
   db.exec('DROP TABLE users');
 }
 
@@ -35,7 +37,7 @@ db.exec(`
   CREATE TABLE IF NOT EXISTS users (
     id TEXT PRIMARY KEY,
     username TEXT NOT NULL,
-    pin_hash TEXT NOT NULL,
+    pin TEXT NOT NULL,
     created_at TEXT NOT NULL
   );
   CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username_nocase ON users(username COLLATE NOCASE);
@@ -101,14 +103,16 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_wt_messages_room ON wt_messages(room_id);
 `);
 
-// Migrate legacy email/password users (if any) to the username/PIN table.
+// Rebuild users table into clean { id, username, pin, created_at } shape.
 if (legacyUsers.length > 0) {
   const insertLegacy = db.prepare(
-    'INSERT INTO users (id, username, pin_hash, created_at) VALUES (?, ?, ?, ?)'
+    'INSERT INTO users (id, username, pin, created_at) VALUES (?, ?, ?, ?)'
   );
   const usedNames = new Set();
   for (const row of legacyUsers) {
-    const rawBase = String(row.name || String(row.email || '').split('@')[0] || 'user').trim() || 'user';
+    const rawBase = String(
+      row.username || row.name || String(row.email || '').split('@')[0] || 'user'
+    ).trim() || 'user';
     const base = rawBase.replace(/[^a-zA-Z0-9._-]/g, '') || 'user';
     let candidate = base;
     let suffix = 1;
@@ -119,7 +123,7 @@ if (legacyUsers.length > 0) {
     insertLegacy.run(
       row.id || crypto.randomUUID(),
       candidate,
-      row.password_hash || '',
+      row.pin || row.pin_hash || row.password_hash || '',
       row.created_at || new Date().toISOString()
     );
   }
@@ -316,7 +320,7 @@ app.post('/api/auth/signup', async (req, res) => {
     createdAt: new Date().toISOString(),
   };
 
-  db.prepare('INSERT INTO users (id, username, pin_hash, created_at) VALUES (?, ?, ?, ?)').run(
+  db.prepare('INSERT INTO users (id, username, pin, created_at) VALUES (?, ?, ?, ?)').run(
     user.id,
     user.name,
     pinHash,
@@ -335,11 +339,11 @@ app.post('/api/auth/signin', async (req, res) => {
   }
 
   const row = db.prepare('SELECT * FROM users WHERE username = ? COLLATE NOCASE').get(username);
-  if (!row || !row.pin_hash) {
+  if (!row || !row.pin) {
     return res.status(401).json({ error: 'Invalid username or PIN.' });
   }
 
-  const ok = await bcrypt.compare(pin, row.pin_hash);
+  const ok = await bcrypt.compare(pin, row.pin);
   if (!ok) {
     return res.status(401).json({ error: 'Invalid username or PIN.' });
   }
