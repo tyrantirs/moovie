@@ -6,7 +6,6 @@ import { useRouter } from 'next/navigation';
 import { SiteHeader } from '@/components/navigation/SiteHeader';
 import { SiteFooter } from '@/components/navigation/SiteFooter';
 import { StreamFrame } from '@/components/player/StreamFrame';
-import { ServerAccordion } from '@/components/player/ServerAccordion';
 import { EpisodeNavigator } from '@/components/player/EpisodeNavigator';
 import { UpNextDrawer } from '@/components/player/UpNextDrawer';
 import { CommentsSection } from '@/components/player/CommentsSection';
@@ -18,7 +17,6 @@ import {
   buildStreamUrl,
   getPreferredStreamData,
   saveLastWatchedMetaData,
-  savePreferredServer,
   tvServers,
 } from '@/lib/stream';
 import { getResumeTimestamp } from '@/lib/progress';
@@ -164,15 +162,6 @@ export function StreamTVShowView({
                 <h1 className="display">{show.name}</h1>
                 {currentEp && <p>{currentEp.name}</p>}
               </header>
-
-              <ServerAccordion
-                servers={tvServers}
-                activeIndex={serverIndex}
-                onSelect={(idx) => {
-                  setServerIndex(idx);
-                  savePreferredServer(id, idx, 'tv');
-                }}
-              />
 
               <EpisodeNavigator
                 seasons={show.seasons}

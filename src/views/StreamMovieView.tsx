@@ -5,7 +5,6 @@ import Link from 'next/link';
 import { SiteHeader } from '@/components/navigation/SiteHeader';
 import { SiteFooter } from '@/components/navigation/SiteFooter';
 import { StreamFrame } from '@/components/player/StreamFrame';
-import { ServerAccordion } from '@/components/player/ServerAccordion';
 import { CommentsSection } from '@/components/player/CommentsSection';
 import { ArrowLeftLongIcon } from '@/components/svg/Icons';
 import { Button, Skeleton } from '@/components/primitives';
@@ -15,7 +14,6 @@ import {
   buildStreamUrl,
   getPreferredStreamData,
   movieServers,
-  savePreferredServer,
 } from '@/lib/stream';
 import { getResumeTimestamp } from '@/lib/progress';
 import { addViewedItem } from '@/lib/history';
@@ -117,15 +115,6 @@ export function StreamMovieView({ id }: { id: string }) {
                 <h1 className="display">{movie.title}</h1>
                 {movie.tagline && <p>{movie.tagline}</p>}
               </header>
-
-              <ServerAccordion
-                servers={movieServers}
-                activeIndex={serverIndex}
-                onSelect={(idx) => {
-                  setServerIndex(idx);
-                  savePreferredServer(id, idx, 'movie');
-                }}
-              />
 
               <CommentsSection mediaId={movie.id} mediaType="movie" />
             </div>
