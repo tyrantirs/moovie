@@ -19,11 +19,9 @@ export function AuthView({ mode }: AuthViewProps) {
   const { user, ready, signIn, signUp, signOut } = useAuth();
   const { addToast } = useToast();
 
-  const [name, setName] = useState('');
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
-  const [confirmPassword, setConfirmPassword] = useState('');
-  const [showPassword, setShowPassword] = useState(false);
+  const [username, setUsername] = useState('');
+  const [pin, setPin] = useState('');
+  const [createdPin, setCreatedPin] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -38,22 +36,22 @@ export function AuthView({ mode }: AuthViewProps) {
     e.preventDefault();
     setError(null);
 
-    if (isSignUp && password !== confirmPassword) {
-      setError('Passwords do not match.');
+    if (!isSignUp && !/^\d{4}$/.test(pin)) {
+      setError('Enter your 4-digit PIN.');
       return;
     }
 
     setSubmitting(true);
     try {
-      const authed = isSignUp
-        ? await signUp({ name, email, password })
-        : await signIn({ email, password });
-
-      addToast(
-        isSignUp ? `Welcome to moovie, ${authed.name}.` : `Welcome back, ${authed.name}.`,
-        'success'
-      );
-      router.push(getRedirectTarget());
+      if (isSignUp) {
+        const { user: authed, pin: generatedPin } = await signUp({ username: username.trim() });
+        setCreatedPin(generatedPin);
+        addToast(`Welcome to moovie, ${authed.name}.`, 'success');
+      } else {
+        const authed = await signIn({ username: username.trim(), pin });
+        addToast(`Welcome back, ${authed.name}.`, 'success');
+        router.push(getRedirectTarget());
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to continue. Please try again.');
     } finally {
@@ -80,12 +78,32 @@ export function AuthView({ mode }: AuthViewProps) {
             </h1>
             <p className="auth-card__sub">
               {isSignUp
-                ? 'Set up a local profile to keep your cinema journal personal.'
-                : 'Enter your credentials to return to your screening room.'}
+                ? "Pick a username. We'll give you a 4-digit PIN to remember."
+                : 'Enter your username and PIN to return to your screening room.'}
             </p>
           </div>
 
-          {ready && user ? (
+          {createdPin ? (
+            <div className="auth-pin">
+              <p className="auth-pin__label">Your 4-digit PIN</p>
+              <div className="auth-pin__code" aria-label={`Your PIN is ${createdPin}`}>
+                {createdPin.split('').map((digit, index) => (
+                  <span key={index}>{digit}</span>
+                ))}
+              </div>
+              <p className="auth-pin__warning">
+                Remember this PIN. You won&apos;t be able to reset it.
+              </p>
+              <Button
+                variant="primary"
+                size="lg"
+                block
+                onClick={() => router.push(getRedirectTarget())}
+              >
+                I&apos;ve saved it — Continue
+              </Button>
+            </div>
+          ) : ready && user ? (
             <div className="auth-session">
               <div className="auth-session__badge">
                 <span className="auth-session__avatar" aria-hidden="true">
@@ -93,7 +111,7 @@ export function AuthView({ mode }: AuthViewProps) {
                 </span>
                 <div>
                   <p className="auth-session__name">{user.name}</p>
-                  <p className="auth-session__email">{user.email}</p>
+                  <p className="auth-session__email">PIN-protected account</p>
                 </div>
               </div>
               <div className="auth-session__actions">
@@ -113,86 +131,40 @@ export function AuthView({ mode }: AuthViewProps) {
                 </div>
               )}
 
-              {isSignUp && (
-                <div className="auth-field">
-                  <label className="auth-field__label" htmlFor="auth-name">
-                    Full name
-                  </label>
-                  <input
-                    id="auth-name"
-                    name="name"
-                    type="text"
-                    autoComplete="name"
-                    required
-                    placeholder="Jane Doe"
-                    className="auth-field__input"
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                  />
-                </div>
-              )}
-
               <div className="auth-field">
-                <label className="auth-field__label" htmlFor="auth-email">
-                  Email address
+                <label className="auth-field__label" htmlFor="auth-username">
+                  Username
                 </label>
                 <input
-                  id="auth-email"
-                  name="email"
-                  type="email"
-                  autoComplete="email"
+                  id="auth-username"
+                  name="username"
+                  type="text"
+                  autoComplete="username"
                   required
-                  placeholder="you@example.com"
+                  placeholder={isSignUp ? 'Choose a username' : 'Enter your username'}
                   className="auth-field__input"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
                 />
               </div>
 
-              <div className="auth-field">
-                <label className="auth-field__label" htmlFor="auth-password">
-                  Password
-                </label>
-                <div className="auth-field__password">
-                  <input
-                    id="auth-password"
-                    name="password"
-                    type={showPassword ? 'text' : 'password'}
-                    autoComplete={isSignUp ? 'new-password' : 'current-password'}
-                    required
-                    minLength={6}
-                    placeholder={isSignUp ? 'At least 6 characters' : 'Enter your password'}
-                    className="auth-field__input"
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                  />
-                  <button
-                    type="button"
-                    className="auth-field__toggle"
-                    onClick={() => setShowPassword((v) => !v)}
-                    aria-label={showPassword ? 'Hide password' : 'Show password'}
-                  >
-                    {showPassword ? 'Hide' : 'Show'}
-                  </button>
-                </div>
-              </div>
-
-              {isSignUp && (
+              {!isSignUp && (
                 <div className="auth-field">
-                  <label className="auth-field__label" htmlFor="auth-confirm-password">
-                    Confirm password
+                  <label className="auth-field__label" htmlFor="auth-pin">
+                    4-digit PIN
                   </label>
                   <input
-                    id="auth-confirm-password"
-                    name="confirmPassword"
-                    type={showPassword ? 'text' : 'password'}
-                    autoComplete="new-password"
+                    id="auth-pin"
+                    name="pin"
+                    type="password"
+                    inputMode="numeric"
+                    autoComplete="off"
                     required
-                    minLength={6}
-                    placeholder="Re-enter your password"
+                    maxLength={4}
+                    placeholder="••••"
                     className="auth-field__input"
-                    value={confirmPassword}
-                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    value={pin}
+                    onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
                   />
                 </div>
               )}

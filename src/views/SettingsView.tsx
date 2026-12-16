@@ -109,8 +109,8 @@ export function SettingsView() {
   const [activeTab, setActiveTab] = useState<SettingsTab>('appearance');
 
   // Account login state
-  const [loginEmail, setLoginEmail] = useState('');
-  const [loginPassword, setLoginPassword] = useState('');
+  const [loginUsername, setLoginUsername] = useState('');
+  const [loginPin, setLoginPin] = useState('');
   const [loginLoading, setLoginLoading] = useState(false);
 
   // Drag state for Source Priority
@@ -120,10 +120,10 @@ export function SettingsView() {
     e.preventDefault();
     setLoginLoading(true);
     try {
-      const authed = await signIn({ email: loginEmail, password: loginPassword });
+      const authed = await signIn({ username: loginUsername, pin: loginPin });
       addToast(`Signed in as ${authed.name}.`, 'success');
-      setLoginEmail('');
-      setLoginPassword('');
+      setLoginUsername('');
+      setLoginPin('');
     } catch (err) {
       addToast(err instanceof Error ? err.message : 'Invalid credentials.', 'error');
     } finally {
@@ -220,7 +220,7 @@ export function SettingsView() {
                 <div className="settings-account-card">
                   <div>
                     <p className="settings-account-card__name">{user.name}</p>
-                    <p className="settings-account-card__email">{user.email}</p>
+                    <p className="settings-account-card__email">PIN-protected account</p>
                   </div>
                   <Button
                     variant="outline"
@@ -236,41 +236,31 @@ export function SettingsView() {
               ) : (
                 <form className="settings-login" onSubmit={handleLoginSubmit}>
                   <label className="settings-field">
-                    <span>Email</span>
+                    <span>Username</span>
                     <input
-                      type="email"
+                      type="text"
+                      autoComplete="username"
                       required
-                      placeholder="you@example.com"
-                      value={loginEmail}
-                      onChange={(e) => setLoginEmail(e.target.value)}
+                      placeholder="Enter your username"
+                      value={loginUsername}
+                      onChange={(e) => setLoginUsername(e.target.value)}
                     />
                   </label>
                   <label className="settings-field">
-                    <span>Password</span>
+                    <span>4-digit PIN</span>
                     <input
                       type="password"
+                      inputMode="numeric"
+                      autoComplete="off"
                       required
-                      placeholder="Enter your password"
-                      value={loginPassword}
-                      onChange={(e) => setLoginPassword(e.target.value)}
+                      maxLength={4}
+                      placeholder="4-digit PIN"
+                      value={loginPin}
+                      onChange={(e) => setLoginPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
                     />
                   </label>
                   <Button type="submit" variant="primary" size="md" block loading={loginLoading}>
                     Log In
-                  </Button>
-                  <div className="settings-login__or">
-                    <span>or</span>
-                  </div>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="md"
-                    block
-                    onClick={() =>
-                      addToast('Passkey login will be enabled when VPS backend is connected.', 'info')
-                    }
-                  >
-                    Log in with a passkey
                   </Button>
                 </form>
               )}

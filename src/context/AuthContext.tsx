@@ -7,13 +7,14 @@ import {
   signOutUser,
   signUpUser,
   type AuthUser,
+  type SignUpResult,
 } from '@/lib/auth';
 
 interface AuthContextValue {
   user: AuthUser | null;
   ready: boolean;
-  signIn: (input: { email: string; password: string }) => Promise<AuthUser>;
-  signUp: (input: { name: string; email: string; password: string }) => Promise<AuthUser>;
+  signIn: (input: { username: string; pin: string }) => Promise<AuthUser>;
+  signUp: (input: { username: string }) => Promise<SignUpResult>;
   signOut: () => void;
 }
 
@@ -28,20 +29,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setReady(true);
   }, []);
 
-  const signIn = useCallback(async (input: { email: string; password: string }) => {
+  const signIn = useCallback(async (input: { username: string; pin: string }) => {
     const nextUser = await signInUser(input);
     setUser(nextUser);
     return nextUser;
   }, []);
 
-  const signUp = useCallback(
-    async (input: { name: string; email: string; password: string }) => {
-      const nextUser = await signUpUser(input);
-      setUser(nextUser);
-      return nextUser;
-    },
-    []
-  );
+  const signUp = useCallback(async (input: { username: string }) => {
+    const result = await signUpUser(input);
+    setUser(result.user);
+    return result;
+  }, []);
 
   const signOut = useCallback(() => {
     signOutUser();

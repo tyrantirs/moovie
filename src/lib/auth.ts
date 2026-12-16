@@ -4,8 +4,12 @@ import { readStorage, writeStorage } from './storage';
 export interface AuthUser {
   id: string;
   name: string;
-  email: string;
   createdAt: string;
+}
+
+export interface SignUpResult {
+  user: AuthUser;
+  pin: string;
 }
 
 const SESSION_KEY = 'lm:auth:session';
@@ -25,23 +29,19 @@ export async function refreshSessionUser(): Promise<AuthUser | null> {
   }
 }
 
-export async function signUpUser(input: {
-  name: string;
-  email: string;
-  password: string;
-}): Promise<AuthUser> {
-  const res = await apiRequest<{ user: AuthUser; token: string }>('/api/auth/signup', {
+export async function signUpUser(input: { username: string }): Promise<SignUpResult> {
+  const res = await apiRequest<{ user: AuthUser; token: string; pin: string }>('/api/auth/signup', {
     method: 'POST',
     body: JSON.stringify(input),
   });
   setAuthToken(res.token);
   writeStorage(SESSION_KEY, res.user);
-  return res.user;
+  return { user: res.user, pin: res.pin };
 }
 
 export async function signInUser(input: {
-  email: string;
-  password: string;
+  username: string;
+  pin: string;
 }): Promise<AuthUser> {
   const res = await apiRequest<{ user: AuthUser; token: string }>('/api/auth/signin', {
     method: 'POST',

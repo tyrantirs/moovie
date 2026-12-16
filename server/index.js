@@ -22,14 +22,23 @@ const db = new Database(DB_PATH);
 db.pragma('journal_mode = WAL');
 
 // ── Schema ───────────────────────────────────────────────────────────────────
+const existingUserCols = db.prepare('PRAGMA table_info(users)').all().map((c) => c.name);
+const legacyUsers =
+  existingUserCols.length > 0 && !existingUserCols.includes('username')
+    ? db.prepare('SELECT * FROM users').all()
+    : [];
+if (legacyUsers.length >= 0 && existingUserCols.length > 0 && !existingUserCols.includes('username')) {
+  db.exec('DROP TABLE users');
+}
+
 db.exec(`
   CREATE TABLE IF NOT EXISTS users (
     id TEXT PRIMARY KEY,
-    name TEXT NOT NULL,
-    email TEXT UNIQUE NOT NULL,
-    password_hash TEXT NOT NULL,
+    username TEXT NOT NULL,
+    pin_hash TEXT NOT NULL,
     created_at TEXT NOT NULL
   );
+  CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username_nocase ON users(username COLLATE NOCASE);
 
   CREATE TABLE IF NOT EXISTS user_settings (
     user_id TEXT PRIMARY KEY,
@@ -92,6 +101,30 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_wt_messages_room ON wt_messages(room_id);
 `);
 
+// Migrate legacy email/password users (if any) to the username/PIN table.
+if (legacyUsers.length > 0) {
+  const insertLegacy = db.prepare(
+    'INSERT INTO users (id, username, pin_hash, created_at) VALUES (?, ?, ?, ?)'
+  );
+  const usedNames = new Set();
+  for (const row of legacyUsers) {
+    const rawBase = String(row.name || String(row.email || '').split('@')[0] || 'user').trim() || 'user';
+    const base = rawBase.replace(/[^a-zA-Z0-9._-]/g, '') || 'user';
+    let candidate = base;
+    let suffix = 1;
+    while (usedNames.has(candidate.toLowerCase())) {
+      candidate = `${base}${suffix++}`;
+    }
+    usedNames.add(candidate.toLowerCase());
+    insertLegacy.run(
+      row.id || crypto.randomUUID(),
+      candidate,
+      row.password_hash || '',
+      row.created_at || new Date().toISOString()
+    );
+  }
+}
+
 // Seed default Watch Together room if empty
 const roomCount = db.prepare('SELECT COUNT(*) as c FROM wt_rooms').get().c;
 if (roomCount === 0) {
@@ -106,7 +139,7 @@ if (roomCount === 0) {
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 function signToken(user) {
-  return jwt.sign({ id: user.id, name: user.name, email: user.email }, JWT_SECRET, {
+  return jwt.sign({ id: user.id, name: user.name }, JWT_SECRET, {
     expiresIn: '30d',
   });
 }
@@ -257,71 +290,69 @@ app.post('/api/deploy', (req, res) => {
 
 // ── Auth Routes ──────────────────────────────────────────────────────────────
 app.post('/api/auth/signup', async (req, res) => {
-  const name = String(req.body?.name || '').trim();
-  const email = String(req.body?.email || '').trim().toLowerCase();
-  const password = String(req.body?.password || '');
+  const username = String(req.body?.username ?? req.body?.name ?? '').trim();
 
-  if (name.length < 2) {
-    return res.status(400).json({ error: 'Please enter your name (at least 2 characters).' });
+  if (username.length < 2 || username.length > 24) {
+    return res.status(400).json({ error: 'Username must be 2–24 characters.' });
   }
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    return res.status(400).json({ error: 'Please enter a valid email address.' });
-  }
-  if (password.length < 6) {
-    return res.status(400).json({ error: 'Password must be at least 6 characters.' });
+  if (!/^[a-zA-Z0-9._-]+$/.test(username)) {
+    return res
+      .status(400)
+      .json({ error: 'Username can only contain letters, numbers, dots, underscores, and hyphens.' });
   }
 
-  const exists = db.prepare('SELECT id FROM users WHERE email = ?').get(email);
+  const exists = db
+    .prepare('SELECT id FROM users WHERE username = ? COLLATE NOCASE')
+    .get(username);
   if (exists) {
-    return res.status(409).json({ error: 'An account with this email already exists.' });
+    return res.status(409).json({ error: 'That username is already taken.' });
   }
 
-  const passwordHash = await bcrypt.hash(password, 10);
+  const pin = String(crypto.randomInt(1000, 10000));
+  const pinHash = await bcrypt.hash(pin, 10);
   const user = {
     id: crypto.randomUUID(),
-    name,
-    email,
+    name: username,
     createdAt: new Date().toISOString(),
   };
 
-  db.prepare('INSERT INTO users (id, name, email, password_hash, created_at) VALUES (?, ?, ?, ?, ?)').run(
+  db.prepare('INSERT INTO users (id, username, pin_hash, created_at) VALUES (?, ?, ?, ?)').run(
     user.id,
     user.name,
-    user.email,
-    passwordHash,
+    pinHash,
     user.createdAt
   );
 
   const token = signToken(user);
-  res.status(201).json({ user, token });
+  res.status(201).json({ user, token, pin });
 });
 
 app.post('/api/auth/signin', async (req, res) => {
-  const email = String(req.body?.email || '').trim().toLowerCase();
-  const password = String(req.body?.password || '');
-  if (!email || !password) {
-    return res.status(400).json({ error: 'Please enter both your email and password.' });
+  const username = String(req.body?.username ?? req.body?.name ?? '').trim();
+  const pin = String(req.body?.pin ?? '').trim();
+  if (!username || !pin) {
+    return res.status(400).json({ error: 'Please enter your username and PIN.' });
   }
 
-  const row = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
-  if (!row) {
-    return res.status(401).json({ error: 'Invalid email or password.' });
+  const row = db.prepare('SELECT * FROM users WHERE username = ? COLLATE NOCASE').get(username);
+  if (!row || !row.pin_hash) {
+    return res.status(401).json({ error: 'Invalid username or PIN.' });
   }
 
-  const ok = await bcrypt.compare(password, row.password_hash);
+  const ok = await bcrypt.compare(pin, row.pin_hash);
   if (!ok) {
-    return res.status(401).json({ error: 'Invalid email or password.' });
+    return res.status(401).json({ error: 'Invalid username or PIN.' });
   }
 
-  const user = { id: row.id, name: row.name, email: row.email, createdAt: row.created_at };
+  const user = { id: row.id, name: row.username, createdAt: row.created_at };
   const token = signToken(user);
   res.json({ user, token });
 });
 
 app.get('/api/auth/me', requireAuth, (req, res) => {
-  const row = db.prepare('SELECT id, name, email, created_at FROM users WHERE id = ?').get(req.user.id);
+  const row = db.prepare('SELECT id, username, created_at FROM users WHERE id = ?').get(req.user.id);
   if (!row) return res.status(404).json({ error: 'User not found.' });
-  res.json({ user: { id: row.id, name: row.name, email: row.email, createdAt: row.created_at } });
+  res.json({ user: { id: row.id, name: row.username, createdAt: row.created_at } });
 });
 
 // ── Settings Routes ──────────────────────────────────────────────────────────
