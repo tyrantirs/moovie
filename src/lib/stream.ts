@@ -21,6 +21,7 @@ const STREAM_DATA_KEY = 'streamData';
 const defaultStreamData: StreamData = { movieServerMap: {} };
 
 export const movieServers: Server[] = [
+  { name: 'Vidora', urlTemplate: 'https://vidora.ac/movie/{tmdbId}' },
   { name: 'Vidy', urlTemplate: 'https://www.vidy.st/movie/{tmdbId}?color=ff5a1f&autoplay=true' },
   { name: 'VidEasy', urlTemplate: 'https://player.videasy.net/movie/{tmdbId}?color=#4eb5ff' },
   { name: 'Cinemaos', urlTemplate: 'https://cinemaos.tech/player/{tmdbId}' },
@@ -38,6 +39,7 @@ export const movieServers: Server[] = [
 ];
 
 export const tvServers: Server[] = [
+  { name: 'Vidora', urlTemplate: 'https://vidora.ac/tv/{externalId}/{season}/{episode}' },
   { name: 'Vidy', urlTemplate: 'https://www.vidy.st/tv/{externalId}/{season}/{episode}?color=ff5a1f&autoplay=true&nextEpisode=true&episodeSelector=true&autoplayNextEpisode=true' },
   { name: 'VidEasy', urlTemplate: 'https://player.videasy.net/tv/{externalId}/{season}/{episode}?color=#4eb5ff&nextEpisode=true&autoplayNextEpisode=true&episodeSelector=true' },
   { name: 'Cinemaos', urlTemplate: 'https://cinemaos.tech/player/{externalId}/{season}/{episode}' },
