@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
@@ -160,7 +161,14 @@ function generateRoomCode() {
 // ── App & HTTP/WS Server ─────────────────────────────────────────────────────
 const app = express();
 app.use(cors({ origin: true, credentials: true }));
-app.use(express.json({ limit: '2mb' }));
+app.use(
+  express.json({
+    limit: '2mb',
+    verify: (req, _res, buf) => {
+      req.rawBody = buf;
+    },
+  })
+);
 
 const server = http.createServer(app);
 const wss = new WebSocketServer({ server, path: '/ws' });
@@ -197,6 +205,54 @@ wss.on('connection', (ws, req) => {
 
 app.get('/api/health', (_req, res) => {
   res.json({ ok: true, service: 'moovie-backend' });
+});
+
+// ── GitHub Auto-Deploy Webhook ───────────────────────────────────────────────
+let deployRunning = false;
+
+app.post('/api/deploy', (req, res) => {
+  const secret = process.env.DEPLOY_SECRET || '';
+  if (secret) {
+    const sig = req.headers['x-hub-signature-256'];
+    const expected =
+      'sha256=' +
+      crypto
+        .createHmac('sha256', secret)
+        .update(req.rawBody || JSON.stringify(req.body || {}))
+        .digest('hex');
+    if (
+      typeof sig !== 'string' ||
+      sig.length !== expected.length ||
+      !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))
+    ) {
+      return res.status(401).json({ error: 'Invalid webhook signature.' });
+    }
+  }
+
+  const ref = req.body?.ref;
+  if (ref && ref !== 'refs/heads/main') {
+    return res.json({ ok: true, skipped: true, reason: `Ignored ref ${ref}` });
+  }
+
+  if (deployRunning) {
+    return res.status(202).json({ ok: true, alreadyRunning: true });
+  }
+
+  deployRunning = true;
+  const deployScript = path.resolve(__dirname, '..', 'deploy.sh');
+  const child = spawn('bash', [deployScript], {
+    detached: true,
+    stdio: 'ignore',
+  });
+  child.unref();
+  child.on('exit', () => {
+    deployRunning = false;
+  });
+  setTimeout(() => {
+    deployRunning = false;
+  }, 5 * 60 * 1000);
+
+  res.status(202).json({ ok: true, deploying: true });
 });
 
 // ── Auth Routes ──────────────────────────────────────────────────────────────
