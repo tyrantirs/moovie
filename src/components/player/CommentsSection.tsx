@@ -3,6 +3,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Button } from '@/components/primitives';
 import { useAuth } from '@/context/AuthContext';
+import { isAdminName } from '@/lib/auth';
 import {
   addComment,
   deleteComment,
@@ -157,9 +158,11 @@ export function CommentsSection({
       >
         <div className="cmt-row">
           <div className="cmt-avatar-col">
-            <span className={`cmt-avatar ${depth > 0 ? 'cmt-avatar--sm' : ''}`} aria-hidden="true">
-              {c.author.slice(0, 1).toUpperCase()}
-            </span>
+            {!isAdminName(c.author) && (
+              <span className={`cmt-avatar ${depth > 0 ? 'cmt-avatar--sm' : ''}`} aria-hidden="true">
+                {c.author.slice(0, 1).toUpperCase()}
+              </span>
+            )}
             {replies.length > 0 && <span className="cmt-trunk" aria-hidden="true" />}
           </div>
 

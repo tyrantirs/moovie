@@ -13,6 +13,7 @@ import { fetchTvShow } from '@/lib/api/tv';
 import { fetchMultiSearch } from '@/lib/api/search';
 import { getWebImage } from '@/lib/image';
 import { buildStreamUrl, getServers } from '@/lib/stream';
+import { isAdminName } from '@/lib/auth';
 import {
   addRoomMessage,
   createRoom,
@@ -639,9 +640,11 @@ export function WatchTogetherView() {
                         </div>
                       ) : (
                         <div key={msg.id} className="wt-msg">
-                          <span className="wt-msg__avatar" aria-hidden="true">
-                            {msg.sender.slice(0, 1).toUpperCase()}
-                          </span>
+                          {!isAdminName(msg.sender) && (
+                            <span className="wt-msg__avatar" aria-hidden="true">
+                              {msg.sender.slice(0, 1).toUpperCase()}
+                            </span>
+                          )}
                           <div className="wt-msg__body">
                             <div className="wt-msg__meta">
                               <span className="wt-msg__sender">{msg.sender}</span>

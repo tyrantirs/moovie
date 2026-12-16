@@ -14,6 +14,10 @@ export interface SignUpResult {
 
 const SESSION_KEY = 'lm:auth:session';
 
+export function isAdminName(name?: string | null): boolean {
+  return (name || '').trim().toLowerCase() === 'admin';
+}
+
 export function getSessionUser(): AuthUser | null {
   return readStorage<AuthUser | null>(SESSION_KEY, null);
 }

@@ -7,6 +7,7 @@ import { Drawer } from '@/components/primitives';
 import { useCommandPalette } from '@/context/CommandPaletteContext';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
+import { isAdminName } from '@/lib/auth';
 
 interface NavItem {
   label: string;
@@ -127,9 +128,11 @@ export function SiteHeader() {
           {ready &&
             (user ? (
               <div className="site-header__user">
-                <span className="site-header__avatar" aria-hidden="true">
-                  {user.name.slice(0, 1).toUpperCase()}
-                </span>
+                {!isAdminName(user.name) && (
+                  <span className="site-header__avatar" aria-hidden="true">
+                    {user.name.slice(0, 1).toUpperCase()}
+                  </span>
+                )}
                 <span className="site-header__user-name">{user.name.split(' ')[0]}</span>
                 <button
                   type="button"

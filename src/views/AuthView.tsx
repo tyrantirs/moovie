@@ -8,6 +8,7 @@ import { SiteFooter } from '@/components/navigation/SiteFooter';
 import { Button, PinInput } from '@/components/primitives';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
+import { isAdminName } from '@/lib/auth';
 
 interface AuthViewProps {
   mode: 'sign-in' | 'sign-up';
@@ -106,9 +107,11 @@ export function AuthView({ mode }: AuthViewProps) {
           ) : ready && user ? (
             <div className="auth-session">
               <div className="auth-session__badge">
-                <span className="auth-session__avatar" aria-hidden="true">
-                  {user.name.slice(0, 1).toUpperCase()}
-                </span>
+                {!isAdminName(user.name) && (
+                  <span className="auth-session__avatar" aria-hidden="true">
+                    {user.name.slice(0, 1).toUpperCase()}
+                  </span>
+                )}
                 <div>
                   <p className="auth-session__name">{user.name}</p>
                   <p className="auth-session__email">PIN-protected account</p>
