@@ -185,6 +185,34 @@ export function MooviePlayer({
   const [controlsVisible, setControlsVisible] = useState(true);
   const [seekFeedback, setSeekFeedback] = useState<string | null>(null);
   const [videoError, setVideoError] = useState(false);
+  const fallbackAttemptedRef = useRef(false);
+  const fallbackResolvingRef = useRef(false);
+
+  const tryVumetoFallback = useCallback(async () => {
+    if (fallbackAttemptedRef.current || fallbackResolvingRef.current) return;
+    fallbackAttemptedRef.current = true;
+    fallbackResolvingRef.current = true;
+    try {
+      const fallbackUrl = await resolveDedicatedStreamUrl(
+        mediaId,
+        mediaType,
+        season,
+        episode,
+        title,
+        releaseYear
+      );
+      if (fallbackUrl && fallbackUrl !== streamUrl) {
+        setVideoError(false);
+        setStreamUrl(fallbackUrl);
+      } else {
+        setVideoError(true);
+      }
+    } catch {
+      setVideoError(true);
+    } finally {
+      fallbackResolvingRef.current = false;
+    }
+  }, [mediaId, mediaType, season, episode, title, releaseYear, streamUrl]);
 
   const visibleControls = useMemo(
     () => settings.playback.playerControls.filter((c) => c.visible),
@@ -203,6 +231,8 @@ export function MooviePlayer({
 
   useEffect(() => {
     let cancelled = false;
+    fallbackAttemptedRef.current = false;
+    fallbackResolvingRef.current = false;
     setResolving(true);
     setVideoError(false);
     setIsPlaying(false);
@@ -239,6 +269,7 @@ export function MooviePlayer({
         setVaultMessage('Stream rate limit reached — please wait a moment and try again.');
       }
 
+      fallbackAttemptedRef.current = true;
       const fallbackUrl = await resolveDedicatedStreamUrl(
         mediaId,
         mediaType,
@@ -289,7 +320,7 @@ export function MooviePlayer({
       });
       hls.on(Hls.Events.ERROR, (_event, data) => {
         if (data.fatal) {
-          setVideoError(true);
+          void tryVumetoFallback();
         }
       });
     } else {
@@ -306,7 +337,7 @@ export function MooviePlayer({
       video.removeAttribute('src');
       video.load();
     };
-  }, [streamUrl, settings.playback.lowDataMode]);
+  }, [streamUrl, settings.playback.lowDataMode, tryVumetoFallback]);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -605,7 +636,7 @@ export function MooviePlayer({
               onNextEpisode();
             }
           }}
-          onError={() => setVideoError(true)}
+          onError={() => void tryVumetoFallback()}
         >
           {subtitleTracks.map((sub) => (
             <track
