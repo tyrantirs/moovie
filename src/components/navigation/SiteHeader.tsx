@@ -8,6 +8,7 @@ import { useCommandPalette } from '@/context/CommandPaletteContext';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
 import { isAdminName } from '@/lib/auth';
+import { CommunityChat } from '@/components/chat/CommunityChat';
 
 interface NavItem {
   label: string;
@@ -217,6 +218,8 @@ export function SiteHeader() {
               )}
             </div>
           )}
+
+          <CommunityChat />
 
           <button
             className="site-header__icon-btn site-header__menu"

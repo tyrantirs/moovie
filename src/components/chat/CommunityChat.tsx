@@ -109,7 +109,7 @@ export function CommunityChat() {
           <button type="submit" className="community-chat__send" aria-label="Send message" disabled={sending || !draft.trim()}>↑</button>
         </form> : <Link className="community-chat__signin" href="/sign-in">Sign in to chat</Link>}
       </section>}
-      <button type="button" className="community-chat__toggle" aria-label={open ? 'Close community chat' : 'Open community chat'} aria-expanded={open} onClick={() => setOpen((value) => !value)}>
+      <button type="button" className="community-chat__toggle site-header__icon-btn" aria-label={open ? 'Close community chat' : 'Open community chat'} aria-expanded={open} onClick={() => setOpen((value) => !value)}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18.2 3.5 20V5.5A2.5 2.5 0 0 1 6 3h12a2.5 2.5 0 0 1 2.5 2.5v8A2.5 2.5 0 0 1 18 16H8.8L7 18.2Z" /><path d="M8 8h8M8 11.5h5" /></svg>
       </button>
     </div>
