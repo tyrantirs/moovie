@@ -64,7 +64,7 @@
     letter-spacing: -0.06em;
     line-height: 1;
     color: var(--bone-50);
-    background: linear-gradient(135deg, #ff5a1f 0%, #ff8a00 100%);
+    background: linear-gradient(135deg, var(--ember) 0%, var(--ember-logo-end, #ff8a00) 100%);
     -webkit-background-clip: text;
     -webkit-text-fill-color: transparent;
     text-transform: lowercase;

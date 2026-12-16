@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react';
 import { buildTrailerEmbed, fetchTrailerKey } from '@/lib/trailer';
 import { readStorage, writeStorage } from '@/lib/storage';
+import { useSettings } from '@/context/SettingsContext';
 
 interface UseTrailerEmbedOptions {
   id: number | string;
@@ -19,6 +20,8 @@ export function useTrailerEmbed({
   dwellMs = 2000,
   blockTimeoutMs = 6000,
 }: UseTrailerEmbedOptions) {
+  const { settings } = useSettings();
+  const lowDataMode = settings.playback.lowDataMode;
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const [trailerKey, setTrailerKey] = useState<string | null>(null);
   const [trailerActive, setTrailerActive] = useState(false);
@@ -40,7 +43,10 @@ export function useTrailerEmbed({
     setTrailerKey(null);
     setUserPaused(false);
 
-    if (typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    if (
+      lowDataMode ||
+      (typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+    ) {
       return;
     }
 
@@ -55,7 +61,7 @@ export function useTrailerEmbed({
       active = false;
       window.clearTimeout(timer);
     };
-  }, [id, type, dwellMs]);
+  }, [id, type, dwellMs, lowDataMode]);
 
   useEffect(() => {
     if (!trailerActive || trailerLive) return;

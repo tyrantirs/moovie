@@ -1,4 +1,5 @@
 import { readStorage, writeStorage } from './storage';
+import { getEffectiveStreamQuality, isLowDataModeEnabled, type StreamQuality } from './settings';
 
 export interface MovieServer {
   serverIndex: number;
@@ -108,6 +109,63 @@ export function getLastWatchedMetaData(mediaId: string | number): MovieServer | 
   return data.movieServerMap[id] || null;
 }
 
+export interface DedicatedStreamTrack {
+  quality: Exclude<StreamQuality, 'auto'>;
+  url: string;
+}
+
+export interface DedicatedStreamRequest {
+  mediaId: string;
+  type: 'movie' | 'tv';
+  season: number;
+  episode: number;
+  quality: StreamQuality;
+  lowDataMode: boolean;
+}
+
+export type DedicatedStreamResolver = (
+  req: DedicatedStreamRequest
+) => Promise<DedicatedStreamTrack[] | null>;
+
+let dedicatedResolver: DedicatedStreamResolver | null = null;
+
+/**
+ * Plug-and-play hook for dedicated VPS streams.
+ * Register a resolver that returns quality-labeled stream URLs (e.g. HLS/MP4);
+ * when Low Data Mode is active, the lowest-quality track is picked automatically.
+ */
+export function registerDedicatedStreamResolver(resolver: DedicatedStreamResolver | null): void {
+  dedicatedResolver = resolver;
+}
+
+export async function resolveDedicatedStreamUrl(
+  mediaId: string | number,
+  type: 'movie' | 'tv' = 'movie',
+  season = 1,
+  episode = 1
+): Promise<string | null> {
+  if (!dedicatedResolver) return null;
+  const lowDataMode = isLowDataModeEnabled();
+  const quality = getEffectiveStreamQuality();
+  const tracks = await dedicatedResolver({
+    mediaId: String(mediaId),
+    type,
+    season,
+    episode,
+    quality,
+    lowDataMode,
+  });
+  if (!tracks?.length) return null;
+
+  const order: Array<Exclude<StreamQuality, 'auto'>> = ['360p', '480p', '720p', '1080p'];
+  const sorted = [...tracks].sort(
+    (a, b) => order.indexOf(a.quality) - order.indexOf(b.quality)
+  );
+  if (lowDataMode) return sorted[0].url;
+  const exact = sorted.find((t) => t.quality === quality);
+  return exact ? exact.url : sorted[sorted.length - 1].url;
+}
+
 export function buildStreamUrl(
   mediaId: string | number,
   type: 'movie' | 'tv' = 'movie',
@@ -120,6 +178,8 @@ export function buildStreamUrl(
   const servers = getServers(type);
   const idx = serverIndex < 0 || serverIndex >= servers.length ? 0 : serverIndex;
   const server = servers[idx] || servers[0];
+  const lowDataMode = isLowDataModeEnabled();
+  const quality = getEffectiveStreamQuality();
 
   let url =
     type === 'movie'
@@ -128,6 +188,15 @@ export function buildStreamUrl(
           .replace('{externalId}', id)
           .replace('{season}', String(Math.max(1, season)))
           .replace('{episode}', String(Math.max(1, episode)));
+
+  if (lowDataMode) {
+    url = url.replace(/autoPlay=true/gi, 'autoPlay=false').replace(/autoplay=true/gi, 'autoplay=false');
+  }
+
+  if (quality !== 'auto') {
+    const sep = url.includes('?') ? '&' : '?';
+    url += `${sep}quality=${quality}`;
+  }
 
   if (timestamp !== undefined && timestamp > 0) {
     const timestampSeconds = Math.floor(timestamp);

@@ -3,6 +3,7 @@
 import React, { useEffect } from 'react';
 import { ToastProvider } from '@/context/ToastContext';
 import { AuthProvider } from '@/context/AuthContext';
+import { SettingsProvider } from '@/context/SettingsContext';
 import { CommandPaletteProvider } from '@/context/CommandPaletteContext';
 import { MiniPlayerProvider } from '@/context/MiniPlayerContext';
 import { WatchlistProvider } from '@/context/WatchlistContext';
@@ -23,22 +24,24 @@ export function Providers({ children }: { children: React.ReactNode }) {
   return (
     <ToastProvider>
       <AuthProvider>
-        <WatchlistProvider>
-          <CommandPaletteProvider>
-            <MiniPlayerProvider>
-              <div className="app-stage">
-                <a className="app-skip" href="#main">
-                  Skip to content
-                </a>
-                <span className="grain" aria-hidden="true" />
-                {children}
-                <CommandPalette />
-                <MiniPlayer />
-                <ToastContainer />
-              </div>
-            </MiniPlayerProvider>
-          </CommandPaletteProvider>
-        </WatchlistProvider>
+        <SettingsProvider>
+          <WatchlistProvider>
+            <CommandPaletteProvider>
+              <MiniPlayerProvider>
+                <div className="app-stage">
+                  <a className="app-skip" href="#main">
+                    Skip to content
+                  </a>
+                  <span className="grain" aria-hidden="true" />
+                  {children}
+                  <CommandPalette />
+                  <MiniPlayer />
+                  <ToastContainer />
+                </div>
+              </MiniPlayerProvider>
+            </CommandPaletteProvider>
+          </WatchlistProvider>
+        </SettingsProvider>
       </AuthProvider>
     </ToastProvider>
   );

@@ -28,6 +28,7 @@ const columns: FooterCol[] = [
     title: 'About',
     links: [
       { label: 'Search', href: '/search' },
+      { label: 'Settings', href: '/settings' },
       { label: 'TMDB', href: 'https://www.themoviedb.org/', external: true },
     ],
   },

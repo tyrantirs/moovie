@@ -1,10 +1,14 @@
 import type { Movie, MovieDetails, TVShowDetails } from '@/types/tmdb';
+import { isLowDataModeEnabled } from './settings';
 
 const IMAGE_BASE_URL = process.env.NEXT_PUBLIC_IMAGE_BASE_URL || 'https://image.tmdb.org/t/p/';
 export const EMPTY_MOVIE_IMAGE = '/images/empty-movie-state.png';
 export const EMPTY_ACTOR_IMAGE = '/images/empty-actor-state.png';
 
 const selectSize = (size: 'medium' | 'large' | 'small') => {
+  if (isLowDataModeEnabled()) {
+    return 'w92';
+  }
   const sizeOptions = {
     small: 'w300',
     medium: 'w500',
@@ -22,14 +26,15 @@ export const getWebImage = (
 };
 
 export const getMovieImageUrl = (data: Movie | MovieDetails | TVShowDetails) => {
+  const lowData = isLowDataModeEnabled();
   const backdrop =
     data.backdrop_path === null
       ? EMPTY_MOVIE_IMAGE
-      : `${IMAGE_BASE_URL}w1280${data.backdrop_path}`;
+      : `${IMAGE_BASE_URL}${lowData ? 'w300' : 'w1280'}${data.backdrop_path}`;
   const poster =
     data.poster_path === null
       ? EMPTY_MOVIE_IMAGE
-      : `${IMAGE_BASE_URL}w780${data.poster_path}`;
+      : `${IMAGE_BASE_URL}${lowData ? 'w92' : 'w780'}${data.poster_path}`;
   return {
     backdrop,
     poster,
