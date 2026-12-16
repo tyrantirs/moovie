@@ -725,7 +725,7 @@ export function MooviePlayer({
         )}
       </div>
 
-      {subtitlesOn && (activeCueText || subtitleTracks.length === 0) && (
+      {subtitlesOn && activeCueText && (
         <div className="moovie-player__subtitles" aria-live="polite">
           <span
             className="moovie-player__subtitles-text"
@@ -737,7 +737,7 @@ export function MooviePlayer({
               backdropFilter: `blur(${settings.subtitles.backgroundBlur}px)`,
             }}
           >
-            {activeCueText || 'Subtitles enabled'}
+            {activeCueText}
           </span>
         </div>
       )}
