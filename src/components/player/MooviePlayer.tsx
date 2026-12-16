@@ -172,7 +172,6 @@ export function MooviePlayer({
   const [activeCueText, setActiveCueText] = useState<string>('');
   const [vaultMessage, setVaultMessage] = useState<string | null>(null);
   const [resolving, setResolving] = useState(true);
-  const [checkingServer, setCheckingServer] = useState<'Arceus' | 'Zekrom' | null>('Arceus');
   const [activeServer, setActiveServer] = useState<'arceus' | 'zekrom'>('arceus');
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
@@ -194,7 +193,6 @@ export function MooviePlayer({
     if (fallbackAttemptedRef.current || fallbackResolvingRef.current) return;
     fallbackAttemptedRef.current = true;
     fallbackResolvingRef.current = true;
-    setCheckingServer('Zekrom');
     setResolving(true);
     try {
       const fallbackUrl = await resolveDedicatedStreamUrl(
@@ -216,7 +214,6 @@ export function MooviePlayer({
       setVideoError(true);
     } finally {
       fallbackResolvingRef.current = false;
-      setCheckingServer(null);
       setResolving(false);
     }
   }, [mediaId, mediaType, season, episode, title, releaseYear, streamUrl]);
@@ -241,7 +238,6 @@ export function MooviePlayer({
     fallbackAttemptedRef.current = false;
     fallbackResolvingRef.current = false;
     setResolving(true);
-    setCheckingServer('Arceus');
     setVideoError(false);
     setIsPlaying(false);
     setCurrentTime(0);
@@ -279,7 +275,6 @@ export function MooviePlayer({
       }
 
       fallbackAttemptedRef.current = true;
-      setCheckingServer('Zekrom');
       const fallbackUrl = await resolveDedicatedStreamUrl(
         mediaId,
         mediaType,
@@ -301,7 +296,6 @@ export function MooviePlayer({
       .finally(() => {
         if (!cancelled) {
           setResolving(false);
-          setCheckingServer(null);
           onReady?.();
         }
       });
@@ -314,7 +308,6 @@ export function MooviePlayer({
   const selectServer = async (server: 'arceus' | 'zekrom') => {
     if (server === activeServer && streamUrl && !videoError) return;
     setResolving(true);
-    setCheckingServer(server === 'arceus' ? 'Arceus' : 'Zekrom');
     setVideoError(false);
     setVaultMessage(null);
     fallbackAttemptedRef.current = server === 'zekrom';
@@ -350,7 +343,6 @@ export function MooviePlayer({
       setVideoError(true);
     } finally {
       setResolving(false);
-      setCheckingServer(null);
     }
   };
 
@@ -704,13 +696,6 @@ export function MooviePlayer({
             />
           ))}
         </video>
-      )}
-
-      {resolving && checkingServer && (
-        <div className="moovie-player__checking" role="status" aria-live="polite">
-          <span className="moovie-player__checking-spinner" aria-hidden="true" />
-          <span>Checking {checkingServer}</span>
-        </div>
       )}
 
       <div
