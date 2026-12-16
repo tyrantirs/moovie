@@ -36,7 +36,8 @@ export function StreamMovieView({ id }: { id: string }) {
       const data = await fetchMovie(id);
       setMovie(data);
       const saved = getPreferredStreamData(id, 'movie');
-      setServerIndex(saved?.serverIndex ?? 0);
+      const idx = saved?.serverIndex ?? 0;
+      setServerIndex(idx >= 0 && idx < movieServers.length ? idx : 0);
       addViewedItem({
         id: data.id,
         title: data.title,

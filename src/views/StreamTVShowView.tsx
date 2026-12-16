@@ -51,7 +51,8 @@ export function StreamTVShowView({
       const data = await fetchTvShow(id);
       setShow(data);
       const saved = getPreferredStreamData(id, 'tv');
-      setServerIndex(saved?.serverIndex ?? 0);
+      const idx = saved?.serverIndex ?? 0;
+      setServerIndex(idx >= 0 && idx < tvServers.length ? idx : 0);
       addViewedItem({
         id: data.id,
         title: data.name,
