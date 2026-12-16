@@ -16,6 +16,7 @@ interface StreamFrameProps {
   mediaType?: 'movie' | 'tv';
   season?: number;
   episode?: number;
+  releaseYear?: string;
   backHref?: string;
   canNextEpisode?: boolean;
   onNextEpisode?: () => void;
@@ -37,6 +38,7 @@ export function StreamFrame({
   mediaType = 'movie',
   season = 0,
   episode = 0,
+  releaseYear,
   backHref,
   canNextEpisode = false,
   onNextEpisode,
@@ -98,6 +100,7 @@ export function StreamFrame({
               mediaType={mediaType}
               season={season || 1}
               episode={episode || 1}
+              releaseYear={releaseYear}
               backHref={backHref}
               canNextEpisode={canNextEpisode}
               onNextEpisode={onNextEpisode}

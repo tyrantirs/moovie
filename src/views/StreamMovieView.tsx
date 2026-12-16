@@ -106,6 +106,7 @@ export function StreamMovieView({ id }: { id: string }) {
               posterPath={movie.poster_path}
               mediaId={movie.id}
               mediaType="movie"
+              releaseYear={movie.release_date?.slice(0, 4)}
               backHref={`/movie/${id}`}
             />
 

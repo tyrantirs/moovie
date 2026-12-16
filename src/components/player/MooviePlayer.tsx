@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import Hls from 'hls.js';
 import { useSettings } from '@/context/SettingsContext';
 import { getWebImage } from '@/lib/image';
 import { resolveDedicatedStreamUrl } from '@/lib/stream';
@@ -15,6 +16,7 @@ export interface MooviePlayerProps {
   mediaType?: 'movie' | 'tv';
   season?: number;
   episode?: number;
+  releaseYear?: string;
   backHref?: string;
   canNextEpisode?: boolean;
   onNextEpisode?: () => void;
@@ -142,6 +144,7 @@ export function MooviePlayer({
   mediaType = 'movie',
   season = 1,
   episode = 1,
+  releaseYear,
   backHref,
   canNextEpisode = false,
   onNextEpisode,
@@ -196,7 +199,7 @@ export function MooviePlayer({
     setCurrentTime(0);
     setDuration(0);
 
-    resolveDedicatedStreamUrl(mediaId, mediaType, season, episode)
+    resolveDedicatedStreamUrl(mediaId, mediaType, season, episode, title, releaseYear)
       .then((url) => {
         if (cancelled) return;
         setStreamUrl(url);
@@ -214,7 +217,47 @@ export function MooviePlayer({
     return () => {
       cancelled = true;
     };
-  }, [mediaId, mediaType, season, episode, effectiveQuality, onReady]);
+  }, [mediaId, mediaType, season, episode, title, releaseYear, effectiveQuality, onReady]);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || !streamUrl) return;
+
+    const isHls = /\.m3u8(\?|$)/i.test(streamUrl);
+    let hls: Hls | null = null;
+
+    if (isHls && Hls.isSupported()) {
+      hls = new Hls({
+        enableWorker: true,
+        lowLatencyMode: false,
+      });
+      hls.loadSource(streamUrl);
+      hls.attachMedia(video);
+      hls.on(Hls.Events.MANIFEST_PARSED, () => {
+        if (!settings.playback.lowDataMode) {
+          video.play().catch(() => {});
+        }
+      });
+      hls.on(Hls.Events.ERROR, (_event, data) => {
+        if (data.fatal) {
+          setVideoError(true);
+        }
+      });
+    } else {
+      video.src = streamUrl;
+      if (!settings.playback.lowDataMode) {
+        video.play().catch(() => {});
+      }
+    }
+
+    return () => {
+      if (hls) {
+        hls.destroy();
+      }
+      video.removeAttribute('src');
+      video.load();
+    };
+  }, [streamUrl, settings.playback.lowDataMode]);
 
   useEffect(() => {
     const onFsChange = () => {
@@ -435,7 +478,6 @@ export function MooviePlayer({
       {streamUrl && (
         <video
           ref={videoRef}
-          src={streamUrl}
           className="moovie-player__video"
           playsInline
           autoPlay={!settings.playback.lowDataMode}
