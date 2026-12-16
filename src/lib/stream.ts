@@ -120,26 +120,17 @@ export function registerDedicatedStreamResolver(resolver: DedicatedStreamResolve
   dedicatedResolver = resolver;
 }
 
-function buildVumetoSlug(title: string): string {
-  return title
-    .trim()
-    .replace(/[^a-zA-Z0-9]+/g, '_')
-    .replace(/^_+|_+$/g, '');
-}
-
 async function resolveVumetoStreamUrl(
   mediaId: string | number,
   type: 'movie' | 'tv',
-  title?: string,
-  year?: string
+  season: number,
+  episode: number
 ): Promise<string | null> {
-  if (type !== 'movie' || !title || !year) return null;
-  const slug = buildVumetoSlug(title);
-  if (!slug) return null;
-  const manifestUrl = `https://media.vumeto.live/movies/4s/tmdb-${mediaId}-${slug}-${year}/index.m3u8`;
   try {
-    const res = await fetch(manifestUrl, { method: 'HEAD' });
-    return res.ok ? manifestUrl : null;
+    const params = new URLSearchParams({ tmdbId: String(mediaId), type, season: String(season), episode: String(episode) });
+    const res = await fetch(`/api/vumeto?${params}`, { cache: 'no-store' });
+    const data = await res.json().catch(() => null);
+    return res.ok && data?.success && typeof data.streamUrl === 'string' ? data.streamUrl : null;
   } catch {
     return null;
   }
@@ -154,7 +145,7 @@ export async function resolveDedicatedStreamUrl(
   year?: string
 ): Promise<string | null> {
   if (!dedicatedResolver) {
-    return resolveVumetoStreamUrl(mediaId, type, title, year);
+    return resolveVumetoStreamUrl(mediaId, type, season, episode);
   }
   const lowDataMode = isLowDataModeEnabled();
   const quality = getEffectiveStreamQuality();
