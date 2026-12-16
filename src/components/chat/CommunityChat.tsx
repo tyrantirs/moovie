@@ -29,12 +29,34 @@ export function CommunityChat() {
   const [gifLoading, setGifLoading] = useState(false);
   const [sending, setSending] = useState(false);
   const listRef = useRef<HTMLDivElement>(null);
+  const messageCache = useRef<Record<Channel, ChatMessage[] | null>>({ general: null, help: null });
+  const activeChannel = useRef(channel);
+  activeChannel.current = channel;
+
+  const rememberMessage = (target: Channel, message: ChatMessage) => {
+    const cached = messageCache.current[target] || [];
+    if (cached.some((item) => item.id === message.id)) return;
+    const updated = [...cached, message].slice(-100);
+    messageCache.current[target] = updated;
+    if (activeChannel.current === target) setMessages(updated);
+  };
 
   const loadMessages = useCallback(async () => {
+    const target = channel;
+    const cached = messageCache.current[target];
+    setMessages(cached || []);
     try {
-      const result = await apiRequest<{ messages: ChatMessage[] }>(`/api/community-chat/${channel}/messages`);
-      setMessages(result.messages || []);
-    } catch { setMessages([]); }
+      const result = await apiRequest<{ messages: ChatMessage[] }>(`/api/community-chat/${target}/messages`);
+      const fresh = result.messages || [];
+      const merged = new Map([...fresh, ...(messageCache.current[target] || [])].map((message) => [message.id, message]));
+      const synced = [...merged.values()]
+        .sort((a, b) => a.timestamp.localeCompare(b.timestamp))
+        .slice(-100);
+      messageCache.current[target] = synced;
+      if (activeChannel.current === target) setMessages(synced);
+    } catch {
+      if (!cached && activeChannel.current === target) setMessages([]);
+    }
   }, [channel]);
 
   useEffect(() => {
@@ -46,7 +68,7 @@ export function CommunityChat() {
       try {
         const data = JSON.parse(event.data);
         if (data.type === 'message_added' && data.message?.channel === channel) {
-          setMessages((current) => current.some((item) => item.id === data.message.id) ? current : [...current, data.message]);
+          rememberMessage(channel, data.message);
         }
       } catch { /* Ignore malformed socket events. */ }
     };
@@ -70,14 +92,15 @@ export function CommunityChat() {
   const send = async (text: string) => {
     const clean = text.trim();
     if (!clean || sending || !user) return;
+    const target = channel;
     setSending(true);
     setDraft('');
     setGifOpen(false);
     try {
-      const result = await apiRequest<{ message: ChatMessage }>(`/api/community-chat/${channel}/messages`, {
+      const result = await apiRequest<{ message: ChatMessage }>(`/api/community-chat/${target}/messages`, {
         method: 'POST', body: JSON.stringify({ text: clean }),
       });
-      setMessages((current) => current.some((item) => item.id === result.message.id) ? current : [...current, result.message]);
+      rememberMessage(target, result.message);
     } catch { setDraft(clean); }
     finally { setSending(false); }
   };
@@ -89,7 +112,7 @@ export function CommunityChat() {
       {open && <section className="community-chat__panel" aria-label="Community chat">
         <header className="community-chat__header">
           <div className="community-chat__tabs" role="tablist" aria-label="Chat channels">
-            {(['general', 'help'] as Channel[]).map((item) => <button key={item} type="button" role="tab" aria-selected={channel === item} className={channel === item ? 'is-active' : ''} onClick={() => { setChannel(item); setGifOpen(false); }}>{item === 'general' ? 'General' : 'Help'}</button>)}
+            {(['general', 'help'] as Channel[]).map((item) => <button key={item} type="button" role="tab" aria-selected={channel === item} className={channel === item ? 'is-active' : ''} onClick={() => { setMessages(messageCache.current[item] || []); setChannel(item); setGifOpen(false); }}>{item === 'general' ? 'General' : 'Help'}</button>)}
           </div>
           <button type="button" className="community-chat__close" aria-label="Close chat" onClick={() => setOpen(false)}>×</button>
         </header>
