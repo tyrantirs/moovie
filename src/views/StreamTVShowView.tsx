@@ -9,6 +9,7 @@ import { StreamFrame } from '@/components/player/StreamFrame';
 import { ServerAccordion } from '@/components/player/ServerAccordion';
 import { EpisodeNavigator } from '@/components/player/EpisodeNavigator';
 import { UpNextDrawer } from '@/components/player/UpNextDrawer';
+import { CommentsSection } from '@/components/player/CommentsSection';
 import { ArrowLeftLongIcon } from '@/components/svg/Icons';
 import { Button, Skeleton } from '@/components/primitives';
 import { ErrorState } from '@/components/feedback/ErrorState';
@@ -181,6 +182,13 @@ export function StreamTVShowView({
                 onNext={() => canNext && goTo(season, episode + 1)}
                 canGoPrevious={canPrev}
                 canGoNext={canNext}
+              />
+
+              <CommentsSection
+                mediaId={show.id}
+                mediaType="tv"
+                season={season}
+                episode={episode}
               />
             </div>
 

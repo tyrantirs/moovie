@@ -1,0 +1,550 @@
+import crypto from 'node:crypto';
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import bcrypt from 'bcryptjs';
+import cors from 'cors';
+import Database from 'better-sqlite3';
+import express from 'express';
+import jwt from 'jsonwebtoken';
+import { WebSocketServer } from 'ws';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const PORT = Number(process.env.PORT || 4000);
+const JWT_SECRET = process.env.JWT_SECRET || 'moovie-vps-secret-change-in-prod';
+const DB_DIR = process.env.DB_DIR || path.join(__dirname, 'data');
+const DB_PATH = path.join(DB_DIR, 'moovie.db');
+
+fs.mkdirSync(DB_DIR, { recursive: true });
+const db = new Database(DB_PATH);
+db.pragma('journal_mode = WAL');
+
+// ── Schema ───────────────────────────────────────────────────────────────────
+db.exec(`
+  CREATE TABLE IF NOT EXISTS users (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    email TEXT UNIQUE NOT NULL,
+    password_hash TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS user_settings (
+    user_id TEXT PRIMARY KEY,
+    data TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS user_watchlist (
+    user_id TEXT PRIMARY KEY,
+    items TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS comments (
+    id TEXT PRIMARY KEY,
+    media_type TEXT NOT NULL,
+    media_id TEXT NOT NULL,
+    parent_id TEXT,
+    author TEXT NOT NULL,
+    author_id TEXT,
+    text TEXT NOT NULL,
+    episode_tag TEXT,
+    likes INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_comments_media ON comments(media_type, media_id);
+
+  CREATE TABLE IF NOT EXISTS comment_likes (
+    comment_id TEXT NOT NULL,
+    voter_key TEXT NOT NULL,
+    PRIMARY KEY (comment_id, voter_key)
+  );
+
+  CREATE TABLE IF NOT EXISTS wt_rooms (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    host_name TEXT NOT NULL,
+    is_public INTEGER NOT NULL DEFAULT 1,
+    media_type TEXT NOT NULL,
+    media_id TEXT NOT NULL,
+    media_title TEXT NOT NULL,
+    poster_path TEXT,
+    backdrop_path TEXT,
+    season INTEGER NOT NULL DEFAULT 1,
+    episode INTEGER NOT NULL DEFAULT 1,
+    server_index INTEGER NOT NULL DEFAULT 0,
+    playback_state TEXT NOT NULL DEFAULT 'playing',
+    updated_at TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS wt_messages (
+    id TEXT PRIMARY KEY,
+    room_id TEXT NOT NULL,
+    sender TEXT NOT NULL,
+    sender_role TEXT NOT NULL,
+    text TEXT NOT NULL,
+    timestamp TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_wt_messages_room ON wt_messages(room_id);
+`);
+
+// Seed default Watch Together room if empty
+const roomCount = db.prepare('SELECT COUNT(*) as c FROM wt_rooms').get().c;
+if (roomCount === 0) {
+  const now = new Date().toISOString();
+  db.prepare(`
+    INSERT INTO wt_rooms (
+      id, title, host_name, is_public, media_type, media_id, media_title,
+      season, episode, server_index, playback_state, updated_at, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `).run('MV-2026', 'Fight Club', 'moovie', 1, 'movie', '550', 'Fight Club', 1, 1, 0, 'playing', now, now);
+}
+
+// ── Helpers ──────────────────────────────────────────────────────────────────
+function signToken(user) {
+  return jwt.sign({ id: user.id, name: user.name, email: user.email }, JWT_SECRET, {
+    expiresIn: '30d',
+  });
+}
+
+function getAuthUser(req) {
+  const header = req.headers.authorization || '';
+  if (!header.startsWith('Bearer ')) return null;
+  try {
+    return jwt.verify(header.slice(7), JWT_SECRET);
+  } catch {
+    return null;
+  }
+}
+
+function requireAuth(req, res, next) {
+  const user = getAuthUser(req);
+  if (!user) return res.status(401).json({ error: 'Authentication required.' });
+  req.user = user;
+  next();
+}
+
+function mapRoom(row) {
+  if (!row) return null;
+  return {
+    id: row.id,
+    title: row.title,
+    hostName: row.host_name,
+    isPublic: Boolean(row.is_public),
+    mediaType: row.media_type,
+    mediaId: row.media_id,
+    mediaTitle: row.media_title,
+    posterPath: row.poster_path || undefined,
+    backdropPath: row.backdrop_path || undefined,
+    season: row.season,
+    episode: row.episode,
+    serverIndex: row.server_index,
+    playbackState: row.playback_state,
+    updatedAt: row.updated_at,
+    createdAt: row.created_at,
+  };
+}
+
+function generateRoomCode() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let code = '';
+  for (let i = 0; i < 4; i += 1) {
+    code += chars[Math.floor(Math.random() * chars.length)];
+  }
+  return `MV-${code}`;
+}
+
+// ── App & HTTP/WS Server ─────────────────────────────────────────────────────
+const app = express();
+app.use(cors({ origin: true, credentials: true }));
+app.use(express.json({ limit: '2mb' }));
+
+const server = http.createServer(app);
+const wss = new WebSocketServer({ server, path: '/ws' });
+
+function broadcastRoomEvent(roomId, payload) {
+  const target = roomId.toUpperCase();
+  const data = JSON.stringify(payload);
+  for (const client of wss.clients) {
+    if (client.readyState === 1 && (!client.roomId || client.roomId === target)) {
+      client.send(data);
+    }
+  }
+}
+
+wss.on('connection', (ws, req) => {
+  try {
+    const url = new URL(req.url || '/ws', 'http://localhost');
+    const room = url.searchParams.get('room');
+    ws.roomId = room ? room.toUpperCase() : null;
+  } catch {
+    ws.roomId = null;
+  }
+  ws.on('message', (raw) => {
+    try {
+      const msg = JSON.parse(raw.toString());
+      if (msg?.type === 'subscribe' && msg.roomId) {
+        ws.roomId = String(msg.roomId).toUpperCase();
+      }
+    } catch {
+      // ignore malformed messages
+    }
+  });
+});
+
+app.get('/api/health', (_req, res) => {
+  res.json({ ok: true, service: 'moovie-backend' });
+});
+
+// ── Auth Routes ──────────────────────────────────────────────────────────────
+app.post('/api/auth/signup', async (req, res) => {
+  const name = String(req.body?.name || '').trim();
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  const password = String(req.body?.password || '');
+
+  if (name.length < 2) {
+    return res.status(400).json({ error: 'Please enter your name (at least 2 characters).' });
+  }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return res.status(400).json({ error: 'Please enter a valid email address.' });
+  }
+  if (password.length < 6) {
+    return res.status(400).json({ error: 'Password must be at least 6 characters.' });
+  }
+
+  const exists = db.prepare('SELECT id FROM users WHERE email = ?').get(email);
+  if (exists) {
+    return res.status(409).json({ error: 'An account with this email already exists.' });
+  }
+
+  const passwordHash = await bcrypt.hash(password, 10);
+  const user = {
+    id: crypto.randomUUID(),
+    name,
+    email,
+    createdAt: new Date().toISOString(),
+  };
+
+  db.prepare('INSERT INTO users (id, name, email, password_hash, created_at) VALUES (?, ?, ?, ?, ?)').run(
+    user.id,
+    user.name,
+    user.email,
+    passwordHash,
+    user.createdAt
+  );
+
+  const token = signToken(user);
+  res.status(201).json({ user, token });
+});
+
+app.post('/api/auth/signin', async (req, res) => {
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  const password = String(req.body?.password || '');
+  if (!email || !password) {
+    return res.status(400).json({ error: 'Please enter both your email and password.' });
+  }
+
+  const row = db.prepare('SELECT * FROM users WHERE email = ?').get(email);
+  if (!row) {
+    return res.status(401).json({ error: 'Invalid email or password.' });
+  }
+
+  const ok = await bcrypt.compare(password, row.password_hash);
+  if (!ok) {
+    return res.status(401).json({ error: 'Invalid email or password.' });
+  }
+
+  const user = { id: row.id, name: row.name, email: row.email, createdAt: row.created_at };
+  const token = signToken(user);
+  res.json({ user, token });
+});
+
+app.get('/api/auth/me', requireAuth, (req, res) => {
+  const row = db.prepare('SELECT id, name, email, created_at FROM users WHERE id = ?').get(req.user.id);
+  if (!row) return res.status(404).json({ error: 'User not found.' });
+  res.json({ user: { id: row.id, name: row.name, email: row.email, createdAt: row.created_at } });
+});
+
+// ── Settings Routes ──────────────────────────────────────────────────────────
+app.get('/api/settings', requireAuth, (req, res) => {
+  const row = db.prepare('SELECT data FROM user_settings WHERE user_id = ?').get(req.user.id);
+  res.json({ settings: row ? JSON.parse(row.data) : null });
+});
+
+app.put('/api/settings', requireAuth, (req, res) => {
+  const settings = req.body?.settings;
+  if (!settings || typeof settings !== 'object') {
+    return res.status(400).json({ error: 'Invalid settings payload.' });
+  }
+  const now = new Date().toISOString();
+  db.prepare(`
+    INSERT INTO user_settings (user_id, data, updated_at) VALUES (?, ?, ?)
+    ON CONFLICT(user_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at
+  `).run(req.user.id, JSON.stringify(settings), now);
+  res.json({ ok: true });
+});
+
+// ── Watchlist Routes ─────────────────────────────────────────────────────────
+app.get('/api/watchlist', requireAuth, (req, res) => {
+  const row = db.prepare('SELECT items FROM user_watchlist WHERE user_id = ?').get(req.user.id);
+  res.json({ items: row ? JSON.parse(row.items) : [] });
+});
+
+app.put('/api/watchlist', requireAuth, (req, res) => {
+  const items = Array.isArray(req.body?.items) ? req.body.items : [];
+  const now = new Date().toISOString();
+  db.prepare(`
+    INSERT INTO user_watchlist (user_id, items, updated_at) VALUES (?, ?, ?)
+    ON CONFLICT(user_id) DO UPDATE SET items = excluded.items, updated_at = excluded.updated_at
+  `).run(req.user.id, JSON.stringify(items), now);
+  res.json({ ok: true });
+});
+
+// ── Comments Routes ──────────────────────────────────────────────────────────
+function getVoterKey(req) {
+  const user = getAuthUser(req);
+  if (user) return `u:${user.id}`;
+  const clientKey = req.headers['x-client-id'];
+  if (typeof clientKey === 'string' && clientKey.trim()) return `c:${clientKey.trim()}`;
+  return `ip:${req.ip || 'anon'}`;
+}
+
+function listCommentsForMedia(mediaType, mediaId, voterKey) {
+  const rows = db
+    .prepare('SELECT * FROM comments WHERE media_type = ? AND media_id = ? ORDER BY created_at DESC')
+    .all(mediaType, String(mediaId));
+  const likedRows = db
+    .prepare('SELECT comment_id FROM comment_likes WHERE voter_key = ?')
+    .all(voterKey);
+  const likedSet = new Set(likedRows.map((r) => r.comment_id));
+
+  return rows.map((r) => ({
+    id: r.id,
+    parentId: r.parent_id || undefined,
+    author: r.author,
+    authorId: r.author_id || undefined,
+    text: r.text,
+    episodeTag: r.episode_tag || undefined,
+    likes: r.likes,
+    likedByMe: likedSet.has(r.id),
+    createdAt: r.created_at,
+  }));
+}
+
+app.get('/api/comments/:type/:id', (req, res) => {
+  const { type, id } = req.params;
+  if (type !== 'movie' && type !== 'tv') return res.status(400).json({ error: 'Invalid media type.' });
+  res.json({ comments: listCommentsForMedia(type, id, getVoterKey(req)) });
+});
+
+app.post('/api/comments/:type/:id', (req, res) => {
+  const { type, id } = req.params;
+  if (type !== 'movie' && type !== 'tv') return res.status(400).json({ error: 'Invalid media type.' });
+  const text = String(req.body?.text || '').trim();
+  if (!text) return res.status(400).json({ error: 'Comment text is required.' });
+
+  const user = getAuthUser(req);
+  const author = user?.name || String(req.body?.author || '').trim() || 'Guest';
+  const authorId = user?.id || (req.body?.authorId ? String(req.body.authorId) : null);
+  const parentId = req.body?.parentId ? String(req.body.parentId) : null;
+  const episodeTag = req.body?.episodeTag ? String(req.body.episodeTag) : null;
+
+  db.prepare(`
+    INSERT INTO comments (id, media_type, media_id, parent_id, author, author_id, text, episode_tag, likes, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
+  `).run(
+    `cmt_${crypto.randomUUID()}`,
+    type,
+    String(id),
+    parentId,
+    author,
+    authorId,
+    text.slice(0, 800),
+    episodeTag,
+    new Date().toISOString()
+  );
+
+  res.status(201).json({ comments: listCommentsForMedia(type, id, getVoterKey(req)) });
+});
+
+app.post('/api/comments/:type/:id/:commentId/like', (req, res) => {
+  const { type, id, commentId } = req.params;
+  const voterKey = getVoterKey(req);
+  const existing = db
+    .prepare('SELECT 1 FROM comment_likes WHERE comment_id = ? AND voter_key = ?')
+    .get(commentId, voterKey);
+
+  if (existing) {
+    db.prepare('DELETE FROM comment_likes WHERE comment_id = ? AND voter_key = ?').run(commentId, voterKey);
+    db.prepare('UPDATE comments SET likes = MAX(0, likes - 1) WHERE id = ?').run(commentId);
+  } else {
+    db.prepare('INSERT INTO comment_likes (comment_id, voter_key) VALUES (?, ?)').run(commentId, voterKey);
+    db.prepare('UPDATE comments SET likes = likes + 1 WHERE id = ?').run(commentId);
+  }
+
+  res.json({ comments: listCommentsForMedia(type, id, voterKey) });
+});
+
+app.delete('/api/comments/:type/:id/:commentId', (req, res) => {
+  const { type, id, commentId } = req.params;
+  const all = db
+    .prepare('SELECT id, parent_id FROM comments WHERE media_type = ? AND media_id = ?')
+    .all(type, String(id));
+  const toDelete = new Set([commentId]);
+  let changed = true;
+  while (changed) {
+    changed = false;
+    for (const row of all) {
+      if (row.parent_id && toDelete.has(row.parent_id) && !toDelete.has(row.id)) {
+        toDelete.add(row.id);
+        changed = true;
+      }
+    }
+  }
+  const delStmt = db.prepare('DELETE FROM comments WHERE id = ?');
+  for (const cid of toDelete) delStmt.run(cid);
+
+  res.json({ comments: listCommentsForMedia(type, id, getVoterKey(req)) });
+});
+
+// ── Watch Together Routes ────────────────────────────────────────────────────
+app.get('/api/rooms', (_req, res) => {
+  const rows = db.prepare('SELECT * FROM wt_rooms ORDER BY updated_at DESC').all();
+  res.json({ rooms: rows.map(mapRoom) });
+});
+
+app.get('/api/rooms/:id', (req, res) => {
+  const row = db.prepare('SELECT * FROM wt_rooms WHERE UPPER(id) = UPPER(?)').get(req.params.id);
+  if (!row) return res.status(404).json({ error: 'Room not found.' });
+  res.json({ room: mapRoom(row) });
+});
+
+app.post('/api/rooms', (req, res) => {
+  const now = new Date().toISOString();
+  const id = generateRoomCode();
+  const mediaTitle = String(req.body?.mediaTitle || 'Screening');
+  const title = String(req.body?.title || mediaTitle);
+  const hostName = String(req.body?.hostName || 'Guest');
+  const isPublic = req.body?.isPublic === false ? 0 : 1;
+  const mediaType = req.body?.mediaType === 'tv' ? 'tv' : 'movie';
+  const mediaId = String(req.body?.mediaId || '550');
+  const posterPath = req.body?.posterPath ? String(req.body.posterPath) : null;
+  const backdropPath = req.body?.backdropPath ? String(req.body.backdropPath) : null;
+  const season = Math.max(1, Number(req.body?.season || 1));
+  const episode = Math.max(1, Number(req.body?.episode || 1));
+
+  db.prepare(`
+    INSERT INTO wt_rooms (
+      id, title, host_name, is_public, media_type, media_id, media_title,
+      poster_path, backdrop_path, season, episode, server_index, playback_state,
+      updated_at, created_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'playing', ?, ?)
+  `).run(
+    id,
+    title,
+    hostName,
+    isPublic,
+    mediaType,
+    mediaId,
+    mediaTitle,
+    posterPath,
+    backdropPath,
+    season,
+    episode,
+    now,
+    now
+  );
+
+  const room = mapRoom(db.prepare('SELECT * FROM wt_rooms WHERE id = ?').get(id));
+  broadcastRoomEvent(id, { type: 'room_updated', room });
+  res.status(201).json({ room });
+});
+
+app.patch('/api/rooms/:id', (req, res) => {
+  const existing = db.prepare('SELECT * FROM wt_rooms WHERE UPPER(id) = UPPER(?)').get(req.params.id);
+  if (!existing) return res.status(404).json({ error: 'Room not found.' });
+
+  const next = {
+    title: req.body?.title !== undefined ? String(req.body.title) : existing.title,
+    mediaType: req.body?.mediaType !== undefined ? String(req.body.mediaType) : existing.media_type,
+    mediaId: req.body?.mediaId !== undefined ? String(req.body.mediaId) : existing.media_id,
+    mediaTitle: req.body?.mediaTitle !== undefined ? String(req.body.mediaTitle) : existing.media_title,
+    posterPath: req.body?.posterPath !== undefined ? req.body.posterPath : existing.poster_path,
+    backdropPath: req.body?.backdropPath !== undefined ? req.body.backdropPath : existing.backdrop_path,
+    season: req.body?.season !== undefined ? Math.max(1, Number(req.body.season)) : existing.season,
+    episode: req.body?.episode !== undefined ? Math.max(1, Number(req.body.episode)) : existing.episode,
+    serverIndex: req.body?.serverIndex !== undefined ? Math.max(0, Number(req.body.serverIndex)) : existing.server_index,
+    playbackState: req.body?.playbackState !== undefined ? String(req.body.playbackState) : existing.playback_state,
+  };
+
+  db.prepare(`
+    UPDATE wt_rooms SET
+      title = ?, media_type = ?, media_id = ?, media_title = ?,
+      poster_path = ?, backdrop_path = ?, season = ?, episode = ?,
+      server_index = ?, playback_state = ?, updated_at = ?
+    WHERE id = ?
+  `).run(
+    next.title,
+    next.mediaType,
+    next.mediaId,
+    next.mediaTitle,
+    next.posterPath || null,
+    next.backdropPath || null,
+    next.season,
+    next.episode,
+    next.serverIndex,
+    next.playbackState,
+    new Date().toISOString(),
+    existing.id
+  );
+
+  const room = mapRoom(db.prepare('SELECT * FROM wt_rooms WHERE id = ?').get(existing.id));
+  broadcastRoomEvent(existing.id, { type: 'room_updated', room });
+  res.json({ room });
+});
+
+app.get('/api/rooms/:id/messages', (req, res) => {
+  const rows = db
+    .prepare('SELECT * FROM wt_messages WHERE UPPER(room_id) = UPPER(?) ORDER BY timestamp ASC LIMIT 200')
+    .all(req.params.id);
+  res.json({
+    messages: rows.map((r) => ({
+      id: r.id,
+      roomId: r.room_id,
+      sender: r.sender,
+      senderRole: r.sender_role,
+      text: r.text,
+      timestamp: r.timestamp,
+    })),
+  });
+});
+
+app.post('/api/rooms/:id/messages', (req, res) => {
+  const roomId = req.params.id.toUpperCase();
+  const text = String(req.body?.text || '').trim();
+  if (!text) return res.status(400).json({ error: 'Message text required.' });
+
+  const message = {
+    id: `msg_${crypto.randomUUID()}`,
+    roomId,
+    sender: String(req.body?.sender || 'Guest').trim() || 'Guest',
+    senderRole: req.body?.senderRole || 'guest',
+    text: text.slice(0, 400),
+    timestamp: new Date().toISOString(),
+  };
+
+  db.prepare(`
+    INSERT INTO wt_messages (id, room_id, sender, sender_role, text, timestamp)
+    VALUES (?, ?, ?, ?, ?, ?)
+  `).run(message.id, message.roomId, message.sender, message.senderRole, message.text, message.timestamp);
+
+  broadcastRoomEvent(roomId, { type: 'message_added', message });
+  res.status(201).json({ message });
+});
+
+server.listen(PORT, '0.0.0.0', () => {
+  console.log(`Moovie backend listening on http://0.0.0.0:${PORT}`);
+});

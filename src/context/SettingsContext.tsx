@@ -1,6 +1,8 @@
 'use client';
 
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { apiRequest, getAuthToken } from '@/lib/apiClient';
+import { useAuth } from '@/context/AuthContext';
 import {
   applyThemeToDocument,
   DEFAULT_SETTINGS,
@@ -19,6 +21,7 @@ interface SettingsContextValue {
 const SettingsContext = createContext<SettingsContextValue | null>(null);
 
 export function SettingsProvider({ children }: { children: React.ReactNode }) {
+  const { user } = useAuth();
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
   const [ready, setReady] = useState(false);
 
@@ -29,20 +32,61 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
     setReady(true);
   }, []);
 
-  const updateSettings = useCallback((updater: (prev: AppSettings) => AppSettings) => {
-    setSettings((prev) => {
-      const next = updater(prev);
-      saveSettings(next);
-      applyThemeToDocument(next.theme);
-      return next;
+  useEffect(() => {
+    if (!user || !getAuthToken()) return;
+    let cancelled = false;
+    apiRequest<{ settings: AppSettings | null }>('/api/settings')
+      .then((res) => {
+        if (cancelled || !res.settings) return;
+        const merged: AppSettings = {
+          ...DEFAULT_SETTINGS,
+          ...res.settings,
+          connections: { ...DEFAULT_SETTINGS.connections, ...res.settings.connections },
+          playback: { ...DEFAULT_SETTINGS.playback, ...res.settings.playback },
+          subtitles: { ...DEFAULT_SETTINGS.subtitles, ...res.settings.subtitles },
+          experimental: { ...DEFAULT_SETTINGS.experimental, ...res.settings.experimental },
+        };
+        setSettings(merged);
+        saveSettings(merged);
+        applyThemeToDocument(merged.theme);
+      })
+      .catch(() => {
+        // keep local settings if backend is unavailable
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [user]);
+
+  const syncToBackend = useCallback((next: AppSettings) => {
+    if (!getAuthToken()) return;
+    apiRequest('/api/settings', {
+      method: 'PUT',
+      body: JSON.stringify({ settings: next }),
+    }).catch(() => {
+      // ignore offline sync errors
     });
   }, []);
+
+  const updateSettings = useCallback(
+    (updater: (prev: AppSettings) => AppSettings) => {
+      setSettings((prev) => {
+        const next = updater(prev);
+        saveSettings(next);
+        applyThemeToDocument(next.theme);
+        syncToBackend(next);
+        return next;
+      });
+    },
+    [syncToBackend]
+  );
 
   const resetSettings = useCallback(() => {
     setSettings(DEFAULT_SETTINGS);
     saveSettings(DEFAULT_SETTINGS);
     applyThemeToDocument(DEFAULT_SETTINGS.theme);
-  }, []);
+    syncToBackend(DEFAULT_SETTINGS);
+  }, [syncToBackend]);
 
   return (
     <SettingsContext.Provider value={{ settings, ready, updateSettings, resetSettings }}>

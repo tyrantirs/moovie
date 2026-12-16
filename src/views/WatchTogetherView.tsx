@@ -24,6 +24,7 @@ import {
   type WatchTogetherMessage,
   type WatchTogetherRoom,
 } from '@/lib/watchTogether';
+import { apiRequest, getWsUrl } from '@/lib/apiClient';
 
 interface PickerItem {
   id: number;
@@ -70,6 +71,11 @@ export function WatchTogetherView() {
 
   useEffect(() => {
     setRooms(getRooms());
+    apiRequest<{ rooms: WatchTogetherRoom[] }>('/api/rooms')
+      .then((res) => {
+        if (Array.isArray(res.rooms)) setRooms(res.rooms);
+      })
+      .catch(() => {});
 
     if (typeof window === 'undefined') return;
     const params = new URLSearchParams(window.location.search);
@@ -80,13 +86,24 @@ export function WatchTogetherView() {
     const episodeParam = Number(params.get('episode') || '1') || 1;
 
     if (roomParam) {
-      const found = getRoomById(roomParam);
-      if (found) {
-        setActiveRoom(found);
-        setMessages(getRoomMessages(found.id));
-      } else {
-        addToast(`Room "${roomParam}" was not found.`, 'warning');
-      }
+      (async () => {
+        try {
+          const res = await apiRequest<{ room: WatchTogetherRoom }>(`/api/rooms/${roomParam}`);
+          setActiveRoom(res.room);
+          const msgRes = await apiRequest<{ messages: WatchTogetherMessage[] }>(
+            `/api/rooms/${res.room.id}/messages`
+          );
+          setMessages(msgRes.messages);
+        } catch {
+          const found = getRoomById(roomParam);
+          if (found) {
+            setActiveRoom(found);
+            setMessages(getRoomMessages(found.id));
+          } else {
+            addToast(`Room "${roomParam}" was not found.`, 'warning');
+          }
+        }
+      })();
       return;
     }
 
@@ -94,41 +111,45 @@ export function WatchTogetherView() {
       const host = user?.name || 'Host';
       (async () => {
         try {
-          if (typeParam === 'movie') {
-            const m = await fetchMovie(idParam);
-            const created = createRoom({
-              title: m.title,
-              hostName: host,
-              isPublic: true,
-              mediaType: 'movie',
-              mediaId: String(m.id),
-              mediaTitle: m.title,
-              posterPath: m.poster_path || undefined,
-              backdropPath: m.backdrop_path || undefined,
+          const payload =
+            typeParam === 'movie'
+              ? await fetchMovie(idParam).then((m) => ({
+                  title: m.title,
+                  hostName: host,
+                  isPublic: true,
+                  mediaType: 'movie' as const,
+                  mediaId: String(m.id),
+                  mediaTitle: m.title,
+                  posterPath: m.poster_path || undefined,
+                  backdropPath: m.backdrop_path || undefined,
+                }))
+              : await fetchTvShow(idParam).then((tv) => ({
+                  title: tv.name,
+                  hostName: host,
+                  isPublic: true,
+                  mediaType: 'tv' as const,
+                  mediaId: String(tv.id),
+                  mediaTitle: tv.name,
+                  posterPath: tv.poster_path || undefined,
+                  backdropPath: tv.backdrop_path || undefined,
+                  season: seasonParam,
+                  episode: episodeParam,
+                }));
+
+          let created: WatchTogetherRoom;
+          try {
+            const res = await apiRequest<{ room: WatchTogetherRoom }>('/api/rooms', {
+              method: 'POST',
+              body: JSON.stringify(payload),
             });
-            setRooms(getRooms());
-            setActiveRoom(created);
-            setMessages(getRoomMessages(created.id));
-            router.replace(`/watch-together?room=${created.id}`);
-          } else {
-            const tv = await fetchTvShow(idParam);
-            const created = createRoom({
-              title: tv.name,
-              hostName: host,
-              isPublic: true,
-              mediaType: 'tv',
-              mediaId: String(tv.id),
-              mediaTitle: tv.name,
-              posterPath: tv.poster_path || undefined,
-              backdropPath: tv.backdrop_path || undefined,
-              season: seasonParam,
-              episode: episodeParam,
-            });
-            setRooms(getRooms());
-            setActiveRoom(created);
-            setMessages(getRoomMessages(created.id));
-            router.replace(`/watch-together?room=${created.id}`);
+            created = res.room;
+          } catch {
+            created = createRoom(payload);
           }
+          setRooms((prev) => [created, ...prev.filter((r) => r.id !== created.id)]);
+          setActiveRoom(created);
+          setMessages(getRoomMessages(created.id));
+          router.replace(`/watch-together?room=${created.id}`);
         } catch {
           addToast('Could not load title for Watch Together.', 'error');
         }
@@ -137,7 +158,7 @@ export function WatchTogetherView() {
   }, [addToast, router, user?.name]);
 
   useEffect(() => {
-    return subscribeWatchTogether((event) => {
+    const unsubLocal = subscribeWatchTogether((event) => {
       if (event.type === 'room_updated') {
         setRooms(getRooms());
         setActiveRoom((prev) =>
@@ -152,7 +173,44 @@ export function WatchTogetherView() {
         });
       }
     });
-  }, []);
+
+    const wsUrl = getWsUrl(activeRoom?.id);
+    if (!wsUrl) return unsubLocal;
+    let ws: WebSocket | null = null;
+    try {
+      ws = new WebSocket(wsUrl);
+      ws.onmessage = (e) => {
+        try {
+          const event = JSON.parse(e.data);
+          if (event.type === 'room_updated' && event.room) {
+            setRooms((prev) => {
+              const idx = prev.findIndex((r) => r.id === event.room.id);
+              if (idx === -1) return [event.room, ...prev];
+              const copy = [...prev];
+              copy[idx] = event.room;
+              return copy;
+            });
+            setActiveRoom((prev) =>
+              prev && prev.id.toUpperCase() === event.room.id.toUpperCase() ? event.room : prev
+            );
+          } else if (event.type === 'message_added' && event.message) {
+            setMessages((prev) =>
+              prev.some((m) => m.id === event.message.id) ? prev : [...prev, event.message]
+            );
+          }
+        } catch {
+          // ignore malformed WS frames
+        }
+      };
+    } catch {
+      // ignore WS connection errors
+    }
+
+    return () => {
+      unsubLocal();
+      ws?.close();
+    };
+  }, [activeRoom?.id]);
 
   useEffect(() => {
     chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
@@ -196,11 +254,18 @@ export function WatchTogetherView() {
   }, [searchQuery]);
 
   const enterRoom = useCallback(
-    (room: WatchTogetherRoom) => {
+    async (room: WatchTogetherRoom) => {
       setActiveRoom(room);
-      setMessages(getRoomMessages(room.id));
       setShowMediaPicker(false);
       router.push(`/watch-together?room=${room.id}`);
+      try {
+        const res = await apiRequest<{ messages: WatchTogetherMessage[] }>(
+          `/api/rooms/${room.id}/messages`
+        );
+        setMessages(res.messages);
+      } catch {
+        setMessages(getRoomMessages(room.id));
+      }
     },
     [router]
   );
@@ -209,7 +274,11 @@ export function WatchTogetherView() {
     setActiveRoom(null);
     setMessages([]);
     setShowMediaPicker(false);
-    setRooms(getRooms());
+    apiRequest<{ rooms: WatchTogetherRoom[] }>('/api/rooms')
+      .then((res) => {
+        if (Array.isArray(res.rooms)) setRooms(res.rooms);
+      })
+      .catch(() => setRooms(getRooms()));
     router.push('/watch-together');
   };
 
@@ -248,21 +317,47 @@ export function WatchTogetherView() {
     }
   };
 
-  const updateActiveRoom = (
+  const updateActiveRoom = async (
     patch: Partial<WatchTogetherRoom>,
     systemNote?: string
   ) => {
     if (!activeRoom) return;
-    const updated = saveRoom({ ...activeRoom, ...patch });
-    setActiveRoom(updated);
-    setRooms(getRooms());
-    if (systemNote) {
-      addRoomMessage(updated.id, {
-        sender: 'System',
-        senderRole: 'system',
-        text: systemNote,
+    let updated: WatchTogetherRoom;
+    try {
+      const res = await apiRequest<{ room: WatchTogetherRoom }>(`/api/rooms/${activeRoom.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify(patch),
       });
-      setMessages(getRoomMessages(updated.id));
+      updated = res.room;
+    } catch {
+      updated = saveRoom({ ...activeRoom, ...patch });
+    }
+    setActiveRoom(updated);
+    setRooms((prev) => prev.map((r) => (r.id === updated.id ? updated : r)));
+    if (systemNote) {
+      try {
+        const msgRes = await apiRequest<{ message: WatchTogetherMessage }>(
+          `/api/rooms/${updated.id}/messages`,
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              sender: 'System',
+              senderRole: 'system',
+              text: systemNote,
+            }),
+          }
+        );
+        setMessages((prev) =>
+          prev.some((m) => m.id === msgRes.message.id) ? prev : [...prev, msgRes.message]
+        );
+      } catch {
+        addRoomMessage(updated.id, {
+          sender: 'System',
+          senderRole: 'system',
+          text: systemNote,
+        });
+        setMessages(getRoomMessages(updated.id));
+      }
     }
   };
 
@@ -286,19 +381,36 @@ export function WatchTogetherView() {
     setSearchResults([]);
   };
 
-  const handleSendChat = (e: React.FormEvent) => {
+  const handleSendChat = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeRoom) return;
     const trimmed = chatInput.trim();
     if (!trimmed) return;
-    const isHost = displayName.toLowerCase() === activeRoom.hostName.toLowerCase();
-    addRoomMessage(activeRoom.id, {
-      sender: displayName,
-      senderRole: isHost ? 'host' : 'guest',
-      text: trimmed,
-    });
-    setMessages(getRoomMessages(activeRoom.id));
     setChatInput('');
+    const isHost = displayName.toLowerCase() === activeRoom.hostName.toLowerCase();
+    try {
+      const res = await apiRequest<{ message: WatchTogetherMessage }>(
+        `/api/rooms/${activeRoom.id}/messages`,
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            sender: displayName,
+            senderRole: isHost ? 'host' : 'guest',
+            text: trimmed,
+          }),
+        }
+      );
+      setMessages((prev) =>
+        prev.some((m) => m.id === res.message.id) ? prev : [...prev, res.message]
+      );
+    } catch {
+      addRoomMessage(activeRoom.id, {
+        sender: displayName,
+        senderRole: isHost ? 'host' : 'guest',
+        text: trimmed,
+      });
+      setMessages(getRoomMessages(activeRoom.id));
+    }
   };
 
   const servers = useMemo(

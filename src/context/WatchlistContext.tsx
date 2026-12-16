@@ -9,6 +9,8 @@ import {
   type WatchlistItem,
 } from '@/lib/watchlist';
 import { writeStorage } from '@/lib/storage';
+import { apiRequest, getAuthToken } from '@/lib/apiClient';
+import { useAuth } from '@/context/AuthContext';
 
 interface WatchlistContextValue {
   watchlist: WatchlistItem[];
@@ -24,10 +26,34 @@ interface WatchlistContextValue {
 const WatchlistContext = createContext<WatchlistContextValue | null>(null);
 
 export function WatchlistProvider({ children }: { children: React.ReactNode }) {
+  const { user } = useAuth();
   const [watchlist, setWatchlist] = useState<WatchlistItem[]>([]);
 
   useEffect(() => {
     setWatchlist(getWatchlist());
+  }, []);
+
+  useEffect(() => {
+    if (!user || !getAuthToken()) return;
+    let cancelled = false;
+    apiRequest<{ items: WatchlistItem[] }>('/api/watchlist')
+      .then((res) => {
+        if (cancelled || !Array.isArray(res.items)) return;
+        setWatchlist(res.items);
+        writeStorage('watchlist', res.items);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [user]);
+
+  const syncWatchlist = useCallback((items: WatchlistItem[]) => {
+    if (!getAuthToken()) return;
+    apiRequest('/api/watchlist', {
+      method: 'PUT',
+      body: JSON.stringify({ items }),
+    }).catch(() => {});
   }, []);
 
   const isInWatchlist = useCallback(
@@ -42,13 +68,23 @@ export function WatchlistProvider({ children }: { children: React.ReactNode }) {
     [watchlist]
   );
 
-  const addToWatchlist = useCallback((item: WatchlistItem) => {
-    setWatchlist(storeAdd(item));
-  }, []);
+  const addToWatchlist = useCallback(
+    (item: WatchlistItem) => {
+      const next = storeAdd(item);
+      setWatchlist(next);
+      syncWatchlist(next);
+    },
+    [syncWatchlist]
+  );
 
-  const removeFromWatchlist = useCallback((id: number | string, type: 'movie' | 'tv') => {
-    setWatchlist(storeRemove(id, type));
-  }, []);
+  const removeFromWatchlist = useCallback(
+    (id: number | string, type: 'movie' | 'tv') => {
+      const next = storeRemove(id, type);
+      setWatchlist(next);
+      syncWatchlist(next);
+    },
+    [syncWatchlist]
+  );
 
   const toggleWatchlistItem = useCallback(
     (item: WatchlistItem) => {
@@ -61,14 +97,20 @@ export function WatchlistProvider({ children }: { children: React.ReactNode }) {
     [isInWatchlist, addToWatchlist, removeFromWatchlist]
   );
 
-  const setWatched = useCallback((id: number | string, type: 'movie' | 'tv', watched: boolean) => {
-    setWatchlist(storeSetWatched(id, type, watched));
-  }, []);
+  const setWatched = useCallback(
+    (id: number | string, type: 'movie' | 'tv', watched: boolean) => {
+      const next = storeSetWatched(id, type, watched);
+      setWatchlist(next);
+      syncWatchlist(next);
+    },
+    [syncWatchlist]
+  );
 
   const clearWatchlist = useCallback(() => {
     writeStorage('watchlist', []);
     setWatchlist([]);
-  }, []);
+    syncWatchlist([]);
+  }, [syncWatchlist]);
 
   return (
     <WatchlistContext.Provider

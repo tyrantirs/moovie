@@ -6,6 +6,7 @@ import { SiteHeader } from '@/components/navigation/SiteHeader';
 import { SiteFooter } from '@/components/navigation/SiteFooter';
 import { StreamFrame } from '@/components/player/StreamFrame';
 import { ServerAccordion } from '@/components/player/ServerAccordion';
+import { CommentsSection } from '@/components/player/CommentsSection';
 import { ArrowLeftLongIcon } from '@/components/svg/Icons';
 import { Button, Skeleton } from '@/components/primitives';
 import { ErrorState } from '@/components/feedback/ErrorState';
@@ -122,6 +123,8 @@ export function StreamMovieView({ id }: { id: string }) {
                   savePreferredServer(id, idx, 'movie');
                 }}
               />
+
+              <CommentsSection mediaId={movie.id} mediaType="movie" />
             </div>
           </>
         )}
