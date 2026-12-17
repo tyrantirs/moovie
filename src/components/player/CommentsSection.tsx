@@ -46,6 +46,8 @@ export function CommentsSection({
   const [text, setText] = useState('');
   const [replyingTo, setReplyingTo] = useState<string | null>(null);
   const [replyText, setReplyText] = useState('');
+  const [sortMode, setSortMode] = useState<'top' | 'new'>('top');
+  const [collapsedIds, setCollapsedIds] = useState<Set<string>>(() => new Set());
 
   useEffect(() => {
     setComments(getComments(mediaType, mediaId));
@@ -142,13 +144,19 @@ export function CommentsSection({
         rootList.push(c);
       }
     }
-    return { roots: rootList, childrenMap: map };
-  }, [comments]);
+    const sortByMode = (items: MediaComment[]) => [...items].sort((a, b) => {
+      if (sortMode === 'top' && b.likes !== a.likes) return b.likes - a.likes;
+      return b.createdAt.localeCompare(a.createdAt);
+    });
+    for (const [id, replies] of map) map.set(id, sortByMode(replies));
+    return { roots: sortByMode(rootList), childrenMap: map };
+  }, [comments, sortMode]);
 
   const renderNode = (c: MediaComment, depth: number) => {
     const replies = childrenMap.get(c.id) || [];
     const canDelete = !c.authorId || c.authorId === user?.id;
     const isReplying = replyingTo === c.id;
+    const isCollapsed = collapsedIds.has(c.id);
 
     return (
       <div
@@ -156,40 +164,54 @@ export function CommentsSection({
         className={`cmt-node ${depth > 0 ? 'cmt-node--reply' : ''}`}
       >
         <div className="cmt-row">
-          {replies.length > 0 && (
-            <div className="cmt-avatar-col">
-              <span className="cmt-trunk" aria-hidden="true" />
-            </div>
-          )}
+          <div className="cmt-votes" aria-label={`${c.likes} upvotes`}>
+            <button
+              type="button"
+              className={`cmt-vote ${c.likedByMe ? 'is-upvoted' : ''}`}
+              aria-label={c.likedByMe ? 'Remove upvote' : 'Upvote comment'}
+              aria-pressed={Boolean(c.likedByMe)}
+              onClick={async () => {
+                try {
+                  const res = await apiRequest<{ comments: MediaComment[] }>(
+                    `/api/comments/${mediaType}/${mediaId}/${c.id}/like`,
+                    { method: 'POST' }
+                  );
+                  setComments(res.comments);
+                } catch {
+                  setComments(toggleCommentLike(mediaType, mediaId, c.id));
+                }
+              }}
+            >
+              ▲
+            </button>
+            <span className="cmt-vote__score">{c.likes}</span>
+          </div>
 
           <div className="cmt-content">
-            <div className="cmt-bubble">
-              <div className="cmt-bubble__head">
-                <span className="cmt-bubble__author">{c.author}</span>
-                {c.episodeTag && <span className="cmt-bubble__ep">{c.episodeTag}</span>}
-              </div>
-              <p className="cmt-bubble__text">{c.text}</p>
+            <div className="cmt-bubble__head">
+              {replies.length > 0 && (
+                <button
+                  type="button"
+                  className="cmt-collapse"
+                  aria-label={isCollapsed ? 'Expand thread' : 'Collapse thread'}
+                  aria-expanded={!isCollapsed}
+                  onClick={() => setCollapsedIds((current) => {
+                    const next = new Set(current);
+                    if (next.has(c.id)) next.delete(c.id);
+                    else next.add(c.id);
+                    return next;
+                  })}
+                >
+                  {isCollapsed ? '+' : '−'}
+                </button>
+              )}
+              <span className="cmt-bubble__author">{c.author}</span>
+              <span className="cmt-age">{formatAge(c.createdAt)}</span>
+              {c.episodeTag && <span className="cmt-bubble__ep">{c.episodeTag}</span>}
             </div>
+            {!isCollapsed && <p className="cmt-bubble__text">{c.text}</p>}
 
-            <div className="cmt-actions">
-              <button
-                type="button"
-                className={`cmt-action ${c.likedByMe ? 'is-liked' : ''}`}
-                onClick={async () => {
-                  try {
-                    const res = await apiRequest<{ comments: MediaComment[] }>(
-                      `/api/comments/${mediaType}/${mediaId}/${c.id}/like`,
-                      { method: 'POST' }
-                    );
-                    setComments(res.comments);
-                  } catch {
-                    setComments(toggleCommentLike(mediaType, mediaId, c.id));
-                  }
-                }}
-              >
-                {c.likedByMe ? 'Liked' : 'Like'}
-                {c.likes > 0 ? ` (${c.likes})` : ''}
-              </button>
+            {!isCollapsed && <div className="cmt-actions">
               <button
                 type="button"
                 className="cmt-action"
@@ -200,7 +222,6 @@ export function CommentsSection({
               >
                 Reply
               </button>
-              <span className="cmt-age">{formatAge(c.createdAt)}</span>
               {canDelete && (
                 <button
                   type="button"
@@ -220,9 +241,9 @@ export function CommentsSection({
                   Delete
                 </button>
               )}
-            </div>
+            </div>}
 
-            {isReplying && (
+            {!isCollapsed && isReplying && (
               <form
                 className="cmt-reply-form"
                 onSubmit={(e) => handleReplySubmit(c.id, e)}
@@ -242,10 +263,23 @@ export function CommentsSection({
               </form>
             )}
 
-            {replies.length > 0 && (
+            {!isCollapsed && replies.length > 0 && (
               <div className="cmt-children">
                 {replies.map((r) => renderNode(r, depth + 1))}
               </div>
+            )}
+            {isCollapsed && replies.length > 0 && (
+              <button
+                type="button"
+                className="cmt-expand-thread"
+                onClick={() => setCollapsedIds((current) => {
+                  const next = new Set(current);
+                  next.delete(c.id);
+                  return next;
+                })}
+              >
+                Continue this thread · {replies.length} {replies.length === 1 ? 'reply' : 'replies'} hidden
+              </button>
             )}
           </div>
         </div>
@@ -259,6 +293,10 @@ export function CommentsSection({
         <h2 className="comments-section__title">
           Comments <span className="comments-section__count">{comments.length}</span>
         </h2>
+        <div className="cmt-sort" role="group" aria-label="Sort comments">
+          <button type="button" className={sortMode === 'top' ? 'is-active' : ''} onClick={() => setSortMode('top')}>Top</button>
+          <button type="button" className={sortMode === 'new' ? 'is-active' : ''} onClick={() => setSortMode('new')}>New</button>
+        </div>
       </div>
 
       <form className="cmt-composer" onSubmit={handleSubmit}>
