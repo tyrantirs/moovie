@@ -251,9 +251,26 @@ export function MooviePlayer({
     setVaultMessage(null);
 
     async function loadStream() {
+      // Rayquaza is the native HLS server, so resolve it first on every playback.
+      const rayquaza = await fetchRayquazaStream(mediaId, mediaType, season, episode);
+      if (cancelled) return;
+      if (rayquaza.data?.success && rayquaza.data.streamUrl) {
+        setActiveServer('rayquaza');
+        setStreamUrl(rayquaza.data.streamUrl);
+        setQualitySources([]);
+        setActiveQualityLabel(rayquaza.data.quality || null);
+        const subs = rayquaza.data.subtitles || [];
+        setSubtitleTracks(subs);
+        const defaultSub = subs.find((s) => s.default) || subs[0] || null;
+        if (defaultSub && settings.playback.autoEnableSubtitles) {
+          setActiveSubLang(defaultSub.lang);
+          setSubtitlesOn(true);
+        }
+        return;
+      }
+
       const partner = await fetchPartnerStream(mediaId, mediaType, season, episode);
       if (cancelled) return;
-
       if (partner.data?.success && partner.data.streamUrl) {
         setActiveServer('arceus');
         setStreamUrl(partner.data.streamUrl);
@@ -273,23 +290,6 @@ export function MooviePlayer({
         setVaultMessage('This title is not available in the stream vault yet.');
       } else if (partner.status === 429) {
         setVaultMessage('Stream rate limit reached — please wait a moment and try again.');
-      }
-
-      const rayquaza = await fetchRayquazaStream(mediaId, mediaType, season, episode);
-      if (cancelled) return;
-      if (rayquaza.data?.success && rayquaza.data.streamUrl) {
-        setActiveServer('rayquaza');
-        setStreamUrl(rayquaza.data.streamUrl);
-        setQualitySources([]);
-        setActiveQualityLabel(rayquaza.data.quality || null);
-        const subs = rayquaza.data.subtitles || [];
-        setSubtitleTracks(subs);
-        const defaultSub = subs.find((s) => s.default) || subs[0] || null;
-        if (defaultSub && settings.playback.autoEnableSubtitles) {
-          setActiveSubLang(defaultSub.lang);
-          setSubtitlesOn(true);
-        }
-        return;
       }
 
       fallbackAttemptedRef.current = true;
