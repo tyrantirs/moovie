@@ -692,6 +692,44 @@ app.get('/api/vumeto', async (req, res) => {
 
 // ── Watch Together Routes ────────────────────────────────────────────────────
 const COMMUNITY_CHANNELS = new Set(['general', 'help']);
+const KLIPY_MEDIA_HOSTS = new Set(['static.klipy.com', 'static1.klipy.com', 'static2.klipy.com']);
+
+function isKlipyMediaUrl(value) {
+  if (typeof value !== 'string') return false;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && KLIPY_MEDIA_HOSTS.has(url.hostname.toLowerCase());
+  } catch {
+    return false;
+  }
+}
+
+function findKlipyMediaUrl(value) {
+  if (typeof value === 'string') return isKlipyMediaUrl(value) ? value : null;
+  if (!value || typeof value !== 'object') return null;
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const found = findKlipyMediaUrl(item);
+      if (found) return found;
+    }
+    return null;
+  }
+  if (typeof value.url === 'string' && isKlipyMediaUrl(value.url)) return value.url;
+  const preferredKeys = ['gif', 'mediumgif', 'tinygif', 'preview', 'md', 'sm', 'xs', 'nanogif', 'webp'];
+  for (const key of preferredKeys) {
+    if (value[key] !== undefined) {
+      const found = findKlipyMediaUrl(value[key]);
+      if (found) return found;
+    }
+  }
+  for (const [key, child] of Object.entries(value)) {
+    if (!preferredKeys.includes(key) && key !== 'url') {
+      const found = findKlipyMediaUrl(child);
+      if (found) return found;
+    }
+  }
+  return null;
+}
 
 app.get('/api/community-chat/:channel/messages', (req, res) => {
   const channel = String(req.params.channel || '').toLowerCase();
@@ -714,7 +752,7 @@ app.post('/api/community-chat/:channel/messages', requireAuth, (req, res) => {
   if (!COMMUNITY_CHANNELS.has(channel)) return res.status(404).json({ error: 'Chat channel not found.' });
   const text = String(req.body?.text || '').trim();
   if (!text || text.length > 400) return res.status(400).json({ error: 'Message must be between 1 and 400 characters.' });
-  if (text.startsWith('http') && !/^https:\/\/static\.klipy\.com\//i.test(text)) {
+  if (text.startsWith('http') && !isKlipyMediaUrl(text)) {
     return res.status(400).json({ error: 'Only Klipy GIF links can be shared as media.' });
   }
   const member = db.prepare('SELECT username, is_moderator FROM users WHERE id = ?').get(req.user.id);
@@ -750,15 +788,33 @@ app.get('/api/gifs/search', async (req, res) => {
     const payload = await response.json();
     if (!payload?.result) return res.status(502).json({ error: 'Klipy GIF search failed.' });
     const data = payload.data;
-    const items = Array.isArray(data) ? data : (data?.items || data?.data || []);
+    const items = Array.isArray(data)
+      ? data
+      : [data?.items, data?.data, data?.results, payload.results].find(Array.isArray) || [];
     const gifs = items.map((item) => {
-      const formats = item.media_formats || item.mediaFormats || item;
-      const medium = formats.md || formats.sm || formats.hd || {};
-      const small = formats.sm || formats.xs || medium;
-      const urlValue = typeof medium === 'string' ? medium : medium.gif?.url || medium.webp?.url || medium.url;
-      const previewValue = typeof small === 'string' ? small : small.webp?.url || small.gif?.url || small.url;
-      return { id: String(item.id || item.slug || urlValue || ''), title: String(item.title || item.content_description || 'GIF'), url: urlValue, preview: previewValue };
-    }).filter((gif) => gif.url && gif.url.startsWith('https://static.klipy.com/'));
+      const formats = item.media_formats || item.mediaFormats || item.files || item.file || item;
+      const url =
+        findKlipyMediaUrl(formats.gif) ||
+        findKlipyMediaUrl(formats.mediumgif) ||
+        findKlipyMediaUrl(formats.md) ||
+        findKlipyMediaUrl(formats.sm) ||
+        findKlipyMediaUrl(formats.tinygif) ||
+        findKlipyMediaUrl(formats) ||
+        findKlipyMediaUrl(item.url);
+      const preview =
+        findKlipyMediaUrl(formats.preview) ||
+        findKlipyMediaUrl(formats.tinygif) ||
+        findKlipyMediaUrl(formats.nanogif) ||
+        findKlipyMediaUrl(formats.sm) ||
+        findKlipyMediaUrl(formats.xs) ||
+        url;
+      return {
+        id: String(item.id || item.slug || url || ''),
+        title: String(item.title || item.content_description || 'GIF'),
+        url,
+        preview,
+      };
+    }).filter((gif) => gif.url);
     res.set('Cache-Control', 'public, max-age=60');
     res.json({ gifs });
   } catch {

@@ -16,7 +16,7 @@ interface ChatMessage {
 }
 interface GifItem { id: string; title: string; url: string; preview: string }
 
-const isKlipyUrl = (text: string) => /^https:\/\/static\.klipy\.com\//i.test(text);
+const isKlipyUrl = (text: string) => /^https:\/\/static(?:[12])?\.klipy\.com\//i.test(text);
 
 export function CommunityChat() {
   const { user } = useAuth();
