@@ -228,6 +228,26 @@ export async function fetchPartnerStream(
   }
 }
 
+export async function fetchRayquazaStream(
+  mediaId: string | number,
+  type: 'movie' | 'tv' = 'movie',
+  season = 1,
+  episode = 1
+): Promise<{ data: PartnerStreamResponse | null; status: number }> {
+  const params = new URLSearchParams({ id: String(mediaId), type });
+  if (type === 'tv') {
+    params.set('season', String(Math.max(1, season)));
+    params.set('episode', String(Math.max(1, episode)));
+  }
+  try {
+    const response = await fetch(`/api/rayquaza?${params}`, { cache: 'no-store', headers: { Accept: 'application/json' } });
+    const data = await response.json().catch(() => null) as PartnerStreamResponse | null;
+    return { data, status: response.status };
+  } catch {
+    return { data: null, status: 0 };
+  }
+}
+
 export function buildStreamUrl(
   mediaId: string | number,
   type: 'movie' | 'tv' = 'movie',

@@ -7,6 +7,7 @@ import { useSettings } from '@/context/SettingsContext';
 import { getWebImage } from '@/lib/image';
 import {
   fetchPartnerStream,
+  fetchRayquazaStream,
   resolveDedicatedStreamUrl,
   type StreamQualitySource,
   type StreamSubtitleTrack,
@@ -172,7 +173,7 @@ export function MooviePlayer({
   const [activeCueText, setActiveCueText] = useState<string>('');
   const [vaultMessage, setVaultMessage] = useState<string | null>(null);
   const [resolving, setResolving] = useState(true);
-  const [activeServer, setActiveServer] = useState<'arceus' | 'zekrom'>('arceus');
+  const [activeServer, setActiveServer] = useState<'arceus' | 'rayquaza' | 'zekrom'>('arceus');
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
@@ -274,6 +275,23 @@ export function MooviePlayer({
         setVaultMessage('Stream rate limit reached — please wait a moment and try again.');
       }
 
+      const rayquaza = await fetchRayquazaStream(mediaId, mediaType, season, episode);
+      if (cancelled) return;
+      if (rayquaza.data?.success && rayquaza.data.streamUrl) {
+        setActiveServer('rayquaza');
+        setStreamUrl(rayquaza.data.streamUrl);
+        setQualitySources([]);
+        setActiveQualityLabel(rayquaza.data.quality || null);
+        const subs = rayquaza.data.subtitles || [];
+        setSubtitleTracks(subs);
+        const defaultSub = subs.find((s) => s.default) || subs[0] || null;
+        if (defaultSub && settings.playback.autoEnableSubtitles) {
+          setActiveSubLang(defaultSub.lang);
+          setSubtitlesOn(true);
+        }
+        return;
+      }
+
       fallbackAttemptedRef.current = true;
       const fallbackUrl = await resolveDedicatedStreamUrl(
         mediaId,
@@ -305,7 +323,7 @@ export function MooviePlayer({
     };
   }, [mediaId, mediaType, season, episode, title, releaseYear, settings.playback.autoEnableSubtitles, onReady]);
 
-  const selectServer = async (server: 'arceus' | 'zekrom') => {
+  const selectServer = async (server: 'arceus' | 'rayquaza' | 'zekrom') => {
     if (server === activeServer && streamUrl && !videoError) return;
     setResolving(true);
     setVideoError(false);
@@ -327,6 +345,21 @@ export function MooviePlayer({
         return;
       }
 
+      if (server === 'rayquaza') {
+        const result = await fetchRayquazaStream(mediaId, mediaType, season, episode);
+        if (result.data?.success && result.data.streamUrl) {
+          setActiveServer('rayquaza');
+          setQualitySources([]);
+          setActiveQualityLabel(result.data.quality || null);
+          setSubtitleTracks(result.data.subtitles || []);
+          setStreamUrl(result.data.streamUrl);
+          return;
+        }
+        setVaultMessage(result.data?.error || 'Rayquaza has no stream for this title.');
+        setVideoError(true);
+        return;
+      }
+
       const url = await resolveDedicatedStreamUrl(mediaId, mediaType, season, episode, title, releaseYear);
       if (url) {
         setActiveServer('zekrom');
@@ -339,7 +372,7 @@ export function MooviePlayer({
         setVideoError(true);
       }
     } catch {
-      setVaultMessage(`${server === 'arceus' ? 'Arceus' : 'Zekrom'} could not load this title.`);
+      setVaultMessage(`${server === 'arceus' ? 'Arceus' : server === 'rayquaza' ? 'Rayquaza' : 'Zekrom'} could not load this title.`);
       setVideoError(true);
     } finally {
       setResolving(false);
@@ -350,7 +383,7 @@ export function MooviePlayer({
     const video = videoRef.current;
     if (!video || !streamUrl) return;
 
-    const isHls = /\.m3u8(\?|$)/i.test(streamUrl) || streamUrl.includes('master.m3u8');
+    const isHls = /\.m3u8(\?|$)/i.test(streamUrl) || streamUrl.includes('master.m3u8') || streamUrl.includes('hls=1');
     let hls: Hls | null = null;
 
     if (isHls && Hls.isSupported()) {
@@ -769,6 +802,7 @@ export function MooviePlayer({
             <span className="moovie-player__popover-label">Server</span>
             <div className="moovie-player__popover-pills">
               <button type="button" className={`moovie-player__pill ${activeServer === 'arceus' ? 'is-active' : ''}`} onClick={() => void selectServer('arceus')}>Arceus</button>
+              <button type="button" className={`moovie-player__pill ${activeServer === 'rayquaza' ? 'is-active' : ''}`} onClick={() => void selectServer('rayquaza')}>Rayquaza</button>
               <button type="button" className={`moovie-player__pill ${activeServer === 'zekrom' ? 'is-active' : ''}`} onClick={() => void selectServer('zekrom')}>Zekrom</button>
             </div>
           </div>
