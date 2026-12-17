@@ -124,6 +124,14 @@ if (!userColumns.includes('is_moderator')) {
   db.exec('ALTER TABLE users ADD COLUMN is_moderator INTEGER NOT NULL DEFAULT 0');
 }
 
+// Backfill historical community chat messages for existing moderators.
+db.prepare(`
+  UPDATE wt_messages
+  SET sender_role = 'moderator'
+  WHERE room_id IN ('CHAT_GENERAL', 'CHAT_HELP')
+    AND sender IN (SELECT username FROM users WHERE is_moderator = 1)
+`).run();
+
 if (!db.prepare('SELECT id FROM admin_credentials WHERE id = 1').get()) {
   const initialAdminCodeHash = await bcrypt.hash('369000', 12);
   db.prepare('INSERT INTO admin_credentials (id, code_hash, updated_at) VALUES (1, ?, ?)')
@@ -344,6 +352,13 @@ app.put('/api/admin/users/:id/moderator', requireAdmin, (req, res) => {
   if (!result.changes) return res.status(404).json({ error: 'Member not found.' });
   const user = db.prepare('SELECT id, username, created_at, is_moderator FROM users WHERE id = ?')
     .get(req.params.id);
+  if (req.body.enabled) {
+    db.prepare(`
+      UPDATE wt_messages
+      SET sender_role = 'moderator'
+      WHERE sender = ? AND room_id IN ('CHAT_GENERAL', 'CHAT_HELP')
+    `).run(user.username);
+  }
   res.json({
     user: {
       id: user.id,
