@@ -7,7 +7,6 @@ import { Drawer } from '@/components/primitives';
 import { useCommandPalette } from '@/context/CommandPaletteContext';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
-import { isAdminName } from '@/lib/auth';
 import { CommunityChat } from '@/components/chat/CommunityChat';
 
 interface NavItem {
@@ -149,14 +148,7 @@ export function SiteHeader() {
                 onClick={() => setProfileOpen((open) => !open)}
               >
                 {user ? (
-                  <>
-                    {!isAdminName(user.name) && (
-                      <span className="site-header__avatar" aria-hidden="true">
-                        {user.name.slice(0, 1).toUpperCase()}
-                      </span>
-                    )}
-                    <span>{user.name.split(' ')[0]}</span>
-                  </>
+                  <span>{user.name}</span>
                 ) : (
                   'Profile'
                 )}

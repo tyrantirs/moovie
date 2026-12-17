@@ -208,14 +208,6 @@
   &__profile-btn {
     gap: 0.45rem;
 
-    .site-header__avatar {
-      width: 22px;
-      height: 22px;
-      background: rgba(11, 10, 8, 0.18);
-      color: var(--ink-900);
-      font-size: 0.68rem;
-    }
-
     &.is-open {
       background: var(--ember-600);
     }
@@ -284,20 +276,6 @@
       border-radius: 0 0 var(--r-sm) var(--r-sm);
       padding-top: 0.7rem;
     }
-  }
-
-  &__avatar {
-    width: 28px;
-    height: 28px;
-    border-radius: var(--r-pill);
-    background: linear-gradient(135deg, #ff5a1f 0%, #ff8a00 100%);
-    color: var(--ink-900);
-    font-family: var(--font-display);
-    font-weight: 700;
-    font-size: var(--fs-xs);
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
   }
 
   &__drawer-nav { display: flex; flex-direction: column; }

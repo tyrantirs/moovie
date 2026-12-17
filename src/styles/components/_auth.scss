@@ -253,21 +253,6 @@
     border: 1px solid var(--rule);
   }
 
-  &__avatar {
-    width: 42px;
-    height: 42px;
-    border-radius: var(--r-pill);
-    background: linear-gradient(135deg, #ff5a1f 0%, #ff8a00 100%);
-    color: var(--ink-900);
-    font-family: var(--font-display);
-    font-weight: 700;
-    font-size: var(--fs-lg);
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    flex-shrink: 0;
-  }
-
   &__name {
     font-weight: 600;
     color: var(--bone-50);

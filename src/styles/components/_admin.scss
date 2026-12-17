@@ -188,7 +188,7 @@
 
 .admin-member {
   display: grid;
-  grid-template-columns: 2.25rem 1fr auto;
+  grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 0.85rem;
   padding: 0.85rem 1.5rem;
@@ -227,18 +227,6 @@
     &.is-moderator:hover:not(:disabled) { color: var(--bone-50); background: var(--surface-tint-hover); }
   }
 
-  &__avatar {
-    display: grid;
-    width: 2.25rem;
-    aspect-ratio: 1;
-    place-items: center;
-    border: 1px solid rgba(255, 90, 31, 0.28);
-    border-radius: 50%;
-    background: rgba(255, 90, 31, 0.1);
-    color: var(--ember);
-    font-size: var(--fs-xs);
-    font-weight: 700;
-  }
 }
 
 @media (max-width: 680px) {

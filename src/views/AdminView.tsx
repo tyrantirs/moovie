@@ -165,7 +165,6 @@ export function AdminView() {
               <div className="admin-members__list">
                 {users.map((user) => (
                   <div className="admin-member" key={user.id}>
-                    <span className="admin-member__avatar">{user.name.slice(0, 1).toUpperCase()}</span>
                     <div className="admin-member__identity">
                       <strong>{user.name}</strong>
                       {user.isModerator && <span className="admin-member__badge">Moderator</span>}
