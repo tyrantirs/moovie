@@ -63,6 +63,12 @@ db.exec(`
     updated_at TEXT NOT NULL
   );
 
+  CREATE TABLE IF NOT EXISTS admin_credentials (
+    id INTEGER PRIMARY KEY CHECK (id = 1),
+    code_hash TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  );
+
   CREATE TABLE IF NOT EXISTS comments (
     id TEXT PRIMARY KEY,
     media_type TEXT NOT NULL,
@@ -111,6 +117,12 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_wt_messages_room ON wt_messages(room_id);
 `);
+
+if (!db.prepare('SELECT id FROM admin_credentials WHERE id = 1').get()) {
+  const initialAdminCodeHash = await bcrypt.hash('369000', 12);
+  db.prepare('INSERT INTO admin_credentials (id, code_hash, updated_at) VALUES (1, ?, ?)')
+    .run(initialAdminCodeHash, new Date().toISOString());
+}
 
 // Rebuild users table into clean { id, username, pin, created_at } shape.
 if (legacyUsers.length > 0) {
@@ -172,6 +184,21 @@ function requireAuth(req, res, next) {
   if (!user) return res.status(401).json({ error: 'Authentication required.' });
   req.user = user;
   next();
+}
+
+function requireAdmin(req, res, next) {
+  const header = req.headers.authorization || '';
+  if (!header.startsWith('Bearer ')) {
+    return res.status(401).json({ error: 'Admin access required.' });
+  }
+  try {
+    const payload = jwt.verify(header.slice(7), JWT_SECRET);
+    if (payload.role !== 'admin') throw new Error('Invalid role');
+    req.admin = payload;
+    next();
+  } catch {
+    res.status(401).json({ error: 'Admin session expired. Enter the code again.' });
+  }
 }
 
 function mapRoom(row) {
@@ -251,6 +278,43 @@ wss.on('connection', (ws, req) => {
 
 app.get('/api/health', (_req, res) => {
   res.json({ ok: true, service: 'moovie-backend' });
+});
+
+const adminCodeAttempts = new Map();
+app.post('/api/admin/access', async (req, res) => {
+  const ip = req.ip || req.socket.remoteAddress || 'unknown';
+  const now = Date.now();
+  const attempt = adminCodeAttempts.get(ip) || { count: 0, until: now };
+  if (attempt.until > now && attempt.count >= 8) {
+    return res.status(429).json({ error: 'Too many attempts. Try again in a few minutes.' });
+  }
+  if (attempt.until <= now) {
+    attempt.count = 0;
+    attempt.until = now + 5 * 60 * 1000;
+  }
+  const code = String(req.body?.code ?? '');
+  const row = db.prepare('SELECT code_hash FROM admin_credentials WHERE id = 1').get();
+  const valid = /^\d{6}$/.test(code) && row ? await bcrypt.compare(code, row.code_hash) : false;
+  if (!valid) {
+    attempt.count += 1;
+    adminCodeAttempts.set(ip, attempt);
+    return res.status(401).json({ error: 'That code is not correct.' });
+  }
+  adminCodeAttempts.delete(ip);
+  const token = jwt.sign({ role: 'admin' }, JWT_SECRET, { expiresIn: '8h' });
+  res.json({ token });
+});
+
+app.get('/api/admin/overview', requireAdmin, (_req, res) => {
+  const stats = {
+    users: db.prepare('SELECT COUNT(*) AS count FROM users').get().count,
+    comments: db.prepare('SELECT COUNT(*) AS count FROM comments').get().count,
+    watchTogetherRooms: db.prepare('SELECT COUNT(*) AS count FROM wt_rooms').get().count,
+  };
+  const latestUsers = db.prepare(
+    'SELECT username, created_at FROM users ORDER BY created_at DESC LIMIT 8'
+  ).all().map((user) => ({ name: user.username, createdAt: user.created_at }));
+  res.json({ stats, latestUsers });
 });
 
 // ── GitHub Auto-Deploy Webhook ───────────────────────────────────────────────
