@@ -7,6 +7,7 @@ type Overview = {
   stats: { users: number; comments: number; watchTogetherRooms: number };
   latestUsers: { name: string; createdAt: string }[];
 };
+type AdminUser = { id: string; name: string; createdAt: string; isModerator: boolean };
 
 const ADMIN_TOKEN_KEY = 'moovie:admin:token';
 
@@ -28,19 +29,26 @@ export function AdminView() {
   const [code, setCode] = useState('');
   const [token, setToken] = useState('');
   const [overview, setOverview] = useState<Overview | null>(null);
+  const [users, setUsers] = useState<AdminUser[]>([]);
+  const [savingUser, setSavingUser] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
   const loadOverview = useCallback(async (adminToken: string) => {
     try {
-      const data = await adminRequest<Overview>('/api/admin/overview', adminToken);
+      const [data, memberData] = await Promise.all([
+        adminRequest<Overview>('/api/admin/overview', adminToken),
+        adminRequest<{ users: AdminUser[] }>('/api/admin/users', adminToken),
+      ]);
       setOverview(data);
+      setUsers(memberData.users);
       setToken(adminToken);
       setError('');
     } catch (err) {
       sessionStorage.removeItem(ADMIN_TOKEN_KEY);
       setToken('');
       setOverview(null);
+      setUsers([]);
       setError(err instanceof Error ? err.message : 'Admin session expired.');
     }
   }, []);
@@ -80,7 +88,26 @@ export function AdminView() {
     sessionStorage.removeItem(ADMIN_TOKEN_KEY);
     setToken('');
     setOverview(null);
+    setUsers([]);
     setError('');
+  }
+
+  async function setModerator(user: AdminUser) {
+    if (!token || savingUser) return;
+    setSavingUser(user.id);
+    setError('');
+    try {
+      const result = await adminRequest<{ user: AdminUser }>(
+        `/api/admin/users/${encodeURIComponent(user.id)}/moderator`,
+        token,
+        { method: 'PUT', body: JSON.stringify({ enabled: !user.isModerator }) }
+      );
+      setUsers((current) => current.map((item) => item.id === user.id ? result.user : item));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not update moderator access.');
+    } finally {
+      setSavingUser('');
+    }
   }
 
   return (
@@ -133,14 +160,25 @@ export function AdminView() {
             <article className="admin-stat"><span>Watch together rooms</span><strong>{overview.stats.watchTogetherRooms}</strong><small>Created rooms</small></article>
           </div>
           <section className="admin-members">
-            <div className="admin-members__heading"><div><h2>Recent members</h2><p>The latest accounts created on Moovie.</p></div></div>
-            {overview.latestUsers.length ? (
+            <div className="admin-members__heading"><div><h2>Members &amp; moderators</h2><p>Grant chat moderator status to trusted members.</p></div></div>
+            {users.length ? (
               <div className="admin-members__list">
-                {overview.latestUsers.map((user) => (
-                  <div className="admin-member" key={`${user.name}-${user.createdAt}`}>
+                {users.map((user) => (
+                  <div className="admin-member" key={user.id}>
                     <span className="admin-member__avatar">{user.name.slice(0, 1).toUpperCase()}</span>
-                    <strong>{user.name}</strong>
-                    <time dateTime={user.createdAt}>{new Date(user.createdAt).toLocaleDateString()}</time>
+                    <div className="admin-member__identity">
+                      <strong>{user.name}</strong>
+                      {user.isModerator && <span className="admin-member__badge">Moderator</span>}
+                    </div>
+                    <button
+                      type="button"
+                      className={`admin-member__action ${user.isModerator ? 'is-moderator' : ''}`}
+                      onClick={() => void setModerator(user)}
+                      disabled={Boolean(savingUser)}
+                      aria-label={`${user.isModerator ? 'Remove moderator status from' : 'Make'} ${user.name}${user.isModerator ? '' : ' a moderator'}`}
+                    >
+                      {savingUser === user.id ? 'Saving…' : user.isModerator ? 'Remove' : 'Make moderator'}
+                    </button>
                   </div>
                 ))}
               </div>

@@ -47,7 +47,8 @@ db.exec(`
     id TEXT PRIMARY KEY,
     username TEXT NOT NULL,
     pin TEXT NOT NULL,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    is_moderator INTEGER NOT NULL DEFAULT 0
   );
   CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username_nocase ON users(username COLLATE NOCASE);
 
@@ -117,6 +118,11 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS idx_wt_messages_room ON wt_messages(room_id);
 `);
+
+const userColumns = db.prepare('PRAGMA table_info(users)').all().map((column) => column.name);
+if (!userColumns.includes('is_moderator')) {
+  db.exec('ALTER TABLE users ADD COLUMN is_moderator INTEGER NOT NULL DEFAULT 0');
+}
 
 if (!db.prepare('SELECT id FROM admin_credentials WHERE id = 1').get()) {
   const initialAdminCodeHash = await bcrypt.hash('369000', 12);
@@ -315,6 +321,37 @@ app.get('/api/admin/overview', requireAdmin, (_req, res) => {
     'SELECT username, created_at FROM users ORDER BY created_at DESC LIMIT 8'
   ).all().map((user) => ({ name: user.username, createdAt: user.created_at }));
   res.json({ stats, latestUsers });
+});
+
+app.get('/api/admin/users', requireAdmin, (_req, res) => {
+  const users = db.prepare(
+    'SELECT id, username, created_at, is_moderator FROM users ORDER BY username COLLATE NOCASE'
+  ).all().map((user) => ({
+    id: user.id,
+    name: user.username,
+    createdAt: user.created_at,
+    isModerator: Boolean(user.is_moderator),
+  }));
+  res.json({ users });
+});
+
+app.put('/api/admin/users/:id/moderator', requireAdmin, (req, res) => {
+  if (typeof req.body?.enabled !== 'boolean') {
+    return res.status(400).json({ error: 'Choose whether moderator access should be enabled.' });
+  }
+  const result = db.prepare('UPDATE users SET is_moderator = ? WHERE id = ?')
+    .run(req.body.enabled ? 1 : 0, req.params.id);
+  if (!result.changes) return res.status(404).json({ error: 'Member not found.' });
+  const user = db.prepare('SELECT id, username, created_at, is_moderator FROM users WHERE id = ?')
+    .get(req.params.id);
+  res.json({
+    user: {
+      id: user.id,
+      name: user.username,
+      createdAt: user.created_at,
+      isModerator: Boolean(user.is_moderator),
+    },
+  });
 });
 
 // ── GitHub Auto-Deploy Webhook ───────────────────────────────────────────────
@@ -651,6 +688,7 @@ app.get('/api/community-chat/:channel/messages', (req, res) => {
     id: row.id,
     channel,
     sender: row.sender,
+    senderRole: row.sender_role === 'moderator' ? 'moderator' : 'member',
     text: row.text,
     timestamp: row.timestamp,
   })) });
@@ -664,16 +702,20 @@ app.post('/api/community-chat/:channel/messages', requireAuth, (req, res) => {
   if (text.startsWith('http') && !/^https:\/\/static\.klipy\.com\//i.test(text)) {
     return res.status(400).json({ error: 'Only Klipy GIF links can be shared as media.' });
   }
+  const member = db.prepare('SELECT username, is_moderator FROM users WHERE id = ?').get(req.user.id);
+  if (!member) return res.status(401).json({ error: 'Member account not found.' });
+  const senderRole = member.is_moderator ? 'moderator' : 'member';
   const message = {
     id: `msg_${crypto.randomUUID()}`,
     channel,
     roomId: `CHAT_${channel.toUpperCase()}`,
-    sender: String(req.user.name || 'Guest').trim() || 'Guest',
+    sender: member.username,
+    senderRole,
     text,
     timestamp: new Date().toISOString(),
   };
   db.prepare('INSERT INTO wt_messages (id, room_id, sender, sender_role, text, timestamp) VALUES (?, ?, ?, ?, ?, ?)')
-    .run(message.id, message.roomId, message.sender, 'member', message.text, message.timestamp);
+    .run(message.id, message.roomId, message.sender, message.senderRole, message.text, message.timestamp);
   broadcastRoomEvent(message.roomId, { type: 'message_added', message });
   res.status(201).json({ message });
 });

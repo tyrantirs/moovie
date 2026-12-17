@@ -198,6 +198,35 @@
   strong { color: var(--bone-100); font-size: var(--fs-sm); font-weight: 500; }
   time { color: var(--bone-400); font-size: var(--fs-xs); }
 
+  &__identity { display: flex; align-items: center; flex-wrap: wrap; gap: 0.5rem; }
+
+  &__badge {
+    padding: 0.2rem 0.45rem;
+    border: 1px solid rgba(255, 119, 119, 0.3);
+    border-radius: var(--r-pill);
+    color: #ff8c8c;
+    font-size: 0.6rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+  }
+
+  &__action {
+    justify-self: end;
+    padding: 0.5rem 0.7rem;
+    border: 1px solid rgba(255, 90, 31, 0.42);
+    border-radius: var(--r-pill);
+    background: rgba(255, 90, 31, 0.08);
+    color: #ff9a70;
+    font: 600 var(--fs-xs) var(--font-ui);
+    cursor: pointer;
+
+    &:hover:not(:disabled) { background: rgba(255, 90, 31, 0.18); }
+    &:disabled { opacity: 0.5; cursor: wait; }
+    &.is-moderator { border-color: var(--rule-strong); background: transparent; color: var(--bone-300); }
+    &.is-moderator:hover:not(:disabled) { color: var(--bone-50); background: var(--surface-tint-hover); }
+  }
+
   &__avatar {
     display: grid;
     width: 2.25rem;

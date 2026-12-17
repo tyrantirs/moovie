@@ -47,6 +47,9 @@
   &__message time { padding-top: 3px; color: var(--bone-500); font-size: 0.68rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
   &__message strong { margin-right: 7px; color: var(--gold-leaf); font-size: 0.86rem; }
   &__message p { display: inline; margin: 0; color: var(--bone-100); white-space: pre-wrap; overflow-wrap: anywhere; }
+  &__message.is-moderator strong,
+  &__message.is-moderator p { color: #ff7777; }
+  &__moderator-badge { display: inline-block; margin: 0 6px 0 0; color: #ff7777; font-size: 0.58rem; font-weight: 800; letter-spacing: 0.08em; vertical-align: 1px; }
   &__gif { display: block; width: min(100%, 250px); max-height: 180px; margin-top: 7px; border-radius: 9px; object-fit: cover; }
 
   &__composer, &__signin { min-height: 44px; display: flex; align-items: center; gap: 7px; margin: 0 9px 9px; padding: 4px 5px 4px 13px; border: 1px solid rgba(245, 239, 228, 0.18); border-radius: 999px; background: rgba(0, 0, 0, 0.24); }

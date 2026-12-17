@@ -10,6 +10,7 @@ interface ChatMessage {
   id: string;
   channel: Channel;
   sender: string;
+  senderRole?: 'member' | 'moderator';
   text: string;
   timestamp: string;
 }
@@ -117,9 +118,9 @@ export function CommunityChat() {
           <button type="button" className="community-chat__close" aria-label="Close chat" onClick={() => setOpen(false)}>×</button>
         </header>
         <div className="community-chat__messages" ref={listRef} aria-live="polite">
-          {messages.length === 0 ? <p className="community-chat__empty">{channel === 'general' ? 'Welcome to Moovie. Say hello!' : 'Need a hand? Ask the community.'}</p> : messages.map((message) => <article className="community-chat__message" key={message.id}>
+          {messages.length === 0 ? <p className="community-chat__empty">{channel === 'general' ? 'Welcome to Moovie. Say hello!' : 'Need a hand? Ask the community.'}</p> : messages.map((message) => <article className={`community-chat__message ${message.senderRole === 'moderator' ? 'is-moderator' : ''}`} key={message.id}>
             <time>{new Date(message.timestamp).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', hour12: true })}</time>
-            <div><strong>{message.sender}</strong>{isKlipyUrl(message.text) ? <img className="community-chat__gif" src={message.text} alt="Shared GIF" loading="lazy" /> : <p>{message.text}</p>}</div>
+            <div><strong>{message.sender}</strong>{message.senderRole === 'moderator' && <span className="community-chat__moderator-badge">MOD</span>}{isKlipyUrl(message.text) ? <img className="community-chat__gif" src={message.text} alt="Shared GIF" loading="lazy" /> : <p>{message.text}</p>}</div>
           </article>)}
         </div>
         {gifOpen && <div className="community-chat__gif-picker">
