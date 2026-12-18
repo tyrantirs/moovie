@@ -9,42 +9,7 @@ interface CacheEntry {
   expiresAt: number;
 }
 
-const CDN_HOSTS = new Set(['streamly-vault.b-cdn.net', 'streamly-titan.b-cdn.net']);
 const streamCache = new Map<string, CacheEntry>();
-
-function toProxyUrl(value: unknown): unknown {
-  if (typeof value !== 'string') return value;
-  try {
-    const parsed = new URL(value);
-    if (parsed.protocol !== 'https:') return value;
-    if (!CDN_HOSTS.has(parsed.hostname.toLowerCase())) return value;
-    return `/api/arceus/proxy?url=${encodeURIComponent(value)}`;
-  } catch {
-    return value;
-  }
-}
-
-function toClientPayload(payload: any): any {
-  if (!payload || typeof payload !== 'object') return payload;
-  const next = { ...payload };
-  if (typeof next.streamUrl === 'string') next.streamUrl = toProxyUrl(next.streamUrl);
-  if (typeof next.thumbnail === 'string') next.thumbnail = toProxyUrl(next.thumbnail);
-  if (Array.isArray(next.qualitySources)) {
-    next.qualitySources = next.qualitySources.map((source: any) =>
-      source && typeof source.streamUrl === 'string'
-        ? { ...source, streamUrl: toProxyUrl(source.streamUrl) }
-        : source
-    );
-  }
-  if (Array.isArray(next.subtitles)) {
-    next.subtitles = next.subtitles.map((subtitle: any) =>
-      subtitle && typeof subtitle.url === 'string'
-        ? { ...subtitle, url: toProxyUrl(subtitle.url) }
-        : subtitle
-    );
-  }
-  return next;
-}
 
 export async function GET(request: NextRequest) {
   const { searchParams } = request.nextUrl;
@@ -72,7 +37,7 @@ export async function GET(request: NextRequest) {
   const cacheKey = `${type}:${tmdbId}:${type === 'movie' ? '0:0' : `${season}:${episode}`}`;
   const cached = streamCache.get(cacheKey);
   if (cached && Date.now() < cached.expiresAt) {
-    return NextResponse.json(toClientPayload(cached.data), { status: 200 });
+    return NextResponse.json(cached.data, { status: 200 });
   }
   if (cached) {
     streamCache.delete(cacheKey);
@@ -126,7 +91,6 @@ export async function GET(request: NextRequest) {
     }
 
     const payload = await upstreamRes.json();
-    const clientPayload = toClientPayload(payload);
     const expiresIn =
       typeof payload?.expiresIn === 'number' && payload.expiresIn > 0
         ? payload.expiresIn
@@ -140,7 +104,7 @@ export async function GET(request: NextRequest) {
       });
     }
 
-    return NextResponse.json(clientPayload, { status: 200 });
+    return NextResponse.json(payload, { status: 200 });
   } catch {
     return NextResponse.json(
       { success: false, error: 'Unable to reach stream vault.' },
