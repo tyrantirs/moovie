@@ -3,6 +3,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Hls from 'hls.js';
+import { toCloudflareImageUrl } from '@/lib/cdn';
+import { createCloudflareFragmentLoader } from '@/lib/hlsCloudflareLoader';
 import { useSettings } from '@/context/SettingsContext';
 import { getWebImage } from '@/lib/image';
 import {
@@ -164,6 +166,8 @@ export function MooviePlayer({
   const progressRef = useRef<HTMLDivElement>(null);
   const hideTimerRef = useRef<number | null>(null);
   const tapTimerRef = useRef<number | null>(null);
+  const cloudflareAssetFailuresRef = useRef(0);
+  const cloudflarePlaybackKeyRef = useRef('');
 
   const [streamUrl, setStreamUrl] = useState<string | null>(null);
   const [qualitySources, setQualitySources] = useState<StreamQualitySource[]>([]);
@@ -236,6 +240,11 @@ export function MooviePlayer({
 
   useEffect(() => {
     let cancelled = false;
+    const playbackKey = `${mediaType}:${mediaId}:${season}:${episode}`;
+    if (cloudflarePlaybackKeyRef.current !== playbackKey) {
+      cloudflarePlaybackKeyRef.current = playbackKey;
+      cloudflareAssetFailuresRef.current = 0;
+    }
     fallbackAttemptedRef.current = false;
     fallbackResolvingRef.current = false;
     setResolving(true);
@@ -251,24 +260,6 @@ export function MooviePlayer({
     setVaultMessage(null);
 
     async function loadStream() {
-      // Rayquaza is the native HLS server, so resolve it first on every playback.
-      const rayquaza = await fetchRayquazaStream(mediaId, mediaType, season, episode);
-      if (cancelled) return;
-      if (rayquaza.data?.success && rayquaza.data.streamUrl) {
-        setActiveServer('rayquaza');
-        setStreamUrl(rayquaza.data.streamUrl);
-        setQualitySources([]);
-        setActiveQualityLabel(rayquaza.data.quality || null);
-        const subs = rayquaza.data.subtitles || [];
-        setSubtitleTracks(subs);
-        const defaultSub = subs.find((s) => s.default) || subs[0] || null;
-        if (defaultSub && settings.playback.autoEnableSubtitles) {
-          setActiveSubLang(defaultSub.lang);
-          setSubtitlesOn(true);
-        }
-        return;
-      }
-
       const partner = await fetchPartnerStream(mediaId, mediaType, season, episode);
       if (cancelled) return;
       if (partner.data?.success && partner.data.streamUrl) {
@@ -290,6 +281,23 @@ export function MooviePlayer({
         setVaultMessage('This title is not available in the stream vault yet.');
       } else if (partner.status === 429) {
         setVaultMessage('Stream rate limit reached — please wait a moment and try again.');
+      }
+
+      const rayquaza = await fetchRayquazaStream(mediaId, mediaType, season, episode);
+      if (cancelled) return;
+      if (rayquaza.data?.success && rayquaza.data.streamUrl) {
+        setActiveServer('rayquaza');
+        setStreamUrl(rayquaza.data.streamUrl);
+        setQualitySources([]);
+        setActiveQualityLabel(rayquaza.data.quality || null);
+        const subs = rayquaza.data.subtitles || [];
+        setSubtitleTracks(subs);
+        const defaultSub = subs.find((s) => s.default) || subs[0] || null;
+        if (defaultSub && settings.playback.autoEnableSubtitles) {
+          setActiveSubLang(defaultSub.lang);
+          setSubtitlesOn(true);
+        }
+        return;
       }
 
       fallbackAttemptedRef.current = true;
@@ -390,6 +398,7 @@ export function MooviePlayer({
       hls = new Hls({
         enableWorker: true,
         lowLatencyMode: false,
+        fLoader: createCloudflareFragmentLoader(cloudflareAssetFailuresRef),
       });
       hls.loadSource(streamUrl);
       hls.attachMedia(video);
@@ -718,16 +727,27 @@ export function MooviePlayer({
           }}
           onError={() => void tryVumetoFallback()}
         >
-          {subtitleTracks.map((sub) => (
-            <track
-              key={`${sub.lang}-${sub.url}`}
-              kind="subtitles"
-              src={sub.url}
-              srcLang={sub.lang}
-              label={sub.label}
-              default={sub.default}
-            />
-          ))}
+          {subtitleTracks.map((sub) => {
+            const cloudflareUrl = toCloudflareImageUrl(sub.url);
+            return (
+              <track
+                key={`${sub.lang}-${sub.url}`}
+                kind="subtitles"
+                src={cloudflareUrl || sub.url}
+                data-bunny-fallback-url={cloudflareUrl ? sub.url : undefined}
+                onError={(event) => {
+                  const track = event.currentTarget;
+                  const fallbackUrl = track.dataset.bunnyFallbackUrl;
+                  if (!fallbackUrl) return;
+                  delete track.dataset.bunnyFallbackUrl;
+                  track.src = fallbackUrl;
+                }}
+                srcLang={sub.lang}
+                label={sub.label}
+                default={sub.default}
+              />
+            );
+          })}
         </video>
       )}
 
