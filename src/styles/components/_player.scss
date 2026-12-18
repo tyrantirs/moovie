@@ -560,6 +560,48 @@
     cursor: pointer;
   }
 
+  &__buffering {
+    position: absolute;
+    inset: 0;
+    z-index: 3;
+    display: grid;
+    place-items: center;
+    padding: var(--s-5);
+    background: radial-gradient(circle at center, rgba(11, 10, 8, 0.42), rgba(11, 10, 8, 0.12));
+    pointer-events: none;
+  }
+
+  &__buffering-card {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--s-3);
+    max-width: min(360px, 84%);
+    padding: var(--s-4) var(--s-5);
+    border-radius: var(--r-md);
+    border: 1px solid var(--rule-strong);
+    background: rgba(11, 10, 8, 0.76);
+    backdrop-filter: blur(10px);
+    text-align: center;
+    box-shadow: var(--shadow-lg);
+  }
+
+  &__buffering-spinner {
+    width: 34px;
+    height: 34px;
+    border: 2px solid var(--ember);
+    border-right-color: transparent;
+    border-radius: 50%;
+    animation: lm-spin 680ms linear infinite;
+  }
+
+  &__buffering-text {
+    margin: 0;
+    color: var(--bone-100);
+    font-size: var(--fs-sm);
+    line-height: 1.45;
+  }
+
   &__seek-badge {
     padding: 0.45rem 0.95rem;
     border-radius: var(--r-pill);

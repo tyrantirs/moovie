@@ -8,13 +8,14 @@ import { createCloudflareFragmentLoader } from '@/lib/hlsCloudflareLoader';
 import { useSettings } from '@/context/SettingsContext';
 import { getWebImage } from '@/lib/image';
 import {
-  fetchPartnerStream,
-  fetchRayquazaStream,
-  resolveDedicatedStreamUrl,
-  type StreamQualitySource,
-  type StreamSubtitleTrack,
-} from '@/lib/stream';
-import type { PlayerControlId, StreamQuality } from '@/lib/settings';
+  buildOptionsFromHlsLevels,
+  discoverStreamQualities,
+  findLevelIndex,
+  pickInitialQuality,
+  type StreamQualityOption,
+} from '@/lib/hlsQualities';
+import { fetchPartnerStream, type StreamSubtitleTrack } from '@/lib/stream';
+import type { PlayerControlId } from '@/lib/settings';
 
 export interface MooviePlayerProps {
   title?: string;
@@ -40,8 +41,23 @@ const SUBTITLE_FONT_MAP: Record<string, string> = {
   serif: 'Georgia, serif',
 };
 
-const QUALITY_OPTIONS: StreamQuality[] = ['auto', '360p', '480p', '720p', '1080p'];
 const SPEED_OPTIONS = [0.5, 0.75, 1, 1.25, 1.5, 2];
+const BUFFERING_MESSAGES = [
+  'Hold on a sec — have some patience, I know something good is coming.',
+  'Hold tight! The internet is doing its little cardio workout.',
+  'Patience, my friend. Rome wasn’t buffered in a day.',
+  'Easy there, speedster — the pixels are sprinting to catch up.',
+  'Don’t touch that dial, the good part is still loading.',
+  'One moment — even the projector needs a dramatic pause.',
+];
+
+function isTimeBuffered(video: HTMLVideoElement, time: number): boolean {
+  const ranges = video.buffered;
+  for (let i = 0; i < ranges.length; i += 1) {
+    if (time >= ranges.start(i) && time <= ranges.end(i) - 0.25) return true;
+  }
+  return false;
+}
 
 function formatTime(seconds: number): string {
   if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
@@ -160,7 +176,7 @@ export function MooviePlayer({
   onReady,
 }: MooviePlayerProps) {
   const router = useRouter();
-  const { settings, updateSettings } = useSettings();
+  const { settings } = useSettings();
   const containerRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const progressRef = useRef<HTMLDivElement>(null);
@@ -168,16 +184,20 @@ export function MooviePlayer({
   const tapTimerRef = useRef<number | null>(null);
   const cloudflareAssetFailuresRef = useRef(0);
   const cloudflarePlaybackKeyRef = useRef('');
+  const hlsRef = useRef<Hls | null>(null);
+  const selectedQualityRef = useRef<StreamQualityOption | null>(null);
+  const pendingResumeRef = useRef<{ time: number; shouldPlay: boolean } | null>(null);
+  const lastTimeRef = useRef(0);
 
   const [streamUrl, setStreamUrl] = useState<string | null>(null);
-  const [qualitySources, setQualitySources] = useState<StreamQualitySource[]>([]);
+  const [streamKey, setStreamKey] = useState(0);
+  const [qualityOptions, setQualityOptions] = useState<StreamQualityOption[]>([]);
   const [activeQualityLabel, setActiveQualityLabel] = useState<string | null>(null);
   const [subtitleTracks, setSubtitleTracks] = useState<StreamSubtitleTrack[]>([]);
   const [activeSubLang, setActiveSubLang] = useState<string | null>(null);
   const [activeCueText, setActiveCueText] = useState<string>('');
   const [vaultMessage, setVaultMessage] = useState<string | null>(null);
   const [resolving, setResolving] = useState(true);
-  const [activeServer, setActiveServer] = useState<'arceus' | 'rayquaza' | 'zekrom'>('arceus');
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
@@ -191,37 +211,14 @@ export function MooviePlayer({
   const [controlsVisible, setControlsVisible] = useState(true);
   const [seekFeedback, setSeekFeedback] = useState<string | null>(null);
   const [videoError, setVideoError] = useState(false);
-  const fallbackAttemptedRef = useRef(false);
-  const fallbackResolvingRef = useRef(false);
+  const [isBuffering, setIsBuffering] = useState(false);
+  const [bufferingMsgIndex, setBufferingMsgIndex] = useState(0);
 
-  const tryVumetoFallback = useCallback(async () => {
-    if (fallbackAttemptedRef.current || fallbackResolvingRef.current) return;
-    fallbackAttemptedRef.current = true;
-    fallbackResolvingRef.current = true;
-    setResolving(true);
-    try {
-      const fallbackUrl = await resolveDedicatedStreamUrl(
-        mediaId,
-        mediaType,
-        season,
-        episode,
-        title,
-        releaseYear
-      );
-      if (fallbackUrl && fallbackUrl !== streamUrl) {
-        setActiveServer('zekrom');
-        setVideoError(false);
-        setStreamUrl(fallbackUrl);
-      } else {
-        setVideoError(true);
-      }
-    } catch {
-      setVideoError(true);
-    } finally {
-      fallbackResolvingRef.current = false;
-      setResolving(false);
-    }
-  }, [mediaId, mediaType, season, episode, title, releaseYear, streamUrl]);
+  const handlePlaybackError = useCallback(() => {
+    setIsBuffering(false);
+    setResolving(false);
+    setVideoError(true);
+  }, []);
 
   const visibleControls = useMemo(
     () => settings.playback.playerControls.filter((c) => c.visible),
@@ -238,6 +235,11 @@ export function MooviePlayer({
     ? getWebImage(posterPath, 'medium')
     : '';
 
+  const onReadyRef = useRef(onReady);
+  useEffect(() => {
+    onReadyRef.current = onReady;
+  }, [onReady]);
+
   useEffect(() => {
     let cancelled = false;
     const playbackKey = `${mediaType}:${mediaId}:${season}:${episode}`;
@@ -245,14 +247,17 @@ export function MooviePlayer({
       cloudflarePlaybackKeyRef.current = playbackKey;
       cloudflareAssetFailuresRef.current = 0;
     }
-    fallbackAttemptedRef.current = false;
-    fallbackResolvingRef.current = false;
+    selectedQualityRef.current = null;
+    pendingResumeRef.current = null;
+    lastTimeRef.current = 0;
     setResolving(true);
     setVideoError(false);
+    setIsBuffering(false);
     setIsPlaying(false);
+    setStreamUrl(null);
     setCurrentTime(0);
     setDuration(0);
-    setQualitySources([]);
+    setQualityOptions([]);
     setActiveQualityLabel(null);
     setSubtitleTracks([]);
     setActiveSubLang(null);
@@ -263,10 +268,18 @@ export function MooviePlayer({
       const partner = await fetchPartnerStream(mediaId, mediaType, season, episode);
       if (cancelled) return;
       if (partner.data?.success && partner.data.streamUrl) {
-        setActiveServer('arceus');
-        setStreamUrl(partner.data.streamUrl);
-        setQualitySources(partner.data.qualitySources || []);
-        setActiveQualityLabel(partner.data.qualitySources?.[0]?.label || partner.data.quality || null);
+        const primaryStreamUrl = partner.data.streamUrl;
+        const options = await discoverStreamQualities(primaryStreamUrl, partner.data.qualitySources || []);
+        if (cancelled) return;
+        const initialQuality = pickInitialQuality(
+          options,
+          settings.playback.lowDataMode,
+          settings.playback.defaultQuality
+        );
+        selectedQualityRef.current = initialQuality;
+        setQualityOptions(options);
+        setActiveQualityLabel(initialQuality?.label || null);
+        setStreamUrl(initialQuality?.streamUrl || primaryStreamUrl);
         const subs = partner.data.subtitles || [];
         setSubtitleTracks(subs);
         const defaultSub = subs.find((s) => s.default) || subs[0] || null;
@@ -281,38 +294,10 @@ export function MooviePlayer({
         setVaultMessage('This title is not available in the stream vault yet.');
       } else if (partner.status === 429) {
         setVaultMessage('Stream rate limit reached — please wait a moment and try again.');
+      } else if (partner.data?.error) {
+        setVaultMessage(partner.data.error);
       }
-
-      const rayquaza = await fetchRayquazaStream(mediaId, mediaType, season, episode);
-      if (cancelled) return;
-      if (rayquaza.data?.success && rayquaza.data.streamUrl) {
-        setActiveServer('rayquaza');
-        setStreamUrl(rayquaza.data.streamUrl);
-        setQualitySources([]);
-        setActiveQualityLabel(rayquaza.data.quality || null);
-        const subs = rayquaza.data.subtitles || [];
-        setSubtitleTracks(subs);
-        const defaultSub = subs.find((s) => s.default) || subs[0] || null;
-        if (defaultSub && settings.playback.autoEnableSubtitles) {
-          setActiveSubLang(defaultSub.lang);
-          setSubtitlesOn(true);
-        }
-        return;
-      }
-
-      fallbackAttemptedRef.current = true;
-      const fallbackUrl = await resolveDedicatedStreamUrl(
-        mediaId,
-        mediaType,
-        season,
-        episode,
-        title,
-        releaseYear
-      );
-      if (!cancelled) {
-        if (fallbackUrl) setActiveServer('zekrom');
-        setStreamUrl(fallbackUrl);
-      }
+      setStreamUrl(null);
     }
 
     loadStream()
@@ -322,65 +307,56 @@ export function MooviePlayer({
       .finally(() => {
         if (!cancelled) {
           setResolving(false);
-          onReady?.();
+          onReadyRef.current?.();
         }
       });
 
     return () => {
       cancelled = true;
     };
-  }, [mediaId, mediaType, season, episode, title, releaseYear, settings.playback.autoEnableSubtitles, onReady]);
+  }, [mediaId, mediaType, season, episode, settings.playback.autoEnableSubtitles]);
 
-  const selectServer = async (server: 'arceus' | 'rayquaza' | 'zekrom') => {
-    if (server === activeServer && streamUrl && !videoError) return;
+  const reloadArceus = async () => {
+    if (streamUrl && !videoError) return;
     setResolving(true);
     setVideoError(false);
     setVaultMessage(null);
-    fallbackAttemptedRef.current = server === 'zekrom';
+    pendingResumeRef.current = null;
     try {
-      if (server === 'arceus') {
-        const partner = await fetchPartnerStream(mediaId, mediaType, season, episode);
-        if (partner.data?.success && partner.data.streamUrl) {
-          setActiveServer('arceus');
-          setQualitySources(partner.data.qualitySources || []);
-          setActiveQualityLabel(partner.data.qualitySources?.[0]?.label || partner.data.quality || null);
-          setSubtitleTracks(partner.data.subtitles || []);
-          setStreamUrl(partner.data.streamUrl);
-          return;
+      const partner = await fetchPartnerStream(mediaId, mediaType, season, episode);
+      if (partner.data?.success && partner.data.streamUrl) {
+        const primaryStreamUrl = partner.data.streamUrl;
+        const options = await discoverStreamQualities(primaryStreamUrl, partner.data.qualitySources || []);
+        const initialQuality = pickInitialQuality(
+          options,
+          settings.playback.lowDataMode,
+          settings.playback.defaultQuality
+        );
+        selectedQualityRef.current = initialQuality;
+        setQualityOptions(options);
+        setActiveQualityLabel(initialQuality?.label || null);
+        const subs = partner.data.subtitles || [];
+        setSubtitleTracks(subs);
+        const defaultSub = subs.find((s) => s.default) || subs[0] || null;
+        if (defaultSub && (settings.playback.autoEnableSubtitles || defaultSub.default)) {
+          setActiveSubLang(defaultSub.lang);
+          if (settings.playback.autoEnableSubtitles) setSubtitlesOn(true);
         }
-        setVaultMessage(partner.data?.error || 'Arceus has no stream for this title.');
-        setVideoError(true);
+        setStreamUrl(initialQuality?.streamUrl || primaryStreamUrl);
+        setStreamKey((key) => key + 1);
         return;
       }
-
-      if (server === 'rayquaza') {
-        const result = await fetchRayquazaStream(mediaId, mediaType, season, episode);
-        if (result.data?.success && result.data.streamUrl) {
-          setActiveServer('rayquaza');
-          setQualitySources([]);
-          setActiveQualityLabel(result.data.quality || null);
-          setSubtitleTracks(result.data.subtitles || []);
-          setStreamUrl(result.data.streamUrl);
-          return;
-        }
-        setVaultMessage(result.data?.error || 'Rayquaza has no stream for this title.');
-        setVideoError(true);
-        return;
-      }
-
-      const url = await resolveDedicatedStreamUrl(mediaId, mediaType, season, episode, title, releaseYear);
-      if (url) {
-        setActiveServer('zekrom');
-        setQualitySources([]);
-        setActiveQualityLabel(null);
-        setSubtitleTracks([]);
-        setStreamUrl(url);
+      if (partner.status === 404) {
+        setVaultMessage('This title is not available in the stream vault yet.');
+      } else if (partner.status === 429) {
+        setVaultMessage('Stream rate limit reached — please wait a moment and try again.');
       } else {
-        setVaultMessage('Zekrom has no stream for this title.');
-        setVideoError(true);
+        setVaultMessage(partner.data?.error || 'Arceus has no stream for this title.');
       }
+      setStreamUrl(null);
+      setVideoError(true);
     } catch {
-      setVaultMessage(`${server === 'arceus' ? 'Arceus' : server === 'rayquaza' ? 'Rayquaza' : 'Zekrom'} could not load this title.`);
+      setVaultMessage('Arceus could not load this title.');
       setVideoError(true);
     } finally {
       setResolving(false);
@@ -394,39 +370,95 @@ export function MooviePlayer({
     const isHls = /\.m3u8(\?|$)/i.test(streamUrl) || streamUrl.includes('master.m3u8') || streamUrl.includes('hls=1');
     let hls: Hls | null = null;
 
+    const applySelectedQuality = (instance: Hls) => {
+      const selected = selectedQualityRef.current;
+      if (!selected) return;
+      const index = findLevelIndex(instance.levels, selected);
+      if (index >= 0) {
+        instance.startLevel = index;
+        instance.currentLevel = index;
+      }
+    };
+
     if (isHls && Hls.isSupported()) {
-      hls = new Hls({
+      const instance = new Hls({
         enableWorker: true,
         lowLatencyMode: false,
         fLoader: createCloudflareFragmentLoader(cloudflareAssetFailuresRef),
       });
-      hls.loadSource(streamUrl);
-      hls.attachMedia(video);
-      hls.on(Hls.Events.MANIFEST_PARSED, () => {
-        if (!settings.playback.lowDataMode) {
+      hls = instance;
+      hlsRef.current = instance;
+      instance.loadSource(streamUrl);
+      instance.attachMedia(video);
+      instance.on(Hls.Events.MANIFEST_PARSED, () => {
+        if (hlsRef.current !== instance) return;
+        if (!selectedQualityRef.current && instance.levels.length > 0) {
+          const derived = buildOptionsFromHlsLevels(
+            instance.levels.map((level) => ({
+              name: level.name,
+              width: level.width,
+              height: level.height,
+              bitrate: level.bitrate,
+              uri: Array.isArray(level.url) ? level.url[0] : undefined,
+            })),
+            streamUrl
+          );
+          const initial = pickInitialQuality(
+            derived,
+            settings.playback.lowDataMode,
+            settings.playback.defaultQuality
+          );
+          if (initial) {
+            selectedQualityRef.current = initial;
+            setQualityOptions(derived);
+            setActiveQualityLabel(initial.label);
+          }
+        }
+        applySelectedQuality(instance);
+
+        const pending = pendingResumeRef.current;
+        if (pending) {
+          pendingResumeRef.current = null;
+          lastTimeRef.current = pending.time;
+          if (pending.time > 0) {
+            try {
+              video.currentTime = pending.time;
+            } catch {
+              // Ignore seek errors on streams that are not seekable yet.
+            }
+          }
+          setCurrentTime(pending.time);
+          if (pending.shouldPlay) {
+            video.play().catch(() => {});
+          } else {
+            setIsBuffering(false);
+          }
+        } else if (!settings.playback.lowDataMode) {
           video.play().catch(() => {});
         }
       });
-      hls.on(Hls.Events.ERROR, (_event, data) => {
-        if (data.fatal) {
-          void tryVumetoFallback();
+      instance.on(Hls.Events.ERROR, (_event, data) => {
+        if (data.fatal && hlsRef.current === instance) {
+          handlePlaybackError();
         }
       });
     } else {
+      hlsRef.current = null;
       video.src = streamUrl;
-      if (!settings.playback.lowDataMode) {
+      if (!pendingResumeRef.current && !settings.playback.lowDataMode) {
         video.play().catch(() => {});
       }
     }
 
     return () => {
+      if (hlsRef.current === hls) hlsRef.current = null;
       if (hls) {
         hls.destroy();
       }
       video.removeAttribute('src');
       video.load();
     };
-  }, [streamUrl, settings.playback.lowDataMode, tryVumetoFallback]);
+  }, [streamUrl, streamKey, settings.playback.lowDataMode, handlePlaybackError]);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -485,6 +517,17 @@ export function MooviePlayer({
     return () => document.removeEventListener('fullscreenchange', onFsChange);
   }, []);
 
+  const showBufferingLoader = !videoError && (resolving || (Boolean(streamUrl) && isBuffering));
+
+  useEffect(() => {
+    if (!showBufferingLoader) return;
+    setBufferingMsgIndex(Math.floor(Math.random() * BUFFERING_MESSAGES.length));
+    const id = window.setInterval(() => {
+      setBufferingMsgIndex((index) => (index + 1) % BUFFERING_MESSAGES.length);
+    }, 1700);
+    return () => window.clearInterval(id);
+  }, [showBufferingLoader]);
+
   const scheduleHideControls = useCallback(() => {
     if (hideTimerRef.current) window.clearTimeout(hideTimerRef.current);
     setControlsVisible(true);
@@ -526,6 +569,9 @@ export function MooviePlayer({
       const video = videoRef.current;
       if (video && streamUrl) {
         const next = Math.max(0, Math.min(video.duration || 0, video.currentTime + delta));
+        if (delta > 0 && !isTimeBuffered(video, next)) {
+          setIsBuffering(true);
+        }
         video.currentTime = next;
         setCurrentTime(next);
       } else if (duration > 0) {
@@ -535,6 +581,38 @@ export function MooviePlayer({
     },
     [streamUrl, duration, showSeekToast]
   );
+
+  const selectQuality = (option: StreamQualityOption) => {
+    if (activeQualityLabel === option.label) return;
+    const video = videoRef.current;
+    const resumeTime = video ? video.currentTime : 0;
+    const shouldPlay = video ? !video.paused : !settings.playback.lowDataMode;
+    selectedQualityRef.current = option;
+    setActiveQualityLabel(option.label);
+    setVideoError(false);
+
+    if (option.streamUrl === streamUrl) {
+      const hls = hlsRef.current;
+      if (hls) {
+        const index = findLevelIndex(hls.levels, option);
+        if (index >= 0) {
+          hls.currentLevel = index;
+        }
+        return;
+      }
+      if (video && option.variantUrl) {
+        pendingResumeRef.current = { time: resumeTime, shouldPlay };
+        setIsBuffering(true);
+        video.src = option.variantUrl;
+        video.load();
+      }
+      return;
+    }
+
+    pendingResumeRef.current = { time: resumeTime, shouldPlay };
+    setIsBuffering(true);
+    setStreamUrl(option.streamUrl);
+  };
 
   const toggleMute = useCallback(() => {
     const video = videoRef.current;
@@ -569,8 +647,12 @@ export function MooviePlayer({
     const rect = bar.getBoundingClientRect();
     const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
     const target = ratio * (duration || 0);
-    if (videoRef.current && streamUrl) {
-      videoRef.current.currentTime = target;
+    const video = videoRef.current;
+    if (video && streamUrl) {
+      if (target > lastTimeRef.current + 0.25 && !isTimeBuffered(video, target)) {
+        setIsBuffering(true);
+      }
+      video.currentTime = target;
     }
     setCurrentTime(target);
   };
@@ -701,10 +783,35 @@ export function MooviePlayer({
           playsInline
           autoPlay={!settings.playback.lowDataMode}
           onPlay={() => setIsPlaying(true)}
-          onPause={() => setIsPlaying(false)}
+          onPlaying={() => {
+            setIsPlaying(true);
+            setIsBuffering(false);
+          }}
+          onPause={() => {
+            setIsPlaying(false);
+            setIsBuffering(false);
+          }}
+          onWaiting={() => setIsBuffering(true)}
+          onSeeking={() => {
+            const v = videoRef.current;
+            if (!v) return;
+            if (
+              v.currentTime > lastTimeRef.current + 0.25 &&
+              !isTimeBuffered(v, v.currentTime)
+            ) {
+              setIsBuffering(true);
+            }
+          }}
+          onSeeked={() => {
+            const v = videoRef.current;
+            if (v) lastTimeRef.current = v.currentTime;
+            setIsBuffering(false);
+          }}
+          onCanPlay={() => setIsBuffering(false)}
           onTimeUpdate={() => {
             const v = videoRef.current;
             if (!v) return;
+            lastTimeRef.current = v.currentTime;
             setCurrentTime(v.currentTime);
             if (v.buffered.length > 0 && v.duration > 0) {
               const end = v.buffered.end(v.buffered.length - 1);
@@ -718,6 +825,28 @@ export function MooviePlayer({
             v.volume = volume;
             v.muted = isMuted;
             v.playbackRate = playbackRate;
+
+            const pending = pendingResumeRef.current;
+            if (pending && !hlsRef.current) {
+              pendingResumeRef.current = null;
+              const maxDuration =
+                Number.isFinite(v.duration) && v.duration > 0 ? v.duration : pending.time;
+              const resumeTime = Math.max(0, Math.min(pending.time, maxDuration));
+              lastTimeRef.current = resumeTime;
+              if (resumeTime > 0) {
+                try {
+                  v.currentTime = resumeTime;
+                } catch {
+                  // Ignore seek errors on streams that are not seekable yet.
+                }
+              }
+              setCurrentTime(resumeTime);
+              if (pending.shouldPlay) {
+                v.play().catch(() => {});
+              } else {
+                setIsBuffering(false);
+              }
+            }
           }}
           onEnded={() => {
             setIsPlaying(false);
@@ -725,7 +854,7 @@ export function MooviePlayer({
               onNextEpisode();
             }
           }}
-          onError={() => void tryVumetoFallback()}
+          onError={handlePlaybackError}
         >
           {subtitleTracks.map((sub) => {
             const cloudflareUrl = toCloudflareImageUrl(sub.url);
@@ -778,6 +907,17 @@ export function MooviePlayer({
         )}
       </div>
 
+      {showBufferingLoader && (
+        <div className="moovie-player__buffering" role="status" aria-live="polite">
+          <div className="moovie-player__buffering-card">
+            <span className="moovie-player__buffering-spinner" aria-hidden="true" />
+            <p className="moovie-player__buffering-text">
+              {BUFFERING_MESSAGES[bufferingMsgIndex]}
+            </p>
+          </div>
+        </div>
+      )}
+
       {subtitlesOn && activeCueText && (
         <div className="moovie-player__subtitles" aria-live="polite">
           <span
@@ -821,48 +961,33 @@ export function MooviePlayer({
           <div className="moovie-player__popover-group">
             <span className="moovie-player__popover-label">Server</span>
             <div className="moovie-player__popover-pills">
-              <button type="button" className={`moovie-player__pill ${activeServer === 'arceus' ? 'is-active' : ''}`} onClick={() => void selectServer('arceus')}>Arceus</button>
-              <button type="button" className={`moovie-player__pill ${activeServer === 'rayquaza' ? 'is-active' : ''}`} onClick={() => void selectServer('rayquaza')}>Rayquaza</button>
-              <button type="button" className={`moovie-player__pill ${activeServer === 'zekrom' ? 'is-active' : ''}`} onClick={() => void selectServer('zekrom')}>Zekrom</button>
+              <button
+                type="button"
+                className="moovie-player__pill is-active"
+                onClick={() => void reloadArceus()}
+              >
+                Arceus
+              </button>
             </div>
           </div>
 
-          <div className="moovie-player__popover-group">
-            <span className="moovie-player__popover-label">Quality</span>
-            <div className="moovie-player__popover-pills">
-              {qualitySources.length > 0
-                ? qualitySources.map((src) => (
-                    <button
-                      key={`${src.label}-${src.height}`}
-                      type="button"
-                      className={`moovie-player__pill ${activeQualityLabel === src.label ? 'is-active' : ''}`}
-                      onClick={() => {
-                        setActiveQualityLabel(src.label);
-                        setVideoError(false);
-                        setStreamUrl(src.streamUrl);
-                      }}
-                    >
-                      {src.label}
-                    </button>
-                  ))
-                : QUALITY_OPTIONS.map((q) => (
-                    <button
-                      key={q}
-                      type="button"
-                      disabled={settings.playback.lowDataMode && q !== '360p'}
-                      className={`moovie-player__pill ${effectiveQuality === q ? 'is-active' : ''}`}
-                      onClick={() =>
-                        updateSettings((prev) => ({
-                          ...prev,
-                          playback: { ...prev.playback, defaultQuality: q },
-                        }))
-                      }
-                    >
-                      {q}
-                    </button>
-                  ))}
+          {qualityOptions.length > 0 && (
+            <div className="moovie-player__popover-group">
+              <span className="moovie-player__popover-label">Quality</span>
+              <div className="moovie-player__popover-pills">
+                {qualityOptions.map((option) => (
+                  <button
+                    key={option.key}
+                    type="button"
+                    className={`moovie-player__pill ${activeQualityLabel === option.label ? 'is-active' : ''}`}
+                    onClick={() => selectQuality(option)}
+                  >
+                    {option.label}
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
+          )}
 
           {subtitleTracks.length > 0 && (
             <div className="moovie-player__popover-group">
