@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Hls from 'hls.js';
-import { toCloudflareImageUrl } from '@/lib/cdn';
+import { fetchStoryboardVtt, loadStoryboardSprite, toCloudflareImageUrl } from '@/lib/cdn';
 import { createCloudflareFragmentLoader } from '@/lib/hlsCloudflareLoader';
 import { useSettings } from '@/context/SettingsContext';
 import { getWebImage } from '@/lib/image';
@@ -14,6 +14,13 @@ import {
   pickInitialQuality,
   type StreamQualityOption,
 } from '@/lib/hlsQualities';
+import {
+  discoverSubtitleTracks,
+  findThumbnailCue,
+  getStreamAssetBaseUrl,
+  parseThumbnailVtt,
+  type ThumbnailCue,
+} from '@/lib/streamVtt';
 import { fetchPartnerStream, type StreamSubtitleTrack } from '@/lib/stream';
 import type { PlayerControlId } from '@/lib/settings';
 
@@ -188,14 +195,20 @@ export function MooviePlayer({
   const selectedQualityRef = useRef<StreamQualityOption | null>(null);
   const pendingResumeRef = useRef<{ time: number; shouldPlay: boolean } | null>(null);
   const lastTimeRef = useRef(0);
+  const previewImageRef = useRef<HTMLImageElement>(null);
+  const previewSpriteUrlRef = useRef<string | null>(null);
 
   const [streamUrl, setStreamUrl] = useState<string | null>(null);
   const [streamKey, setStreamKey] = useState(0);
+  const [assetBaseUrl, setAssetBaseUrl] = useState<string | null>(null);
   const [qualityOptions, setQualityOptions] = useState<StreamQualityOption[]>([]);
   const [activeQualityLabel, setActiveQualityLabel] = useState<string | null>(null);
   const [subtitleTracks, setSubtitleTracks] = useState<StreamSubtitleTrack[]>([]);
   const [activeSubLang, setActiveSubLang] = useState<string | null>(null);
   const [activeCueText, setActiveCueText] = useState<string>('');
+  const [storyboardCues, setStoryboardCues] = useState<ThumbnailCue[]>([]);
+  const [previewRatio, setPreviewRatio] = useState<number | null>(null);
+  const [previewSpriteReady, setPreviewSpriteReady] = useState(false);
   const [vaultMessage, setVaultMessage] = useState<string | null>(null);
   const [resolving, setResolving] = useState(true);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -251,6 +264,7 @@ export function MooviePlayer({
     setIsBuffering(false);
     setIsPlaying(false);
     setStreamUrl(null);
+    setAssetBaseUrl(null);
     setCurrentTime(0);
     setDuration(0);
     setQualityOptions([]);
@@ -258,6 +272,11 @@ export function MooviePlayer({
     setSubtitleTracks([]);
     setActiveSubLang(null);
     setActiveCueText('');
+    setStoryboardCues([]);
+    setPreviewRatio(null);
+    setPreviewSpriteReady(false);
+    previewSpriteUrlRef.current = null;
+    setSubtitlesOn(settings.playback.autoEnableSubtitles);
     setVaultMessage(null);
 
     async function loadStream() {
@@ -276,6 +295,7 @@ export function MooviePlayer({
         setQualityOptions(options);
         setActiveQualityLabel(initialQuality?.label || null);
         setStreamUrl(initialQuality?.streamUrl || primaryStreamUrl);
+        setAssetBaseUrl(getStreamAssetBaseUrl(primaryStreamUrl));
         const subs = partner.data.subtitles || [];
         setSubtitleTracks(subs);
         const defaultSub = subs.find((s) => s.default) || subs[0] || null;
@@ -312,6 +332,41 @@ export function MooviePlayer({
     };
   }, [mediaId, mediaType, season, episode, settings.playback.autoEnableSubtitles]);
 
+  useEffect(() => {
+    if (!assetBaseUrl) return;
+    const controller = new AbortController();
+    let cancelled = false;
+
+    setStoryboardCues([]);
+    setPreviewRatio(null);
+
+    fetchStoryboardVtt(`${assetBaseUrl}/thumbs/thumbs.vtt`, controller.signal)
+      .then(({ text, baseUrl }) => {
+        if (cancelled) return;
+        const cues = parseThumbnailVtt(text, baseUrl);
+        if (cues.length > 0) setStoryboardCues(cues);
+      })
+      .catch(() => {});
+
+    discoverSubtitleTracks(assetBaseUrl, {
+      signal: controller.signal,
+      onProgress: (tracks) => {
+        if (cancelled) return;
+        setSubtitleTracks(tracks);
+        setActiveSubLang((prev) => {
+          if (prev && tracks.some((track) => track.lang === prev)) return prev;
+          const preferred = tracks.find((track) => track.lang === 'en') || tracks[0] || null;
+          return preferred?.lang || null;
+        });
+      },
+    }).catch(() => {});
+
+    return () => {
+      cancelled = true;
+      controller.abort();
+    };
+  }, [assetBaseUrl]);
+
   const reloadArceus = async () => {
     if (streamUrl && !videoError) return;
     setResolving(true);
@@ -339,6 +394,7 @@ export function MooviePlayer({
           if (settings.playback.autoEnableSubtitles) setSubtitlesOn(true);
         }
         setStreamUrl(initialQuality?.streamUrl || primaryStreamUrl);
+        setAssetBaseUrl(getStreamAssetBaseUrl(primaryStreamUrl));
         setStreamKey((key) => key + 1);
         return;
       }
@@ -514,6 +570,23 @@ export function MooviePlayer({
   }, []);
 
   const showBufferingLoader = !videoError && (resolving || (Boolean(streamUrl) && isBuffering));
+  const previewTime =
+    previewRatio !== null && duration > 0 ? previewRatio * duration : null;
+  const previewCue =
+    previewTime !== null ? findThumbnailCue(storyboardCues, previewTime) : null;
+
+  useEffect(() => {
+    const image = previewImageRef.current;
+    if (!image || !previewCue) {
+      previewSpriteUrlRef.current = null;
+      setPreviewSpriteReady(false);
+      return;
+    }
+    if (previewSpriteUrlRef.current === previewCue.image) return;
+    previewSpriteUrlRef.current = previewCue.image;
+    setPreviewSpriteReady(false);
+    loadStoryboardSprite(image, previewCue.image);
+  }, [previewCue]);
 
   useEffect(() => {
     if (!showBufferingLoader) return;
@@ -651,6 +724,15 @@ export function MooviePlayer({
       video.currentTime = target;
     }
     setCurrentTime(target);
+  };
+
+  const handleProgressHover = (e: React.MouseEvent<HTMLDivElement>) => {
+    const bar = progressRef.current;
+    if (!bar || duration <= 0) return;
+    const rect = bar.getBoundingClientRect();
+    if (rect.width <= 0) return;
+    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    setPreviewRatio(ratio);
   };
 
   const handleSurfaceDoubleClick = (e: React.MouseEvent<HTMLDivElement>) => {
@@ -1033,25 +1115,52 @@ export function MooviePlayer({
 
       {/* Bottom Bar — matches Settings -> Playback -> Your Player */}
       <div className="moovie-player__bar" onClick={(e) => e.stopPropagation()}>
-        <div
-          ref={progressRef}
-          className="moovie-player__progress"
-          role="slider"
-          aria-label="Seek"
-          aria-valuemin={0}
-          aria-valuemax={duration || 100}
-          aria-valuenow={currentTime}
-          tabIndex={0}
-          onClick={handleProgressClick}
-        >
-          <span
-            className="moovie-player__buffer"
-            style={{ width: `${bufferedPercent}%` }}
-          />
-          <span
-            className="moovie-player__fill"
-            style={{ width: `${progressPercent}%` }}
-          />
+        <div className="moovie-player__progress-wrap">
+          {previewCue && previewTime !== null && previewRatio !== null && (
+            <div
+              className="moovie-player__preview"
+              style={{
+                left: `clamp(88px, ${previewRatio * 100}%, calc(100% - 88px))`,
+              }}
+              aria-hidden="true"
+            >
+              <div className="moovie-player__preview-thumb">
+                <img
+                  ref={previewImageRef}
+                  className={`moovie-player__preview-image ${previewSpriteReady ? '' : 'is-loading'}`}
+                  alt=""
+                  draggable={false}
+                  style={{ left: `-${previewCue.x}px`, top: `-${previewCue.y}px` }}
+                  onLoad={() => setPreviewSpriteReady(true)}
+                />
+              </div>
+              <span className="moovie-player__preview-time">
+                {formatTime(previewTime)}
+              </span>
+            </div>
+          )}
+          <div
+            ref={progressRef}
+            className="moovie-player__progress"
+            role="slider"
+            aria-label="Seek"
+            aria-valuemin={0}
+            aria-valuemax={duration || 100}
+            aria-valuenow={currentTime}
+            tabIndex={0}
+            onClick={handleProgressClick}
+            onMouseMove={handleProgressHover}
+            onMouseLeave={() => setPreviewRatio(null)}
+          >
+            <span
+              className="moovie-player__buffer"
+              style={{ width: `${bufferedPercent}%` }}
+            />
+            <span
+              className="moovie-player__fill"
+              style={{ width: `${progressPercent}%` }}
+            />
+          </div>
         </div>
 
         <div className="moovie-player__controls">
