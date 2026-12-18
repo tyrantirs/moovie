@@ -729,17 +729,6 @@
     }
   }
 
-  &__badge {
-    font-family: var(--font-mono);
-    font-size: 0.7rem;
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-    padding: 0.2rem 0.55rem;
-    border-radius: var(--r-pill);
-    background: rgba(255, 255, 255, 0.1);
-    color: var(--bone-200);
-  }
-
   &__bar {
     display: flex;
     flex-direction: column;

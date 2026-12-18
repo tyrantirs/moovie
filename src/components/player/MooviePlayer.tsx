@@ -225,10 +225,6 @@ export function MooviePlayer({
     [settings.playback.playerControls]
   );
 
-  const effectiveQuality = settings.playback.lowDataMode
-    ? '360p'
-    : settings.playback.defaultQuality;
-
   const bgImage = backdropPath
     ? getWebImage(backdropPath, 'large')
     : posterPath
@@ -945,9 +941,6 @@ export function MooviePlayer({
           ← {title}
           {mediaType === 'tv' ? ` · S${season} E${String(episode).padStart(2, '0')}` : ''}
         </button>
-        <span className="moovie-player__badge">
-          Moovie Server · {activeQualityLabel || effectiveQuality}
-        </span>
       </div>
 
       {/* Settings Popover */}
