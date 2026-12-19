@@ -207,6 +207,8 @@ export interface SubtitleSettings {
   textColor: string;
   backgroundOpacity: number;
   backgroundBlur: number;
+  /** Positive values delay subtitles; negative values show them earlier. */
+  offsetSeconds: number;
 }
 
 export interface ExperimentalSettings {
@@ -255,6 +257,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     textColor: '#FFFFFF',
     backgroundOpacity: 55,
     backgroundBlur: 4,
+    offsetSeconds: 0,
   },
   experimental: {
     ambientBloom: true,

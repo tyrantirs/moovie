@@ -314,6 +314,7 @@
 
 .settings-segmented {
   display: inline-flex;
+  align-items: center;
   gap: 0.35rem;
 
   &__btn {
@@ -584,4 +585,18 @@
   display: flex;
   gap: var(--s-2);
   flex-wrap: wrap;
+}
+
+.settings-sync-value {
+  padding: 0.35rem 0.35rem;
+  border: 0;
+  background: transparent;
+  color: var(--bone-200);
+  font-family: var(--font-mono);
+  font-size: var(--fs-xs);
+  cursor: pointer;
+
+  &:hover {
+    color: var(--bone-50);
+  }
 }

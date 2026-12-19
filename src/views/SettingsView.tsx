@@ -35,6 +35,11 @@ const SUBTITLE_FONT_MAP: Record<string, string> = {
   serif: 'Georgia, serif',
 };
 
+function formatSubtitleOffset(seconds: number): string {
+  if (seconds === 0) return '0s';
+  return `${seconds > 0 ? '+' : '−'}${Math.abs(seconds)}s`;
+}
+
 function ControlIcon({ id }: { id: PlayerControlId }) {
   switch (id) {
     case 'play':
@@ -777,6 +782,60 @@ export function SettingsView() {
                       }))
                     }
                   />
+                </div>
+
+                <div className="settings-row">
+                  <div className="settings-row__info">
+                    <h3>Subtitle Sync</h3>
+                    <p>Shift subtitles 5 seconds backward or forward</p>
+                  </div>
+                  <div className="settings-segmented settings-sync-controls">
+                    <button
+                      type="button"
+                      className="settings-segmented__btn"
+                      title="Shift subtitles backward 5 seconds"
+                      onClick={() =>
+                        updateSettings((prev) => ({
+                          ...prev,
+                          subtitles: {
+                            ...prev.subtitles,
+                            offsetSeconds: Math.max(-60, prev.subtitles.offsetSeconds - 5),
+                          },
+                        }))
+                      }
+                    >
+                      −5s
+                    </button>
+                    <button
+                      type="button"
+                      className="settings-sync-value"
+                      title="Reset subtitle sync"
+                      onClick={() =>
+                        updateSettings((prev) => ({
+                          ...prev,
+                          subtitles: { ...prev.subtitles, offsetSeconds: 0 },
+                        }))
+                      }
+                    >
+                      {formatSubtitleOffset(settings.subtitles.offsetSeconds)}
+                    </button>
+                    <button
+                      type="button"
+                      className="settings-segmented__btn"
+                      title="Shift subtitles forward 5 seconds"
+                      onClick={() =>
+                        updateSettings((prev) => ({
+                          ...prev,
+                          subtitles: {
+                            ...prev.subtitles,
+                            offsetSeconds: Math.min(60, prev.subtitles.offsetSeconds + 5),
+                          },
+                        }))
+                      }
+                    >
+                      +5s
+                    </button>
+                  </div>
                 </div>
               </div>
             </div>

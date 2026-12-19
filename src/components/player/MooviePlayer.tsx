@@ -56,6 +56,11 @@ const SUBTITLE_FONT_OPTIONS: Array<{ value: SubtitleSettings['font']; label: str
   { value: 'serif', label: 'Classic Serif' },
 ];
 
+function formatSubtitleOffset(seconds: number): string {
+  if (seconds === 0) return '0s';
+  return `${seconds > 0 ? '+' : '−'}${Math.abs(seconds)}s`;
+}
+
 const SETTINGS_ICON = (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" width="16" height="16">
     <circle cx="12" cy="12" r="3" />
@@ -207,6 +212,7 @@ export function MooviePlayer({
   const lastTimeRef = useRef(0);
   const previewImageRef = useRef<HTMLImageElement>(null);
   const previewSpriteUrlRef = useRef<string | null>(null);
+  const refreshSubtitleCueRef = useRef<(() => void) | null>(null);
 
   const [streamUrl, setStreamUrl] = useState<string | null>(null);
   const [streamKey, setStreamKey] = useState(0);
@@ -554,6 +560,25 @@ export function MooviePlayer({
   useEffect(() => {
     const video = videoRef.current;
     if (!video) return;
+    const subtitleOffset = settings.subtitles.offsetSeconds || 0;
+    let activeTrack: TextTrack | null = null;
+
+    const updateCue = (track: TextTrack | null) => {
+      if (!track || !track.cues) {
+        setActiveCueText('');
+        return;
+      }
+      const cueTime = video.currentTime - subtitleOffset;
+      const texts: string[] = [];
+      const cues = track.cues;
+      for (let i = 0; i < cues.length; i++) {
+        const cue = cues[i] as VTTCue;
+        if (cueTime >= cue.startTime && cueTime <= cue.endTime && cue.text) {
+          texts.push(cue.text.replace(/<[^>]+>/g, ''));
+        }
+      }
+      setActiveCueText(texts.join('\n'));
+    };
 
     const syncTracks = () => {
       const tracks = video.textTracks;
@@ -569,36 +594,45 @@ export function MooviePlayer({
         }
       }
 
+      if (activeTrack && activeTrack !== selectedTrack) {
+        activeTrack.oncuechange = null;
+      }
+      activeTrack = selectedTrack;
+
       if (!selectedTrack) {
+        refreshSubtitleCueRef.current = null;
         setActiveCueText('');
         return;
       }
 
-      const updateCue = () => {
-        const cues = selectedTrack?.activeCues;
-        if (!cues || cues.length === 0) {
-          setActiveCueText('');
-          return;
-        }
-        const texts: string[] = [];
-        for (let j = 0; j < cues.length; j++) {
-          const cue = cues[j] as VTTCue;
-          if (cue.text) texts.push(cue.text.replace(/<[^>]+>/g, ''));
-        }
-        setActiveCueText(texts.join('\n'));
-      };
-
-      updateCue();
-      selectedTrack.oncuechange = updateCue;
+      const handleCueChange = () => updateCue(selectedTrack);
+      selectedTrack.oncuechange = handleCueChange;
+      refreshSubtitleCueRef.current = handleCueChange;
+      handleCueChange();
     };
 
+    const handleTimeUpdate = () => refreshSubtitleCueRef.current?.();
     syncTracks();
     const list = video.textTracks;
     list.addEventListener?.('addtrack', syncTracks);
+    video.addEventListener('timeupdate', handleTimeUpdate);
+    video.addEventListener('seeking', handleTimeUpdate);
+    video.addEventListener('seeked', handleTimeUpdate);
     return () => {
       list.removeEventListener?.('addtrack', syncTracks);
+      video.removeEventListener('timeupdate', handleTimeUpdate);
+      video.removeEventListener('seeking', handleTimeUpdate);
+      video.removeEventListener('seeked', handleTimeUpdate);
+      if (activeTrack) activeTrack.oncuechange = null;
+      refreshSubtitleCueRef.current = null;
     };
-  }, [subtitlesOn, activeSubLang, subtitleTracks, streamUrl]);
+  }, [
+    subtitlesOn,
+    activeSubLang,
+    subtitleTracks,
+    streamUrl,
+    settings.subtitles.offsetSeconds,
+  ]);
 
   useEffect(() => {
     const onFsChange = () => {
@@ -981,6 +1015,7 @@ export function MooviePlayer({
                 kind="subtitles"
                 src={cloudflareUrl || sub.url}
                 data-bunny-fallback-url={cloudflareUrl ? sub.url : undefined}
+                onLoad={() => refreshSubtitleCueRef.current?.()}
                 onError={(event) => {
                   const track = event.currentTarget;
                   const fallbackUrl = track.dataset.bunnyFallbackUrl;
@@ -1200,6 +1235,43 @@ export function MooviePlayer({
                 />
                 <em>{settings.subtitles.backgroundBlur}px</em>
               </label>
+              <div className="moovie-player__sub-row moovie-player__sub-row--sync">
+                <span>Sync</span>
+                <div className="moovie-player__sub-sync">
+                  <button
+                    type="button"
+                    className="moovie-player__sub-sync-btn"
+                    title="Shift subtitles backward 5 seconds"
+                    onClick={() =>
+                      updateSubtitleSettings({
+                        offsetSeconds: Math.max(-60, settings.subtitles.offsetSeconds - 5),
+                      })
+                    }
+                  >
+                    −5s
+                  </button>
+                  <button
+                    type="button"
+                    className="moovie-player__sub-sync-value"
+                    title="Reset subtitle sync"
+                    onClick={() => updateSubtitleSettings({ offsetSeconds: 0 })}
+                  >
+                    {formatSubtitleOffset(settings.subtitles.offsetSeconds)}
+                  </button>
+                  <button
+                    type="button"
+                    className="moovie-player__sub-sync-btn"
+                    title="Shift subtitles forward 5 seconds"
+                    onClick={() =>
+                      updateSubtitleSettings({
+                        offsetSeconds: Math.min(60, settings.subtitles.offsetSeconds + 5),
+                      })
+                    }
+                  >
+                    +5s
+                  </button>
+                </div>
+              </div>
             </div>
           </div>
 

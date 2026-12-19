@@ -983,6 +983,41 @@
     cursor: pointer;
   }
 
+  &__sub-sync {
+    grid-column: 2 / -1;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--s-1);
+  }
+
+  &__sub-sync-btn,
+  &__sub-sync-value {
+    border-radius: var(--r-sm);
+    border: 1px solid var(--rule);
+    background: rgba(255, 255, 255, 0.05);
+    color: var(--bone-200);
+    font-family: var(--font-mono);
+    font-size: var(--fs-xs);
+    cursor: pointer;
+
+    &:hover {
+      border-color: var(--rule-strong);
+      color: var(--bone-50);
+    }
+  }
+
+  &__sub-sync-btn {
+    padding: 0.25rem 0.5rem;
+  }
+
+  &__sub-sync-value {
+    border-color: transparent;
+    background: transparent;
+    color: var(--bone-300);
+    padding: 0.2rem 0.3rem;
+  }
+
   &__pill {
     padding: 0.25rem 0.55rem;
     border-radius: var(--r-sm);
