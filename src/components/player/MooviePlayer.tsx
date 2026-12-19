@@ -22,7 +22,7 @@ import {
   type ThumbnailCue,
 } from '@/lib/streamVtt';
 import { fetchPartnerStream, type StreamSubtitleTrack } from '@/lib/stream';
-import type { PlayerControlId } from '@/lib/settings';
+import type { PlayerControlId, SubtitleSettings } from '@/lib/settings';
 
 export interface MooviePlayerProps {
   title?: string;
@@ -47,6 +47,21 @@ const SUBTITLE_FONT_MAP: Record<string, string> = {
   mono: 'var(--font-mono)',
   serif: 'Georgia, serif',
 };
+
+const SUBTITLE_FONT_OPTIONS: Array<{ value: SubtitleSettings['font']; label: string }> = [
+  { value: 'default', label: 'Default' },
+  { value: 'fraunces', label: 'Fraunces' },
+  { value: 'general-sans', label: 'General Sans' },
+  { value: 'mono', label: 'JetBrains Mono' },
+  { value: 'serif', label: 'Classic Serif' },
+];
+
+const SETTINGS_ICON = (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" width="16" height="16">
+    <circle cx="12" cy="12" r="3" />
+    <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z" />
+  </svg>
+);
 
 const SPEED_OPTIONS = [0.5, 0.75, 1, 1.25, 1.5, 2];
 const BUFFERING_MESSAGES = [
@@ -148,12 +163,7 @@ function PlayerControlIcon({
         </svg>
       );
     case 'settings':
-      return (
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="16" height="16">
-          <circle cx="12" cy="12" r="3" />
-          <path d="M12 1v4M12 19v4M4.22 4.22l2.83 2.83M16.95 16.95l2.83 2.83M1 12h4M19 12h4M4.22 19.78l2.83-2.83M16.95 7.05l2.83-2.83" />
-        </svg>
-      );
+      return SETTINGS_ICON;
     case 'fullscreen':
       return isFullscreen ? (
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="16" height="16">
@@ -183,7 +193,7 @@ export function MooviePlayer({
   onReady,
 }: MooviePlayerProps) {
   const router = useRouter();
-  const { settings } = useSettings();
+  const { settings, updateSettings } = useSettings();
   const containerRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const progressRef = useRef<HTMLDivElement>(null);
@@ -232,6 +242,16 @@ export function MooviePlayer({
     setResolving(false);
     setVideoError(true);
   }, []);
+
+  const updateSubtitleSettings = useCallback(
+    (patch: Partial<SubtitleSettings>) => {
+      updateSettings((prev) => ({
+        ...prev,
+        subtitles: { ...prev.subtitles, ...patch },
+      }));
+    },
+    [updateSettings]
+  );
 
   const visibleControls = useMemo(
     () => settings.playback.playerControls.filter((c) => c.visible),
@@ -1083,9 +1103,9 @@ export function MooviePlayer({
             </div>
           )}
 
-          {subtitleTracks.length > 0 && (
-            <div className="moovie-player__popover-group">
-              <span className="moovie-player__popover-label">Subtitles</span>
+          <div className="moovie-player__popover-group">
+            <span className="moovie-player__popover-label">Subtitles</span>
+            {subtitleTracks.length > 0 && (
               <div className="moovie-player__popover-pills">
                 <button
                   type="button"
@@ -1108,8 +1128,80 @@ export function MooviePlayer({
                   </button>
                 ))}
               </div>
+            )}
+            <div className="moovie-player__sub-settings">
+              <label className="moovie-player__sub-row">
+                <span>Font</span>
+                <select
+                  className="moovie-player__sub-select"
+                  value={settings.subtitles.font}
+                  onChange={(e) =>
+                    updateSubtitleSettings({
+                      font: e.target.value as SubtitleSettings['font'],
+                    })
+                  }
+                >
+                  {SUBTITLE_FONT_OPTIONS.map((option) => (
+                    <option key={option.value} value={option.value}>
+                      {option.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="moovie-player__sub-row">
+                <span>Size</span>
+                <input
+                  type="range"
+                  min={12}
+                  max={36}
+                  value={settings.subtitles.textSize}
+                  className="moovie-player__sub-range"
+                  onChange={(e) => updateSubtitleSettings({ textSize: Number(e.target.value) })}
+                />
+                <em>{settings.subtitles.textSize}px</em>
+              </label>
+              <label className="moovie-player__sub-row">
+                <span>Color</span>
+                <input
+                  type="color"
+                  value={settings.subtitles.textColor}
+                  className="moovie-player__sub-color"
+                  onChange={(e) =>
+                    updateSubtitleSettings({ textColor: e.target.value.toUpperCase() })
+                  }
+                />
+                <em>{settings.subtitles.textColor}</em>
+              </label>
+              <label className="moovie-player__sub-row">
+                <span>Opacity</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={100}
+                  value={settings.subtitles.backgroundOpacity}
+                  className="moovie-player__sub-range"
+                  onChange={(e) =>
+                    updateSubtitleSettings({ backgroundOpacity: Number(e.target.value) })
+                  }
+                />
+                <em>{settings.subtitles.backgroundOpacity}%</em>
+              </label>
+              <label className="moovie-player__sub-row">
+                <span>Blur</span>
+                <input
+                  type="range"
+                  min={0}
+                  max={16}
+                  value={settings.subtitles.backgroundBlur}
+                  className="moovie-player__sub-range"
+                  onChange={(e) =>
+                    updateSubtitleSettings({ backgroundBlur: Number(e.target.value) })
+                  }
+                />
+                <em>{settings.subtitles.backgroundBlur}px</em>
+              </label>
             </div>
-          )}
+          </div>
 
           <div className="moovie-player__popover-group">
             <span className="moovie-player__popover-label">Speed</span>

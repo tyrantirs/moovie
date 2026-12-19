@@ -886,7 +886,9 @@
     right: var(--s-4);
     bottom: 76px;
     z-index: 5;
-    min-width: 240px;
+    width: min(320px, calc(100vw - 2rem));
+    max-height: min(72vh, 560px);
+    overflow-y: auto;
     padding: var(--s-3) var(--s-4);
     border-radius: var(--r-md);
     background: rgba(19, 17, 14, 0.94);
@@ -915,6 +917,70 @@
       flex-wrap: wrap;
       gap: var(--s-1);
     }
+  }
+
+  &__sub-settings {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-top: var(--s-1);
+    padding-top: var(--s-2);
+    border-top: 1px solid var(--rule);
+  }
+
+  &__sub-row {
+    display: grid;
+    grid-template-columns: 54px minmax(0, 1fr) 44px;
+    align-items: center;
+    gap: var(--s-2);
+    color: var(--bone-300);
+    font-size: var(--fs-xs);
+
+    > span {
+      color: var(--bone-200);
+    }
+
+    > em {
+      font-style: normal;
+      font-family: var(--font-mono);
+      font-size: 0.66rem;
+      color: var(--bone-400);
+      text-align: right;
+    }
+  }
+
+  &__sub-select {
+    grid-column: 2 / -1;
+    width: 100%;
+    padding: 0.28rem 0.4rem;
+    border-radius: var(--r-sm);
+    border: 1px solid var(--rule);
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--bone-100);
+    font-family: var(--font-ui);
+    font-size: var(--fs-xs);
+    cursor: pointer;
+
+    option {
+      background: var(--ink-900);
+      color: var(--bone-50);
+    }
+  }
+
+  &__sub-range {
+    width: 100%;
+    accent-color: var(--ember);
+    cursor: pointer;
+  }
+
+  &__sub-color {
+    width: 30px;
+    height: 24px;
+    padding: 0;
+    border: 1px solid var(--rule-strong);
+    border-radius: var(--r-sm);
+    background: transparent;
+    cursor: pointer;
   }
 
   &__pill {
