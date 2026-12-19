@@ -64,6 +64,16 @@ db.exec(`
     updated_at TEXT NOT NULL
   );
 
+  CREATE TABLE IF NOT EXISTS writing_entries (
+    id TEXT PRIMARY KEY,
+    author_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    body TEXT NOT NULL,
+    category TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_writing_entries_created ON writing_entries(created_at DESC);
+
   CREATE TABLE IF NOT EXISTS admin_credentials (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     code_hash TEXT NOT NULL,
@@ -484,6 +494,30 @@ app.get('/api/auth/me', requireAuth, (req, res) => {
   const row = db.prepare('SELECT id, username, created_at FROM users WHERE id = ?').get(req.user.id);
   if (!row) return res.status(404).json({ error: 'User not found.' });
   res.json({ user: { id: row.id, name: row.username, createdAt: row.created_at } });
+});
+
+// ── Personal writing board ──────────────────────────────────────────────────
+app.get('/api/writing', (_req, res) => {
+  const entries = db.prepare(`
+    SELECT id, title, body, category, created_at AS date
+    FROM writing_entries ORDER BY created_at DESC
+  `).all();
+  res.json({ entries });
+});
+
+app.post('/api/writing', requireAuth, (req, res) => {
+  const title = String(req.body?.title ?? '').trim();
+  const body = String(req.body?.body ?? '').trim();
+  const category = String(req.body?.category ?? '').trim();
+  if (!title || title.length > 120) return res.status(400).json({ error: 'Title must be 1–120 characters.' });
+  if (!body || body.length > 20000) return res.status(400).json({ error: 'Entry must be 1–20,000 characters.' });
+  if (!['Stories', 'Journal', 'Notes'].includes(category)) return res.status(400).json({ error: 'Choose a valid entry category.' });
+  const entry = { id: crypto.randomUUID(), title, body, category, date: new Date().toISOString() };
+  db.prepare(`
+    INSERT INTO writing_entries (id, author_id, title, body, category, created_at)
+    VALUES (?, ?, ?, ?, ?, ?)
+  `).run(entry.id, req.user.id, entry.title, entry.body, entry.category, entry.date);
+  res.status(201).json({ entry });
 });
 
 // ── Settings Routes ──────────────────────────────────────────────────────────
