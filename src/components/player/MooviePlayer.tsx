@@ -240,6 +240,7 @@ export function MooviePlayer({
   const [controlsVisible, setControlsVisible] = useState(true);
   const [seekFeedback, setSeekFeedback] = useState<string | null>(null);
   const [videoError, setVideoError] = useState(false);
+  const [useVidboltFallback, setUseVidboltFallback] = useState(false);
   const [isBuffering, setIsBuffering] = useState(false);
   const [bufferingMsgIndex, setBufferingMsgIndex] = useState(0);
 
@@ -247,6 +248,7 @@ export function MooviePlayer({
     setIsBuffering(false);
     setResolving(false);
     setVideoError(true);
+    setUseVidboltFallback(true);
   }, []);
 
   const updateSubtitleSettings = useCallback(
@@ -287,6 +289,7 @@ export function MooviePlayer({
     lastTimeRef.current = 0;
     setResolving(true);
     setVideoError(false);
+    setUseVidboltFallback(false);
     setIsBuffering(false);
     setIsPlaying(false);
     setStreamUrl(null);
@@ -352,11 +355,15 @@ export function MooviePlayer({
         setVaultMessage(partner.data.error);
       }
       setStreamUrl(null);
+      setUseVidboltFallback(true);
     }
 
     loadStream()
       .catch(() => {
-        if (!cancelled) setStreamUrl(null);
+        if (!cancelled) {
+          setStreamUrl(null);
+          setUseVidboltFallback(true);
+        }
       })
       .finally(() => {
         if (!cancelled) {
@@ -405,6 +412,7 @@ export function MooviePlayer({
   }, [assetBaseUrls]);
 
   const reloadArceus = async () => {
+    setUseVidboltFallback(false);
     if (streamUrl && !videoError) return;
     setResolving(true);
     setVideoError(false);
@@ -1032,8 +1040,22 @@ export function MooviePlayer({
         </video>
       )}
 
+      {useVidboltFallback && (
+        <iframe
+          key={`vidbolt-${mediaType}-${mediaId}-${season}-${episode}`}
+          className="moovie-player__video"
+          src={`https://vidbolt.xyz/${mediaType === 'tv' ? `tv/${mediaId}/${season || 1}/${episode || 1}` : `movie/${mediaId}`}?autoPlay=true`}
+          title={`${title} on VidBolt`}
+          allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+          allowFullScreen
+          referrerPolicy="strict-origin-when-cross-origin"
+          style={{ zIndex: 2 }}
+        />
+      )}
+
       <div
         className="moovie-player__surface"
+        style={useVidboltFallback ? { display: 'none' } : undefined}
         onClick={togglePlay}
         onDoubleClick={handleSurfaceDoubleClick}
       >
@@ -1112,10 +1134,20 @@ export function MooviePlayer({
             <div className="moovie-player__popover-pills">
               <button
                 type="button"
-                className="moovie-player__pill is-active"
+                className={`moovie-player__pill ${!useVidboltFallback ? 'is-active' : ''}`}
                 onClick={() => void reloadArceus()}
               >
                 Arceus
+              </button>
+              <button
+                type="button"
+                className={`moovie-player__pill ${useVidboltFallback ? 'is-active' : ''}`}
+                onClick={() => {
+                  setVideoError(false);
+                  setUseVidboltFallback(true);
+                }}
+              >
+                VidBolt
               </button>
             </div>
           </div>
