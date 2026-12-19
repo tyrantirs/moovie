@@ -22,24 +22,45 @@ export function toCloudflareImageUrl(rawUrl: string): string | null {
   }
 }
 
-/** Fetch a storyboard VTT from Cloudflare first, falling back to its signed Bunny URL. */
+const VTT_SIGNATURE = /^\uFEFF?\s*WEBVTT/i;
+
+function isVttText(text: string): boolean {
+  return VTT_SIGNATURE.test(text);
+}
+
+/**
+ * Fetch a storyboard VTT from Cloudflare first, falling back to its signed
+ * Bunny URL only when Cloudflare is unavailable or returns a non-404 error.
+ * Returns null when the VTT does not exist at this URL.
+ */
 export async function fetchStoryboardVtt(
   bunnyUrl: string,
   signal?: AbortSignal
-): Promise<{ text: string; baseUrl: string }> {
+): Promise<{ text: string; baseUrl: string } | null> {
   const cloudflareUrl = toCloudflareImageUrl(bunnyUrl);
   if (cloudflareUrl) {
     try {
       const response = await fetch(cloudflareUrl, { signal });
-      if (response.ok) return { text: await response.text(), baseUrl: bunnyUrl };
+      if (response.status === 404) return null;
+      if (response.ok) {
+        const text = await response.text();
+        if (isVttText(text)) return { text, baseUrl: bunnyUrl };
+      }
     } catch {
-      // Try the signed Bunny URL below.
+      if (signal?.aborted) return null;
+      // Fall through to the signed Bunny URL.
     }
   }
 
-  const response = await fetch(bunnyUrl, { signal });
-  if (!response.ok) throw new Error(`Storyboard VTT request failed (${response.status}).`);
-  return { text: await response.text(), baseUrl: bunnyUrl };
+  try {
+    const response = await fetch(bunnyUrl, { signal });
+    if (!response.ok) return null;
+    const text = await response.text();
+    if (!isVttText(text)) return null;
+    return { text, baseUrl: bunnyUrl };
+  } catch {
+    return null;
+  }
 }
 
 /** Set a storyboard sprite image to Cloudflare first, using Bunny once on image error. */

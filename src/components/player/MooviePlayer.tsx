@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Hls from 'hls.js';
-import { fetchStoryboardVtt, loadStoryboardSprite, toCloudflareImageUrl } from '@/lib/cdn';
+import { loadStoryboardSprite, toCloudflareImageUrl } from '@/lib/cdn';
 import { createCloudflareFragmentLoader } from '@/lib/hlsCloudflareLoader';
 import { useSettings } from '@/context/SettingsContext';
 import { getWebImage } from '@/lib/image';
@@ -15,10 +15,10 @@ import {
   type StreamQualityOption,
 } from '@/lib/hlsQualities';
 import {
+  discoverStoryboard,
   discoverSubtitleTracks,
   findThumbnailCue,
-  getStreamAssetBaseUrl,
-  parseThumbnailVtt,
+  getStreamAssetBaseUrls,
   type ThumbnailCue,
 } from '@/lib/streamVtt';
 import { fetchPartnerStream, type StreamSubtitleTrack } from '@/lib/stream';
@@ -200,7 +200,7 @@ export function MooviePlayer({
 
   const [streamUrl, setStreamUrl] = useState<string | null>(null);
   const [streamKey, setStreamKey] = useState(0);
-  const [assetBaseUrl, setAssetBaseUrl] = useState<string | null>(null);
+  const [assetBaseUrls, setAssetBaseUrls] = useState<string[]>([]);
   const [qualityOptions, setQualityOptions] = useState<StreamQualityOption[]>([]);
   const [activeQualityLabel, setActiveQualityLabel] = useState<string | null>(null);
   const [subtitleTracks, setSubtitleTracks] = useState<StreamSubtitleTrack[]>([]);
@@ -264,7 +264,7 @@ export function MooviePlayer({
     setIsBuffering(false);
     setIsPlaying(false);
     setStreamUrl(null);
-    setAssetBaseUrl(null);
+    setAssetBaseUrls([]);
     setCurrentTime(0);
     setDuration(0);
     setQualityOptions([]);
@@ -284,7 +284,16 @@ export function MooviePlayer({
       if (cancelled) return;
       if (partner.data?.success && partner.data.streamUrl) {
         const primaryStreamUrl = partner.data.streamUrl;
-        const options = await discoverStreamQualities(primaryStreamUrl, partner.data.qualitySources || []);
+        const qualitySources = partner.data.qualitySources || [];
+        // Start storyboard + subtitle discovery right away in parallel with
+        // master playlist probing instead of waiting for quality discovery.
+        setAssetBaseUrls(
+          getStreamAssetBaseUrls(
+            primaryStreamUrl,
+            qualitySources.map((source) => source.streamUrl)
+          )
+        );
+        const options = await discoverStreamQualities(primaryStreamUrl, qualitySources);
         if (cancelled) return;
         const initialQuality = pickInitialQuality(
           options,
@@ -295,13 +304,16 @@ export function MooviePlayer({
         setQualityOptions(options);
         setActiveQualityLabel(initialQuality?.label || null);
         setStreamUrl(initialQuality?.streamUrl || primaryStreamUrl);
-        setAssetBaseUrl(getStreamAssetBaseUrl(primaryStreamUrl));
         const subs = partner.data.subtitles || [];
-        setSubtitleTracks(subs);
-        const defaultSub = subs.find((s) => s.default) || subs[0] || null;
-        if (defaultSub && (settings.playback.autoEnableSubtitles || defaultSub.default)) {
-          setActiveSubLang(defaultSub.lang);
-          if (settings.playback.autoEnableSubtitles) setSubtitlesOn(true);
+        // Streamly currently returns an empty list; keep tracks already
+        // discovered from the CDN instead of wiping them.
+        if (subs.length > 0) {
+          setSubtitleTracks(subs);
+          const defaultSub = subs.find((s) => s.default) || subs[0] || null;
+          if (defaultSub && (settings.playback.autoEnableSubtitles || defaultSub.default)) {
+            setActiveSubLang(defaultSub.lang);
+            if (settings.playback.autoEnableSubtitles) setSubtitlesOn(true);
+          }
         }
         return;
       }
@@ -333,23 +345,22 @@ export function MooviePlayer({
   }, [mediaId, mediaType, season, episode, settings.playback.autoEnableSubtitles]);
 
   useEffect(() => {
-    if (!assetBaseUrl) return;
+    if (assetBaseUrls.length === 0) return;
     const controller = new AbortController();
     let cancelled = false;
 
     setStoryboardCues([]);
     setPreviewRatio(null);
 
-    fetchStoryboardVtt(`${assetBaseUrl}/thumbs/thumbs.vtt`, controller.signal)
-      .then(({ text, baseUrl }) => {
-        if (cancelled) return;
-        const cues = parseThumbnailVtt(text, baseUrl);
-        if (cues.length > 0) setStoryboardCues(cues);
+    discoverStoryboard(assetBaseUrls, { signal: controller.signal })
+      .then((cues) => {
+        if (!cancelled && cues.length > 0) setStoryboardCues(cues);
       })
       .catch(() => {});
 
-    discoverSubtitleTracks(assetBaseUrl, {
+    discoverSubtitleTracks(assetBaseUrls[0], {
       signal: controller.signal,
+      restDelayMs: 4000,
       onProgress: (tracks) => {
         if (cancelled) return;
         setSubtitleTracks(tracks);
@@ -365,7 +376,7 @@ export function MooviePlayer({
       cancelled = true;
       controller.abort();
     };
-  }, [assetBaseUrl]);
+  }, [assetBaseUrls]);
 
   const reloadArceus = async () => {
     if (streamUrl && !videoError) return;
@@ -377,7 +388,14 @@ export function MooviePlayer({
       const partner = await fetchPartnerStream(mediaId, mediaType, season, episode);
       if (partner.data?.success && partner.data.streamUrl) {
         const primaryStreamUrl = partner.data.streamUrl;
-        const options = await discoverStreamQualities(primaryStreamUrl, partner.data.qualitySources || []);
+        const qualitySources = partner.data.qualitySources || [];
+        setAssetBaseUrls(
+          getStreamAssetBaseUrls(
+            primaryStreamUrl,
+            qualitySources.map((source) => source.streamUrl)
+          )
+        );
+        const options = await discoverStreamQualities(primaryStreamUrl, qualitySources);
         const initialQuality = pickInitialQuality(
           options,
           settings.playback.lowDataMode,
@@ -387,14 +405,15 @@ export function MooviePlayer({
         setQualityOptions(options);
         setActiveQualityLabel(initialQuality?.label || null);
         const subs = partner.data.subtitles || [];
-        setSubtitleTracks(subs);
-        const defaultSub = subs.find((s) => s.default) || subs[0] || null;
-        if (defaultSub && (settings.playback.autoEnableSubtitles || defaultSub.default)) {
-          setActiveSubLang(defaultSub.lang);
-          if (settings.playback.autoEnableSubtitles) setSubtitlesOn(true);
+        if (subs.length > 0) {
+          setSubtitleTracks(subs);
+          const defaultSub = subs.find((s) => s.default) || subs[0] || null;
+          if (defaultSub && (settings.playback.autoEnableSubtitles || defaultSub.default)) {
+            setActiveSubLang(defaultSub.lang);
+            if (settings.playback.autoEnableSubtitles) setSubtitlesOn(true);
+          }
         }
         setStreamUrl(initialQuality?.streamUrl || primaryStreamUrl);
-        setAssetBaseUrl(getStreamAssetBaseUrl(primaryStreamUrl));
         setStreamKey((key) => key + 1);
         return;
       }
@@ -1115,7 +1134,12 @@ export function MooviePlayer({
 
       {/* Bottom Bar — matches Settings -> Playback -> Your Player */}
       <div className="moovie-player__bar" onClick={(e) => e.stopPropagation()}>
-        <div className="moovie-player__progress-wrap">
+        <div
+          className="moovie-player__progress-wrap"
+          onClick={handleProgressClick}
+          onMouseMove={handleProgressHover}
+          onMouseLeave={() => setPreviewRatio(null)}
+        >
           {previewCue && previewTime !== null && previewRatio !== null && (
             <div
               className="moovie-player__preview"
@@ -1148,9 +1172,6 @@ export function MooviePlayer({
             aria-valuemax={duration || 100}
             aria-valuenow={currentTime}
             tabIndex={0}
-            onClick={handleProgressClick}
-            onMouseMove={handleProgressHover}
-            onMouseLeave={() => setPreviewRatio(null)}
           >
             <span
               className="moovie-player__buffer"
