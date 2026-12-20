@@ -57,7 +57,7 @@ export function OPTIONS() {
 }
 
 export async function GET(request: NextRequest) {
-  const publicOrigin = (process.env.NEXT_PUBLIC_LIGHTSPEED_URL || request.nextUrl.origin).replace(/\/$/, '');
+  const publicOrigin = 'https://lightspeed.moovie.fun';
   if (isRateLimited(request, 'luffy', 12, 60_000)) {
     return json({ success: false, error: 'Too many resolver requests. Try again shortly.' }, 429);
   }

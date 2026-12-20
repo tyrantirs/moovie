@@ -103,7 +103,7 @@ export async function GET(request: NextRequest) {
       if (value) headers.set(name, value);
     }
     if (looksLikePlaylist && upstream.ok) {
-      const publicOrigin = (process.env.NEXT_PUBLIC_LIGHTSPEED_URL || request.nextUrl.origin).replace(/\/$/, '');
+      const publicOrigin = 'https://lightspeed.moovie.fun';
       const body = rewritePlaylist(await upstream.text(), target.toString(), referer, origin, publicOrigin);
       headers.delete('content-length');
       headers.set('Content-Type', 'application/vnd.apple.mpegurl; charset=utf-8');
