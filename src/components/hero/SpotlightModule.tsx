@@ -38,7 +38,7 @@ export function SpotlightModule({
   runtime = '',
 }: SpotlightModuleProps) {
   const path = backdropPath || posterPath;
-  const artUrl = path ? `${IMAGE_BASE}${backdropPath ? 'w1280' : 'w780'}${path}` : '';
+  const artUrl = path ? `${IMAGE_BASE}${backdropPath ? 'w1280' : 'w780'}${path}?v=1` : '';
   const year = releaseDate ? new Date(releaseDate).getFullYear() : null;
   const ratingLabel = rating > 0 ? rating.toFixed(1) : null;
   const truncatedOverview =

@@ -22,7 +22,7 @@ export const getWebImage = (
   size: 'medium' | 'large' | 'small' = 'medium'
 ): string => {
   const imgSize = selectSize(size);
-  return `${IMAGE_BASE_URL}${imgSize}/${url}`;
+  return `${IMAGE_BASE_URL}${imgSize}/${url}?v=1`;
 };
 
 export const getMovieImageUrl = (data: Movie | MovieDetails | TVShowDetails) => {
@@ -30,11 +30,11 @@ export const getMovieImageUrl = (data: Movie | MovieDetails | TVShowDetails) => 
   const backdrop =
     data.backdrop_path === null
       ? EMPTY_MOVIE_IMAGE
-      : `${IMAGE_BASE_URL}${lowData ? 'w300' : 'w1280'}${data.backdrop_path}`;
+      : `${IMAGE_BASE_URL}${lowData ? 'w300' : 'w1280'}${data.backdrop_path}?v=1`;
   const poster =
     data.poster_path === null
       ? EMPTY_MOVIE_IMAGE
-      : `${IMAGE_BASE_URL}${lowData ? 'w92' : 'w780'}${data.poster_path}`;
+      : `${IMAGE_BASE_URL}${lowData ? 'w92' : 'w780'}${data.poster_path}?v=1`;
   return {
     backdrop,
     poster,

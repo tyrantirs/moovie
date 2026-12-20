@@ -52,9 +52,9 @@ export function BillboardHero({
     primeGenres().then(() => setGenresReady(true));
   }, []);
 
-  const backdropUrl = backdropPath ? `${IMAGE_BASE}w1280${backdropPath}` : '';
+  const backdropUrl = backdropPath ? `${IMAGE_BASE}w1280${backdropPath}?v=1` : '';
   const backdropSrcset = backdropPath
-    ? `${IMAGE_BASE}w780${backdropPath} 780w, ${IMAGE_BASE}w1280${backdropPath} 1280w, ${IMAGE_BASE}original${backdropPath} 1920w`
+    ? `${IMAGE_BASE}w780${backdropPath}?v=1 780w, ${IMAGE_BASE}w1280${backdropPath}?v=1 1280w, ${IMAGE_BASE}original${backdropPath}?v=1 1920w`
     : undefined;
 
   const year = releaseDate ? new Date(releaseDate).getFullYear() : null;

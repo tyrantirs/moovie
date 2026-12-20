@@ -214,14 +214,14 @@ export function HomeView({ initialFeatured }: { initialFeatured: Movie[] }) {
                   eyebrow="Cinema"
                   title="Feature Films"
                   description="Explore the full film catalogue by genre, era, and score."
-                  imageUrl={popular[1]?.backdrop_path ? `${IMAGE_BASE}w780${popular[1].backdrop_path}` : ''}
+                  imageUrl={popular[1]?.backdrop_path ? `${IMAGE_BASE}w780${popular[1].backdrop_path}?v=1` : ''}
                 />
                 <CollectionTile
                   to="/tv-shows"
                   eyebrow="Television"
                   title="Series & Miniseries"
                   description="Ongoing dramas, limited runs, and returning favourites."
-                  imageUrl={shows[0]?.backdrop_path ? `${IMAGE_BASE}w780${shows[0].backdrop_path}` : ''}
+                  imageUrl={shows[0]?.backdrop_path ? `${IMAGE_BASE}w780${shows[0].backdrop_path}?v=1` : ''}
                   tint="rgba(201, 167, 106, 0.3)"
                 />
                 <CollectionTile
@@ -229,7 +229,7 @@ export function HomeView({ initialFeatured }: { initialFeatured: Movie[] }) {
                   eyebrow="Talent"
                   title="Actors & Filmmakers"
                   description="Profiles, filmographies, and credits across screen history."
-                  imageUrl={actors[0]?.profile_path ? `${IMAGE_BASE}w780${actors[0].profile_path}` : ''}
+                  imageUrl={actors[0]?.profile_path ? `${IMAGE_BASE}w780${actors[0].profile_path}?v=1` : ''}
                   tint="rgba(107, 163, 104, 0.28)"
                 />
                 <CollectionTile
@@ -237,7 +237,7 @@ export function HomeView({ initialFeatured }: { initialFeatured: Movie[] }) {
                   eyebrow="Personal"
                   title="Your Watchlist"
                   description="Saved titles and films you have queued for tonight."
-                  imageUrl={nowPlaying[0]?.backdrop_path ? `${IMAGE_BASE}w780${nowPlaying[0].backdrop_path}` : ''}
+                  imageUrl={nowPlaying[0]?.backdrop_path ? `${IMAGE_BASE}w780${nowPlaying[0].backdrop_path}?v=1` : ''}
                   tint="rgba(255, 90, 31, 0.35)"
                 />
               </Rail>
