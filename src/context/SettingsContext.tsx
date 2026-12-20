@@ -7,6 +7,7 @@ import {
   applyThemeToDocument,
   DEFAULT_SETTINGS,
   loadSettings,
+  normalizePlayerControls,
   saveSettings,
   type AppSettings,
 } from '@/lib/settings';
@@ -42,7 +43,11 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
           ...DEFAULT_SETTINGS,
           ...res.settings,
           connections: { ...DEFAULT_SETTINGS.connections, ...res.settings.connections },
-          playback: { ...DEFAULT_SETTINGS.playback, ...res.settings.playback },
+          playback: {
+            ...DEFAULT_SETTINGS.playback,
+            ...res.settings.playback,
+            playerControls: normalizePlayerControls(res.settings.playback?.playerControls),
+          },
           subtitles: { ...DEFAULT_SETTINGS.subtitles, ...res.settings.subtitles },
           experimental: { ...DEFAULT_SETTINGS.experimental, ...res.settings.experimental },
         };

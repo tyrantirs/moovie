@@ -6,7 +6,17 @@ import Hls from 'hls.js';
 import { loadStoryboardSprite, toCloudflareImageUrl } from '@/lib/cdn';
 import { createCloudflareFragmentLoader } from '@/lib/hlsCloudflareLoader';
 import { useSettings } from '@/context/SettingsContext';
+import { useToast } from '@/context/ToastContext';
 import { getWebImage } from '@/lib/image';
+import {
+  configureNativeCasting,
+  hasNativeAirPlayPicker,
+  loadCastSdk,
+  promptNativeCast,
+  startCasting,
+  stopCasting,
+  subscribeCastSession,
+} from '@/lib/cast';
 import {
   buildOptionsFromHlsLevels,
   discoverStreamQualities,
@@ -22,7 +32,7 @@ import {
   getStreamAssetBaseUrls,
   type ThumbnailCue,
 } from '@/lib/streamVtt';
-import { fetchPartnerStream, type StreamSubtitleTrack } from '@/lib/stream';
+import { fetchPartnerStream, fetchRayquazaStream, type StreamSubtitleTrack } from '@/lib/stream';
 import type { PlayerControlId, SubtitleSettings } from '@/lib/settings';
 
 export interface MooviePlayerProps {
@@ -170,6 +180,15 @@ function PlayerControlIcon({
       );
     case 'settings':
       return SETTINGS_ICON;
+    case 'cast':
+      return (
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" width="16" height="16">
+          <path d="M2 8V6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-6" />
+          <path d="M2 12a9 9 0 0 1 8 8" />
+          <path d="M2 16a5 5 0 0 1 4 4" />
+          <line x1="2" x2="2.01" y1="20" y2="20" />
+        </svg>
+      );
     case 'fullscreen':
       return isFullscreen ? (
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="16" height="16">
@@ -200,6 +219,7 @@ export function MooviePlayer({
 }: MooviePlayerProps) {
   const router = useRouter();
   const { settings, updateSettings } = useSettings();
+  const { addToast } = useToast();
   const containerRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const progressRef = useRef<HTMLDivElement>(null);
@@ -242,16 +262,38 @@ export function MooviePlayer({
   const [controlsVisible, setControlsVisible] = useState(true);
   const [seekFeedback, setSeekFeedback] = useState<string | null>(null);
   const [videoError, setVideoError] = useState(false);
-  const [useVidboltFallback, setUseVidboltFallback] = useState(false);
+  const [activeServer, setActiveServer] = useState<'arceus' | 'giratina'>('arceus');
+  const giratinaTriedRef = useRef(false);
   const [isBuffering, setIsBuffering] = useState(false);
   const [bufferingMsgIndex, setBufferingMsgIndex] = useState(0);
+  const [castSessionActive, setCastSessionActive] = useState(false);
+  const [wirelessPlaybackActive, setWirelessPlaybackActive] = useState(false);
+  const [castBusy, setCastBusy] = useState(false);
+  const isCasting = castSessionActive || wirelessPlaybackActive;
 
   const handlePlaybackError = useCallback(() => {
     setIsBuffering(false);
     setResolving(false);
+    if (activeServer === 'arceus' && !giratinaTriedRef.current) {
+      giratinaTriedRef.current = true;
+      setResolving(true);
+      void fetchRayquazaStream(mediaId, mediaType, season, episode).then(({ data }) => {
+        if (data?.success && data.streamUrl) {
+          setActiveServer('giratina');
+          setVideoError(false);
+          setStreamUrl(data.streamUrl);
+          setQualityOptions([]);
+          setActiveQualityLabel(data.quality || 'Auto');
+          setSubtitleTracks(data.subtitles || []);
+          setAssetBaseUrls(getStreamAssetBaseUrls(data.streamUrl, []));
+        } else {
+          setVideoError(true);
+        }
+      }).catch(() => setVideoError(true)).finally(() => setResolving(false));
+      return;
+    }
     setVideoError(true);
-    setUseVidboltFallback(true);
-  }, []);
+  }, [activeServer, episode, mediaId, mediaType, season]);
 
   const updateSubtitleSettings = useCallback(
     (patch: Partial<SubtitleSettings>) => {
@@ -291,7 +333,8 @@ export function MooviePlayer({
     lastTimeRef.current = 0;
     setResolving(true);
     setVideoError(false);
-    setUseVidboltFallback(false);
+    setActiveServer('arceus');
+    giratinaTriedRef.current = false;
     setIsBuffering(false);
     setIsPlaying(false);
     setStreamUrl(null);
@@ -359,15 +402,36 @@ export function MooviePlayer({
         setVaultMessage(partner.data.error);
       }
       setStreamUrl(null);
-      setUseVidboltFallback(true);
+      const giratina = await fetchRayquazaStream(mediaId, mediaType, season, episode);
+      if (cancelled) return;
+      if (giratina.data?.success && giratina.data.streamUrl) {
+        setActiveServer('giratina');
+        setStreamUrl(giratina.data.streamUrl);
+        setQualityOptions([]);
+        setActiveQualityLabel(giratina.data.quality || 'Auto');
+        setSubtitleTracks(giratina.data.subtitles || []);
+        setAssetBaseUrls(getStreamAssetBaseUrls(giratina.data.streamUrl, []));
+        return;
+      }
+      setVideoError(true);
     }
 
     loadStream()
       .catch(() => {
-        if (!cancelled) {
-          setStreamUrl(null);
-          setUseVidboltFallback(true);
-        }
+        if (cancelled) return;
+        setStreamUrl(null);
+        giratinaTriedRef.current = true;
+        return fetchRayquazaStream(mediaId, mediaType, season, episode).then(({ data }) => {
+          if (cancelled) return;
+          if (data?.success && data.streamUrl) {
+            setActiveServer('giratina');
+            setStreamUrl(data.streamUrl);
+            setQualityOptions([]);
+            setActiveQualityLabel(data.quality || 'Auto');
+            setSubtitleTracks(data.subtitles || []);
+            setAssetBaseUrls(getStreamAssetBaseUrls(data.streamUrl, []));
+          } else setVideoError(true);
+        }).catch(() => { if (!cancelled) setVideoError(true); });
       })
       .finally(() => {
         if (!cancelled) {
@@ -416,7 +480,8 @@ export function MooviePlayer({
   }, [assetBaseUrls]);
 
   const reloadArceus = async () => {
-    setUseVidboltFallback(false);
+    setActiveServer('arceus');
+    giratinaTriedRef.current = false;
     if (streamUrl && !videoError) return;
     setResolving(true);
     setVideoError(false);
@@ -465,29 +530,28 @@ export function MooviePlayer({
       }
       setStreamUrl(null);
       setVideoError(true);
-      setUseVidboltFallback(true);
+      setVideoError(true);
     } catch {
       setVaultMessage('Arceus could not load this title.');
       setVideoError(true);
-      setUseVidboltFallback(true);
+      setVideoError(true);
     } finally {
       setResolving(false);
     }
   };
 
   useEffect(() => {
-    if (!useVidboltFallback) return;
     const video = videoRef.current;
     if (video && !video.paused) video.pause();
     setIsPlaying(false);
     setIsBuffering(false);
     setSeekFeedback(null);
     setSettingsOpen(false);
-  }, [useVidboltFallback]);
+  }, []);
 
   useEffect(() => {
     const video = videoRef.current;
-    if (!video || !streamUrl || useVidboltFallback) return;
+    if (!video || !streamUrl) return;
 
     const isHls = /\.m3u8(\?|$)/i.test(streamUrl) || streamUrl.includes('master.m3u8') || streamUrl.includes('hls=1');
     let hls: Hls | null = null;
@@ -610,7 +674,7 @@ export function MooviePlayer({
       video.removeAttribute('src');
       video.load();
     };
-  }, [streamUrl, streamKey, settings.playback.lowDataMode, handlePlaybackError, useVidboltFallback]);
+  }, [streamUrl, streamKey, settings.playback.lowDataMode, handlePlaybackError]);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -696,6 +760,40 @@ export function MooviePlayer({
     document.addEventListener('fullscreenchange', onFsChange);
     return () => document.removeEventListener('fullscreenchange', onFsChange);
   }, []);
+
+  useEffect(() => {
+    if (hasNativeAirPlayPicker()) return;
+    let disposed = false;
+    let unsubscribe: (() => void) | null = null;
+
+    loadCastSdk()
+      .then((available) => {
+        if (disposed || !available) return;
+        unsubscribe = subscribeCastSession((active) => {
+          if (!disposed) setCastSessionActive(active);
+        });
+      })
+      .catch(() => {
+        // Native AirPlay/Remote Playback remains available as a fallback.
+      });
+
+    return () => {
+      disposed = true;
+      unsubscribe?.();
+    };
+  }, []);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    return configureNativeCasting(video, setWirelessPlaybackActive);
+  }, [streamUrl]);
+
+  useEffect(() => {
+    if (!castSessionActive) return;
+    const video = videoRef.current;
+    if (video && !video.paused) video.pause();
+  }, [castSessionActive]);
 
   const showBufferingLoader = !videoError && (resolving || (Boolean(streamUrl) && isBuffering));
   const previewTime =
@@ -838,6 +936,75 @@ export function MooviePlayer({
     }
   }, []);
 
+  const handleCastClick = useCallback(async () => {
+    scheduleHideControls();
+    const video = videoRef.current;
+    if (!video || !streamUrl) {
+      addToast('Start playback before casting.', 'info');
+      return;
+    }
+    if (castBusy) return;
+
+    if (castSessionActive) {
+      stopCasting();
+      addToast('Stopped casting.', 'info');
+      return;
+    }
+
+    setCastBusy(true);
+    try {
+      if (hasNativeAirPlayPicker()) {
+        const prompted = await promptNativeCast(video);
+        if (!prompted) addToast('AirPlay is not available in this browser.', 'warning');
+        return;
+      }
+
+      const subtitleParts: string[] = [];
+      if (mediaType === 'tv') {
+        subtitleParts.push(`S${season} E${String(episode).padStart(2, '0')}`);
+      }
+      if (releaseYear) subtitleParts.push(releaseYear);
+
+      const result = await startCasting({
+        url: streamUrl,
+        title,
+        subtitle: subtitleParts.join(' · ') || undefined,
+        currentTime: video.currentTime,
+      });
+
+      if (result === 'connected') {
+        video.pause();
+        setCastSessionActive(true);
+        addToast('Casting to TV.', 'success');
+        return;
+      }
+      if (result === 'cancelled') return;
+
+      const prompted = await promptNativeCast(video);
+      if (prompted) return;
+
+      addToast(
+        result === 'unavailable'
+          ? 'Casting is not supported in this browser.'
+          : 'Could not connect to a Cast device. Make sure your TV is on the same Wi-Fi network.',
+        'warning'
+      );
+    } finally {
+      setCastBusy(false);
+    }
+  }, [
+    addToast,
+    castBusy,
+    castSessionActive,
+    episode,
+    mediaType,
+    releaseYear,
+    scheduleHideControls,
+    season,
+    streamUrl,
+    title,
+  ]);
+
   const handleProgressClick = (e: React.MouseEvent<HTMLDivElement>) => {
     const bar = progressRef.current;
     if (!bar) return;
@@ -881,7 +1048,6 @@ export function MooviePlayer({
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
-    if (useVidboltFallback) return;
     const target = e.target as HTMLElement;
     if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA') return;
 
@@ -956,6 +1122,9 @@ export function MooviePlayer({
       case 'settings':
         setSettingsOpen((o) => !o);
         break;
+      case 'cast':
+        void handleCastClick();
+        break;
       case 'fullscreen':
         toggleFullscreen();
         break;
@@ -967,7 +1136,7 @@ export function MooviePlayer({
   return (
     <div
       ref={containerRef}
-      className={`moovie-player ${useVidboltFallback ? 'is-embed' : ''} ${controlsVisible ? 'is-controls-visible' : 'is-controls-hidden'}`}
+      className={`moovie-player ${controlsVisible ? 'is-controls-visible' : 'is-controls-hidden'}`}
       tabIndex={0}
       role="region"
       aria-label={`Moovie Server video player: ${title}`}
@@ -1088,18 +1257,6 @@ export function MooviePlayer({
         </video>
       )}
 
-      {useVidboltFallback && (
-        <iframe
-          key={`vidbolt-${mediaType}-${mediaId}-${season}-${episode}`}
-          className="moovie-player__embed"
-          src={`https://vidbolt.xyz/${mediaType === 'tv' ? `tv/${mediaId}/${season || 1}/${episode || 1}` : `movie/${mediaId}`}?autoPlay=true`}
-          title={`${title} on VidBolt`}
-          allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
-          allowFullScreen
-          referrerPolicy="strict-origin-when-cross-origin"
-        />
-      )}
-
       <div
         className="moovie-player__surface"
         onClick={togglePlay}
@@ -1180,21 +1337,12 @@ export function MooviePlayer({
             <div className="moovie-player__popover-pills">
               <button
                 type="button"
-                className={`moovie-player__pill ${!useVidboltFallback ? 'is-active' : ''}`}
+                className={`moovie-player__pill ${activeServer === 'arceus' ? 'is-active' : ''}`}
                 onClick={() => void reloadArceus()}
               >
                 Arceus
               </button>
-              <button
-                type="button"
-                className={`moovie-player__pill ${useVidboltFallback ? 'is-active' : ''}`}
-                onClick={() => {
-                  setVideoError(false);
-                  setUseVidboltFallback(true);
-                }}
-              >
-                VidBolt
-              </button>
+              <button type="button" className={`moovie-player__pill ${activeServer === 'giratina' ? 'is-active' : ''}`} onClick={() => { setVideoError(false); setResolving(true); void fetchRayquazaStream(mediaId, mediaType, season, episode).then(({ data }) => { if (data?.success && data.streamUrl) { setActiveServer('giratina'); setStreamUrl(data.streamUrl); setSubtitleTracks(data.subtitles || []); setStreamKey((key) => key + 1); } else setVideoError(true); }).finally(() => setResolving(false)); }}>Giratina</button>
             </div>
           </div>
 
@@ -1431,18 +1579,29 @@ export function MooviePlayer({
             if (ctrl.id === 'next' && mediaType === 'movie') return null;
             if (ctrl.id === 'episodes' && mediaType === 'movie') return null;
 
-            const isDisabled = ctrl.id === 'next' && !canNextEpisode;
+            const isDisabled =
+              (ctrl.id === 'next' && !canNextEpisode) ||
+              (ctrl.id === 'cast' && (!streamUrl || castBusy));
             const isActive =
               (ctrl.id === 'subtitles' && subtitlesOn) ||
-              (ctrl.id === 'settings' && settingsOpen);
+              (ctrl.id === 'settings' && settingsOpen) ||
+              (ctrl.id === 'cast' && isCasting);
+            const controlLabel =
+              ctrl.id === 'cast'
+                ? castBusy
+                  ? 'Connecting to Cast…'
+                  : castSessionActive
+                    ? 'Stop casting'
+                    : 'Cast / AirPlay'
+                : ctrl.label;
 
             return (
               <React.Fragment key={ctrl.id}>
                 <button
                   type="button"
                   className={`moovie-player__btn ${isActive ? 'is-active' : ''}`}
-                  title={ctrl.label}
-                  aria-label={ctrl.label}
+                  title={controlLabel}
+                  aria-label={controlLabel}
                   disabled={isDisabled}
                   onClick={() => handleControlClick(ctrl.id)}
                 >

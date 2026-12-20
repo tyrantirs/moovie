@@ -3,12 +3,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/primitives';
 import { WatchTogetherIcon } from '@/components/svg/Icons';
-import { TrailerControls } from './TrailerControls';
-import { TrailerIframe } from './TrailerIframe';
 import { genreName, primeGenres } from '@/lib/genres';
 import { useWatchlist } from '@/context/WatchlistContext';
 import { useAmbientColor } from '@/hooks/useAmbientColor';
-import { useTrailerEmbed } from '@/hooks/useTrailerEmbed';
 
 interface BillboardHeroProps {
   id: number | string;
@@ -55,18 +52,6 @@ export function BillboardHero({
     primeGenres().then(() => setGenresReady(true));
   }, []);
 
-  const {
-    iframeRef,
-    trailerSrc,
-    trailerVisible,
-    trailerLive,
-    userPaused,
-    userMuted,
-    togglePause,
-    toggleMute,
-    onIframeLoad,
-  } = useTrailerEmbed({ id, type, rootRef });
-
   const backdropUrl = backdropPath ? `${IMAGE_BASE}w1280${backdropPath}` : '';
   const backdropSrcset = backdropPath
     ? `${IMAGE_BASE}w780${backdropPath} 780w, ${IMAGE_BASE}w1280${backdropPath} 1280w, ${IMAGE_BASE}original${backdropPath} 1920w`
@@ -95,7 +80,7 @@ export function BillboardHero({
   return (
     <section
       ref={rootRef}
-      className={`billboard ${trailerLive ? 'trailer-playing' : ''}`}
+      className="billboard"
       aria-label="Featured title"
     >
       <div className="billboard__stage">
@@ -113,26 +98,10 @@ export function BillboardHero({
           <div className="billboard__backdrop billboard__backdrop--placeholder" aria-hidden="true" />
         )}
 
-        <TrailerIframe
-          iframeRef={iframeRef}
-          src={trailerSrc}
-          visible={trailerVisible}
-          live={trailerLive}
-          onLoad={onIframeLoad}
-        />
-
         <div className="billboard__scrim" aria-hidden="true" />
         <div className="billboard__bloom" aria-hidden="true" />
         <div className="billboard__grain grain" aria-hidden="true" />
       </div>
-
-      <TrailerControls
-        visible={trailerLive}
-        paused={userPaused}
-        muted={userMuted}
-        onTogglePause={togglePause}
-        onToggleMute={toggleMute}
-      />
 
       <div className="container-lm billboard__content">
         <span className="eyebrow billboard__eyebrow">{eyebrow}</span>

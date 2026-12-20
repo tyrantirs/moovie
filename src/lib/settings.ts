@@ -158,6 +158,7 @@ export type PlayerControlId =
   | 'subtitles'
   | 'episodes'
   | 'settings'
+  | 'cast'
   | 'fullscreen';
 
 export interface PlayerControlConfig {
@@ -175,8 +176,24 @@ export const DEFAULT_PLAYER_CONTROLS: PlayerControlConfig[] = [
   { id: 'subtitles', label: 'Subtitles', visible: true },
   { id: 'episodes', label: 'Episodes', visible: true },
   { id: 'settings', label: 'Quality / Settings', visible: true },
+  { id: 'cast', label: 'Cast / AirPlay', visible: true },
   { id: 'fullscreen', label: 'Fullscreen', visible: true },
 ];
+
+/** Merge saved player controls with defaults, adding newly introduced controls. */
+export function normalizePlayerControls(
+  saved?: PlayerControlConfig[] | null
+): PlayerControlConfig[] {
+  const byId = new Map<PlayerControlId, PlayerControlConfig>();
+  if (Array.isArray(saved)) {
+    for (const control of saved) {
+      if (control && DEFAULT_PLAYER_CONTROLS.some((item) => item.id === control.id)) {
+        byId.set(control.id, { ...control, visible: control.visible !== false });
+      }
+    }
+  }
+  return DEFAULT_PLAYER_CONTROLS.map((control) => byId.get(control.id) || control);
+}
 
 export interface ConnectedServices {
   febbox: { connected: boolean; label?: string };
@@ -291,10 +308,7 @@ export function loadSettings(): AppSettings {
               ),
             ]
           : DEFAULT_SOURCE_PRIORITY,
-      playerControls:
-        saved.playback?.playerControls?.length
-          ? saved.playback.playerControls
-          : DEFAULT_PLAYER_CONTROLS,
+      playerControls: normalizePlayerControls(saved.playback?.playerControls),
     },
     subtitles: {
       ...DEFAULT_SETTINGS.subtitles,

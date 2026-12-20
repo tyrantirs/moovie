@@ -65,12 +65,9 @@
     height: 100%;
     object-fit: cover;
     object-position: center 25%;
-    transition: opacity var(--dur-slow) var(--ease-out);
 
     &--placeholder { background: radial-gradient(70% 70% at 40% 40%, var(--ink-700), var(--ink-900)); }
   }
-
-  &.trailer-playing &__backdrop { opacity: 0; }
 
   &__scrim {
     position: absolute;

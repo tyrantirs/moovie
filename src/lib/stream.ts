@@ -240,7 +240,7 @@ export async function fetchRayquazaStream(
     params.set('episode', String(Math.max(1, episode)));
   }
   try {
-    const response = await fetch(`/api/rayquaza?${params}`, { cache: 'no-store', headers: { Accept: 'application/json' } });
+    const response = await fetch(`/api/luffy?${params}`, { cache: 'no-store', headers: { Accept: 'application/json' } });
     const data = await response.json().catch(() => null) as PartnerStreamResponse | null;
     return { data, status: response.status };
   } catch {
