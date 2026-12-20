@@ -154,7 +154,7 @@ export function CommentsSection({
 
   const renderNode = (c: MediaComment, depth: number) => {
     const replies = childrenMap.get(c.id) || [];
-    const canDelete = !c.authorId || c.authorId === user?.id;
+    const canDelete = Boolean(user?.id && c.authorId === user.id);
     const isReplying = replyingTo === c.id;
     const isCollapsed = collapsedIds.has(c.id);
 

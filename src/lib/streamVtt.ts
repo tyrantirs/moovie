@@ -101,7 +101,7 @@ export function getStreamAssetBaseUrl(streamUrl: string): string | null {
 
 /**
  * Unique asset directories for the primary stream and its quality sources.
- * Mirrors (e.g. vault vs titan) can host the storyboard on only one of them.
+ * Mirrors can host the storyboard on only one of them.
  */
 export function getStreamAssetBaseUrls(
   primaryStreamUrl: string,
@@ -212,8 +212,8 @@ export interface DiscoverSubtitlesOptions {
 }
 
 /**
- * Streamly returns an empty subtitles array even when the CDN hosts subtitle
- * VTT files. Probe the sibling subs/ directory and report tracks as they load.
+ * The partner API returns an empty subtitles array even when the CDN hosts
+ * subtitle VTT files. Probe the sibling subs/ directory and report tracks as they load.
  */
 export async function discoverSubtitleTracks(
   assetBaseUrl: string,

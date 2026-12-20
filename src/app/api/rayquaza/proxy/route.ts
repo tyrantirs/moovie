@@ -1,4 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { lookup } from 'node:dns/promises';
+import { isIP } from 'node:net';
+import { isRateLimited } from '@/lib/serverRateLimit';
 
 const DEFAULT_REFERER = 'https://www.rivestream.app/';
 const DEFAULT_ORIGIN = 'https://www.rivestream.app';
@@ -26,25 +29,58 @@ function rewritePlaylist(body: string, baseUrl: string, referer: string, origin:
   }).join('\n');
 }
 
-function isSafePublicUrl(value: string): URL | null {
+function isPublicAddress(address: string): boolean {
+  const family = isIP(address);
+  if (family === 4) {
+    const octets = address.split('.').map(Number);
+    const [a, b] = octets;
+    return !(a === 0 || a === 10 || a === 127 || a >= 224 ||
+      (a === 100 && b >= 64 && b <= 127) ||
+      (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31) ||
+      (a === 192 && (b === 0 || b === 168)) ||
+      (a === 198 && (b === 18 || b === 19)));
+  }
+  // Only globally routed IPv6 unicast space is accepted; mapped and local ranges are rejected.
+  return family === 6 && /^[23]/i.test(address);
+}
+
+async function isSafePublicUrl(value: string): Promise<URL | null> {
   try {
     const url = new URL(value);
-    if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
-    const host = url.hostname.toLowerCase();
-    if (host === 'localhost' || host === '::1' || host.endsWith('.localhost') || host.endsWith('.local') ||
-      /^(10\.|127\.|169\.254\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(host) || host === '0.0.0.0') return null;
+    if ((url.protocol !== 'https:' && url.protocol !== 'http:') || (url.port && url.port !== '80' && url.port !== '443')) return null;
+    const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+    if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local')) return null;
+    const addresses = isIP(host) ? [{ address: host }] : await lookup(host, { all: true, verbatim: true });
+    if (!addresses.length || addresses.some(({ address }) => !isPublicAddress(address))) return null;
     return url;
   } catch { return null; }
 }
 
+async function fetchPublicTarget(url: URL, init: RequestInit): Promise<Response> {
+  let current = url;
+  for (let redirects = 0; redirects <= 3; redirects += 1) {
+    const response = await fetch(current, { ...init, redirect: 'manual' });
+    if (![301, 302, 303, 307, 308].includes(response.status)) return response;
+    const location = response.headers.get('location');
+    if (!location || redirects === 3) return response;
+    const next = await isSafePublicUrl(new URL(location, current).toString());
+    if (!next) return new Response('Unsafe upstream redirect', { status: 502 });
+    current = next;
+  }
+  return new Response('Too many upstream redirects', { status: 502 });
+}
+
 export async function GET(request: NextRequest) {
+  if (isRateLimited(request, 'rayquaza-proxy', 600, 60_000)) {
+    return new NextResponse('Too many stream requests. Try again shortly.', { status: 429 });
+  }
   const params = request.nextUrl.searchParams;
-  const target = isSafePublicUrl(params.get('url') || '');
+  const target = await isSafePublicUrl(params.get('url') || '');
   if (!target) return new NextResponse('Invalid upstream URL', { status: 400 });
   const referer = params.get('referer') || DEFAULT_REFERER;
   const origin = params.get('origin') || DEFAULT_ORIGIN;
   try {
-    const upstream = await fetch(target, {
+    const upstream = await fetchPublicTarget(target, {
       headers: {
         'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36',
         Referer: referer,

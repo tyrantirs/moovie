@@ -11,10 +11,10 @@ LOG_FILE="/var/log/moovie-deploy.log"
   git reset --hard origin/main
 
   cd "$APP_DIR/server"
-  npm install --omit=dev
+  npm ci --omit=dev
 
   cd "$APP_DIR"
-  npm install
+  npm ci
   npm run build
 
   pm2 restart moovie-web

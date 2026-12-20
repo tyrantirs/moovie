@@ -11,6 +11,7 @@ import {
   buildOptionsFromHlsLevels,
   discoverStreamQualities,
   findLevelIndex,
+  getLowerQualityOption,
   pickInitialQuality,
   type StreamQualityOption,
 } from '@/lib/hlsQualities';
@@ -208,6 +209,7 @@ export function MooviePlayer({
   const cloudflarePlaybackKeyRef = useRef('');
   const hlsRef = useRef<Hls | null>(null);
   const selectedQualityRef = useRef<StreamQualityOption | null>(null);
+  const qualityOptionsRef = useRef<StreamQualityOption[]>([]);
   const pendingResumeRef = useRef<{ time: number; shouldPlay: boolean } | null>(null);
   const lastTimeRef = useRef(0);
   const previewImageRef = useRef<HTMLImageElement>(null);
@@ -296,6 +298,7 @@ export function MooviePlayer({
     setAssetBaseUrls([]);
     setCurrentTime(0);
     setDuration(0);
+    qualityOptionsRef.current = [];
     setQualityOptions([]);
     setActiveQualityLabel(null);
     setSubtitleTracks([]);
@@ -330,6 +333,7 @@ export function MooviePlayer({
           settings.playback.defaultQuality
         );
         selectedQualityRef.current = initialQuality;
+        qualityOptionsRef.current = options;
         setQualityOptions(options);
         setActiveQualityLabel(initialQuality?.label || null);
         setStreamUrl(initialQuality?.streamUrl || primaryStreamUrl);
@@ -436,6 +440,7 @@ export function MooviePlayer({
           settings.playback.defaultQuality
         );
         selectedQualityRef.current = initialQuality;
+        qualityOptionsRef.current = options;
         setQualityOptions(options);
         setActiveQualityLabel(initialQuality?.label || null);
         const subs = partner.data.subtitles || [];
@@ -460,17 +465,29 @@ export function MooviePlayer({
       }
       setStreamUrl(null);
       setVideoError(true);
+      setUseVidboltFallback(true);
     } catch {
       setVaultMessage('Arceus could not load this title.');
       setVideoError(true);
+      setUseVidboltFallback(true);
     } finally {
       setResolving(false);
     }
   };
 
   useEffect(() => {
+    if (!useVidboltFallback) return;
     const video = videoRef.current;
-    if (!video || !streamUrl) return;
+    if (video && !video.paused) video.pause();
+    setIsPlaying(false);
+    setIsBuffering(false);
+    setSeekFeedback(null);
+    setSettingsOpen(false);
+  }, [useVidboltFallback]);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video || !streamUrl || useVidboltFallback) return;
 
     const isHls = /\.m3u8(\?|$)/i.test(streamUrl) || streamUrl.includes('master.m3u8') || streamUrl.includes('hls=1');
     let hls: Hls | null = null;
@@ -515,6 +532,7 @@ export function MooviePlayer({
           );
           if (initial) {
             selectedQualityRef.current = initial;
+            qualityOptionsRef.current = derived;
             setQualityOptions(derived);
             setActiveQualityLabel(initial.label);
           }
@@ -542,10 +560,39 @@ export function MooviePlayer({
           video.play().catch(() => {});
         }
       });
+      let fatalErrorHandled = false;
       instance.on(Hls.Events.ERROR, (_event, data) => {
-        if (data.fatal && hlsRef.current === instance) {
-          handlePlaybackError();
+        if (!data.fatal || fatalErrorHandled || hlsRef.current !== instance) return;
+        fatalErrorHandled = true;
+        const isCodecError =
+          data.details === Hls.ErrorDetails.BUFFER_ADD_CODEC_ERROR ||
+          data.details === Hls.ErrorDetails.BUFFER_INCOMPATIBLE_CODECS_ERROR ||
+          data.details === Hls.ErrorDetails.MANIFEST_INCOMPATIBLE_CODECS_ERROR;
+        if (isCodecError) {
+          const fallback = getLowerQualityOption(
+            qualityOptionsRef.current,
+            selectedQualityRef.current
+          );
+          if (fallback) {
+            selectedQualityRef.current = fallback;
+            setActiveQualityLabel(fallback.label);
+            setVideoError(false);
+            setIsBuffering(true);
+            if (video.currentTime > 0) {
+              pendingResumeRef.current = {
+                time: video.currentTime,
+                shouldPlay: !video.paused,
+              };
+            }
+            if (fallback.streamUrl !== streamUrl) {
+              setStreamUrl(fallback.streamUrl);
+            } else {
+              setStreamKey((key) => key + 1);
+            }
+            return;
+          }
         }
+        handlePlaybackError();
       });
     } else {
       hlsRef.current = null;
@@ -563,7 +610,7 @@ export function MooviePlayer({
       video.removeAttribute('src');
       video.load();
     };
-  }, [streamUrl, streamKey, settings.playback.lowDataMode, handlePlaybackError]);
+  }, [streamUrl, streamKey, settings.playback.lowDataMode, handlePlaybackError, useVidboltFallback]);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -834,6 +881,7 @@ export function MooviePlayer({
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (useVidboltFallback) return;
     const target = e.target as HTMLElement;
     if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA') return;
 
@@ -919,7 +967,7 @@ export function MooviePlayer({
   return (
     <div
       ref={containerRef}
-      className={`moovie-player ${controlsVisible ? 'is-controls-visible' : 'is-controls-hidden'}`}
+      className={`moovie-player ${useVidboltFallback ? 'is-embed' : ''} ${controlsVisible ? 'is-controls-visible' : 'is-controls-hidden'}`}
       tabIndex={0}
       role="region"
       aria-label={`Moovie Server video player: ${title}`}
@@ -1043,19 +1091,17 @@ export function MooviePlayer({
       {useVidboltFallback && (
         <iframe
           key={`vidbolt-${mediaType}-${mediaId}-${season}-${episode}`}
-          className="moovie-player__video"
+          className="moovie-player__embed"
           src={`https://vidbolt.xyz/${mediaType === 'tv' ? `tv/${mediaId}/${season || 1}/${episode || 1}` : `movie/${mediaId}`}?autoPlay=true`}
           title={`${title} on VidBolt`}
           allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
           allowFullScreen
           referrerPolicy="strict-origin-when-cross-origin"
-          style={{ zIndex: 2 }}
         />
       )}
 
       <div
         className="moovie-player__surface"
-        style={useVidboltFallback ? { display: 'none' } : undefined}
         onClick={togglePlay}
         onDoubleClick={handleSurfaceDoubleClick}
       >

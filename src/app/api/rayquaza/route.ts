@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { isRateLimited } from '@/lib/serverRateLimit';
 
 const RESOLVER = 'https://scrapper.rivestream.app/api/provider';
 const REQUEST_HEADERS = {
@@ -42,6 +43,9 @@ function proxiedUrl(url: string, referer: string, origin: string): string {
 }
 
 export async function GET(request: NextRequest) {
+  if (isRateLimited(request, 'rayquaza', 12, 60_000)) {
+    return NextResponse.json({ success: false, error: 'Too many resolver requests. Try again shortly.' }, { status: 429 });
+  }
   const params = request.nextUrl.searchParams;
   const id = params.get('id')?.trim() || '';
   const type = params.get('type') === 'tv' ? 'tv' : 'movie';

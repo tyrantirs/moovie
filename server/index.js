@@ -17,12 +17,16 @@ try {
   const localEnv = fs.readFileSync(path.join(__dirname, '.env'), 'utf8');
   for (const line of localEnv.split(/\r?\n/)) {
     const match = line.match(/^\s*([A-Z_][A-Z0-9_]*)\s*=\s*(.*?)\s*$/);
-    if (!match || match[1] !== 'KLIPY_API_KEY' || process.env.KLIPY_API_KEY) continue;
-    process.env.KLIPY_API_KEY = match[2].replace(/^(?:"([\s\S]*)"|'([\s\S]*)')$/, (_whole, doubleQuoted, singleQuoted) => doubleQuoted ?? singleQuoted);
+    if (!match || !['JWT_SECRET', 'ADMIN_CODE', 'DEPLOY_SECRET', 'CORS_ORIGINS', 'KLIPY_API_KEY', 'HOST', 'PORT', 'DB_DIR'].includes(match[1]) || process.env[match[1]]) continue;
+    process.env[match[1]] = match[2].replace(/^(?:"([\s\S]*)"|'([\s\S]*)')$/, (_whole, doubleQuoted, singleQuoted) => doubleQuoted ?? singleQuoted);
   }
 } catch { /* A local env file is optional. */ }
 const PORT = Number(process.env.PORT || 4000);
-const JWT_SECRET = process.env.JWT_SECRET || 'moovie-vps-secret-change-in-prod';
+const HOST = process.env.HOST || '127.0.0.1';
+const JWT_SECRET = process.env.JWT_SECRET || '';
+if (Buffer.byteLength(JWT_SECRET) < 32) {
+  throw new Error('JWT_SECRET must be set to at least 32 random bytes before starting the backend.');
+}
 const DB_DIR = process.env.DB_DIR || path.join(__dirname, 'data');
 const DB_PATH = path.join(DB_DIR, 'moovie.db');
 
@@ -142,10 +146,20 @@ db.prepare(`
     AND sender IN (SELECT username FROM users WHERE is_moderator = 1)
 `).run();
 
-if (!db.prepare('SELECT id FROM admin_credentials WHERE id = 1').get()) {
-  const initialAdminCodeHash = await bcrypt.hash('369000', 12);
-  db.prepare('INSERT INTO admin_credentials (id, code_hash, updated_at) VALUES (1, ?, ?)')
-    .run(initialAdminCodeHash, new Date().toISOString());
+const adminCredentials = db.prepare('SELECT code_hash FROM admin_credentials WHERE id = 1').get();
+if (!adminCredentials) {
+  if (process.env.ADMIN_CODE && /^\d{6}$/.test(process.env.ADMIN_CODE)) {
+    const initialAdminCodeHash = await bcrypt.hash(process.env.ADMIN_CODE, 12);
+    db.prepare('INSERT INTO admin_credentials (id, code_hash, updated_at) VALUES (1, ?, ?)')
+      .run(initialAdminCodeHash, new Date().toISOString());
+  }
+} else if (await bcrypt.compare('369000', adminCredentials.code_hash)) {
+  if (!process.env.ADMIN_CODE || !/^\d{6}$/.test(process.env.ADMIN_CODE) || process.env.ADMIN_CODE === '369000') {
+    throw new Error('The known default admin code is still active. Set ADMIN_CODE to a new six-digit code and rotate it before starting.');
+  }
+  const replacementHash = await bcrypt.hash(process.env.ADMIN_CODE, 12);
+  db.prepare('UPDATE admin_credentials SET code_hash = ?, updated_at = ? WHERE id = 1')
+    .run(replacementHash, new Date().toISOString());
 }
 
 // Rebuild users table into clean { id, username, pin, created_at } shape.
@@ -257,7 +271,18 @@ function generateRoomCode() {
 
 // ── App & HTTP/WS Server ─────────────────────────────────────────────────────
 const app = express();
-app.use(cors({ origin: true, credentials: true }));
+app.set('trust proxy', 'loopback');
+const allowedOrigins = new Set(
+  (process.env.CORS_ORIGINS || 'https://moovie.fun,https://www.moovie.fun')
+    .split(',').map((origin) => origin.trim()).filter(Boolean)
+);
+app.use(cors({
+  origin(origin, callback) {
+    if (!origin || allowedOrigins.has(origin)) return callback(null, true);
+    return callback(null, false);
+  },
+  credentials: false,
+}));
 app.use(
   express.json({
     limit: '2mb',
@@ -269,6 +294,30 @@ app.use(
 
 const server = http.createServer(app);
 const wss = new WebSocketServer({ server, path: '/ws' });
+
+// Per-process limits are a last line of defense; configure matching edge limits at the proxy/CDN.
+const rateBuckets = new Map();
+function rateLimit({ windowMs, max, scope = 'path', key = (req) => req.ip || req.socket.remoteAddress || 'unknown' }) {
+  return (req, res, next) => {
+    const now = Date.now();
+    const bucketKey = `${scope === 'path' ? req.path : scope}:${key(req)}`;
+    let bucket = rateBuckets.get(bucketKey);
+    if (!bucket || bucket.resetAt <= now) {
+      bucket = { count: 0, resetAt: now + windowMs };
+      rateBuckets.set(bucketKey, bucket);
+    }
+    bucket.count += 1;
+    res.set('RateLimit-Limit', String(max));
+    res.set('RateLimit-Remaining', String(Math.max(0, max - bucket.count)));
+    res.set('RateLimit-Reset', String(Math.ceil(bucket.resetAt / 1000)));
+    if (bucket.count > max) return res.status(429).json({ error: 'Too many requests. Please try again later.' });
+    if (rateBuckets.size > 1000) {
+      for (const [key, value] of rateBuckets) if (value.resetAt <= now) rateBuckets.delete(key);
+    }
+    next();
+  };
+}
+app.use('/api', rateLimit({ windowMs: 60_000, max: 180, scope: 'api' }));
 
 function broadcastRoomEvent(roomId, payload) {
   const target = roomId.toUpperCase();
@@ -304,27 +353,13 @@ app.get('/api/health', (_req, res) => {
   res.json({ ok: true, service: 'moovie-backend' });
 });
 
-const adminCodeAttempts = new Map();
-app.post('/api/admin/access', async (req, res) => {
-  const ip = req.ip || req.socket.remoteAddress || 'unknown';
-  const now = Date.now();
-  const attempt = adminCodeAttempts.get(ip) || { count: 0, until: now };
-  if (attempt.until > now && attempt.count >= 8) {
-    return res.status(429).json({ error: 'Too many attempts. Try again in a few minutes.' });
-  }
-  if (attempt.until <= now) {
-    attempt.count = 0;
-    attempt.until = now + 5 * 60 * 1000;
-  }
+app.post('/api/admin/access', rateLimit({ windowMs: 5 * 60_000, max: 8 }), async (req, res) => {
   const code = String(req.body?.code ?? '');
   const row = db.prepare('SELECT code_hash FROM admin_credentials WHERE id = 1').get();
   const valid = /^\d{6}$/.test(code) && row ? await bcrypt.compare(code, row.code_hash) : false;
   if (!valid) {
-    attempt.count += 1;
-    adminCodeAttempts.set(ip, attempt);
     return res.status(401).json({ error: 'That code is not correct.' });
   }
-  adminCodeAttempts.delete(ip);
   const token = jwt.sign({ role: 'admin' }, JWT_SECRET, { expiresIn: '8h' });
   res.json({ token });
 });
@@ -384,7 +419,10 @@ let deployRunning = false;
 
 app.post('/api/deploy', (req, res) => {
   const secret = process.env.DEPLOY_SECRET || '';
-  if (secret) {
+  if (!secret || Buffer.byteLength(secret) < 32) {
+    return res.status(503).json({ error: 'Signed deploy webhooks are not configured.' });
+  }
+  {
     const sig = req.headers['x-hub-signature-256'];
     const expected =
       'sha256=' +
@@ -428,7 +466,7 @@ app.post('/api/deploy', (req, res) => {
 });
 
 // ── Auth Routes ──────────────────────────────────────────────────────────────
-app.post('/api/auth/signup', async (req, res) => {
+app.post('/api/auth/signup', rateLimit({ windowMs: 60 * 60_000, max: 5 }), async (req, res) => {
   const username = String(req.body?.username ?? req.body?.name ?? '').trim();
 
   if (username.length < 2 || username.length > 24) {
@@ -466,7 +504,7 @@ app.post('/api/auth/signup', async (req, res) => {
   res.status(201).json({ user, token, pin });
 });
 
-app.post('/api/auth/signin', async (req, res) => {
+app.post('/api/auth/signin', rateLimit({ windowMs: 15 * 60_000, max: 10 }), async (req, res) => {
   const username = String(req.body?.username ?? req.body?.name ?? '')
     .trim()
     .toLowerCase();
@@ -592,7 +630,7 @@ app.get('/api/comments/:type/:id', (req, res) => {
   res.json({ comments: listCommentsForMedia(type, id, getVoterKey(req)) });
 });
 
-app.post('/api/comments/:type/:id', (req, res) => {
+app.post('/api/comments/:type/:id', rateLimit({ windowMs: 60_000, max: 10 }), (req, res) => {
   const { type, id } = req.params;
   if (type !== 'movie' && type !== 'tv') return res.status(400).json({ error: 'Invalid media type.' });
   const text = String(req.body?.text || '').trim();
@@ -640,8 +678,16 @@ app.post('/api/comments/:type/:id/:commentId/like', (req, res) => {
   res.json({ comments: listCommentsForMedia(type, id, voterKey) });
 });
 
-app.delete('/api/comments/:type/:id/:commentId', (req, res) => {
+app.delete('/api/comments/:type/:id/:commentId', requireAuth, (req, res) => {
   const { type, id, commentId } = req.params;
+  const actor = db.prepare('SELECT username, is_moderator FROM users WHERE id = ?').get(req.user.id);
+  if (!actor) return res.status(401).json({ error: 'Account not found.' });
+  const target = db.prepare('SELECT author_id FROM comments WHERE id = ? AND media_type = ? AND media_id = ?')
+    .get(commentId, type, String(id));
+  if (!target) return res.status(404).json({ error: 'Comment not found.' });
+  if (!actor.is_moderator && target.author_id !== req.user.id) {
+    return res.status(403).json({ error: 'You can only delete your own comments.' });
+  }
   const all = db
     .prepare('SELECT id, parent_id FROM comments WHERE media_type = ? AND media_id = ?')
     .all(type, String(id));
@@ -662,7 +708,7 @@ app.delete('/api/comments/:type/:id/:commentId', (req, res) => {
   res.json({ comments: listCommentsForMedia(type, id, getVoterKey(req)) });
 });
 
-app.get('/api/vumeto', async (req, res) => {
+app.get('/api/vumeto', rateLimit({ windowMs: 60_000, max: 12 }), async (req, res) => {
   const mediaId = String(req.query.tmdbId || '');
   const type = req.query.type === 'tv' ? 'tv' : 'movie';
   const season = Math.max(1, Number(req.query.season || 1));
@@ -807,7 +853,7 @@ app.post('/api/community-chat/:channel/messages', requireAuth, (req, res) => {
   res.status(201).json({ message });
 });
 
-app.get('/api/gifs/search', async (req, res) => {
+app.get('/api/gifs/search', rateLimit({ windowMs: 60_000, max: 30 }), async (req, res) => {
   const apiKey = process.env.KLIPY_API_KEY;
   if (!apiKey) return res.status(503).json({ error: 'GIF search is not configured.' });
   const query = String(req.query.q || '').trim().slice(0, 80);
@@ -867,7 +913,7 @@ app.get('/api/rooms/:id', (req, res) => {
   res.json({ room: mapRoom(row) });
 });
 
-app.post('/api/rooms', (req, res) => {
+app.post('/api/rooms', rateLimit({ windowMs: 60_000, max: 10 }), (req, res) => {
   const now = new Date().toISOString();
   const id = generateRoomCode();
   const mediaTitle = String(req.body?.mediaTitle || 'Screening');
@@ -908,7 +954,7 @@ app.post('/api/rooms', (req, res) => {
   res.status(201).json({ room });
 });
 
-app.patch('/api/rooms/:id', (req, res) => {
+app.patch('/api/rooms/:id', rateLimit({ windowMs: 60_000, max: 30 }), (req, res) => {
   const existing = db.prepare('SELECT * FROM wt_rooms WHERE UPPER(id) = UPPER(?)').get(req.params.id);
   if (!existing) return res.status(404).json({ error: 'Room not found.' });
 
@@ -967,7 +1013,7 @@ app.get('/api/rooms/:id/messages', (req, res) => {
   });
 });
 
-app.post('/api/rooms/:id/messages', (req, res) => {
+app.post('/api/rooms/:id/messages', rateLimit({ windowMs: 60_000, max: 20 }), (req, res) => {
   const roomId = req.params.id.toUpperCase();
   const text = String(req.body?.text || '').trim();
   if (!text) return res.status(400).json({ error: 'Message text required.' });
@@ -990,6 +1036,6 @@ app.post('/api/rooms/:id/messages', (req, res) => {
   res.status(201).json({ message });
 });
 
-server.listen(PORT, '0.0.0.0', () => {
-  console.log(`Moovie backend listening on http://0.0.0.0:${PORT}`);
+server.listen(PORT, HOST, () => {
+  console.log(`Moovie backend listening on http://${HOST}:${PORT}`);
 });

@@ -310,7 +310,7 @@
         color: var(--ember);
 
         &::after {
-          content: '−';
+          content: "\\2212";
           color: var(--ember);
         }
       }

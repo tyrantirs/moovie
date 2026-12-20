@@ -1,7 +1,4 @@
-const CLOUDFLARE_ASSET_HOSTS: Record<string, string> = {
-  'streamly-vault.b-cdn.net': 'cdn.hahaevilcraft.site',
-  'streamly-titan.b-cdn.net': 'titan.hahaevilcraft.site',
-};
+import { CLOUDFLARE_ASSET_HOSTS } from './cdnHosts';
 
 const CACHEABLE_ASSET_PATTERN = /\.(?:jpe?g|png|webp|vtt)$/i;
 

@@ -265,6 +265,8 @@ export async function discoverStreamQualities(
   return sortAndDedupe(options);
 }
 
+const MAX_AUTO_QUALITY_HEIGHT = 1080;
+
 export function pickInitialQuality(
   options: StreamQualityOption[],
   lowDataMode: boolean,
@@ -272,13 +274,33 @@ export function pickInitialQuality(
 ): StreamQualityOption | null {
   if (options.length === 0) return null;
   if (lowDataMode) return options[options.length - 1];
-  if (preferredQuality === 'auto') return options[0];
+  if (preferredQuality === 'auto') {
+    // 4K releases use HEVC, which many browsers cannot decode. Prefer the
+    // highest broadly-compatible level (1080p H.264) for automatic playback.
+    return (
+      options.find((option) => option.height <= MAX_AUTO_QUALITY_HEIGHT) ||
+      options[options.length - 1]
+    );
+  }
 
   const target = Number.parseInt(preferredQuality, 10);
   if (!Number.isFinite(target)) return options[0];
   return [...options].sort(
     (a, b) => Math.abs(a.height - target) - Math.abs(b.height - target) || b.height - a.height
   )[0];
+}
+
+/** Next lower-bitrate/resolution option after a fatal codec error. */
+export function getLowerQualityOption(
+  options: StreamQualityOption[],
+  current: StreamQualityOption | null
+): StreamQualityOption | null {
+  if (!current) return null;
+  return (
+    [...options]
+      .sort((a, b) => b.height - a.height || b.bitrate - a.bitrate)
+      .find((option) => option.height < current.height) || null
+  );
 }
 
 export function findLevelIndex(levels: HlsLevelLike[], option: StreamQualityOption | null): number {

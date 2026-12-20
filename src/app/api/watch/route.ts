@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { normalizeUpstreamCdnUrls } from '@/lib/cdnHosts';
+import { isRateLimited } from '@/lib/serverRateLimit';
 
 const STREAMLY_API_BASE = 'https://streamlyfun.nl/api/partner/stream';
 const ALLOWED_TYPES = new Set(['movie', 'tv', 'anime']);
@@ -12,6 +14,9 @@ interface CacheEntry {
 const streamCache = new Map<string, CacheEntry>();
 
 export async function GET(request: NextRequest) {
+  if (isRateLimited(request, 'watch', 30, 60_000)) {
+    return NextResponse.json({ success: false, error: 'Too many stream requests. Try again shortly.' }, { status: 429 });
+  }
   const { searchParams } = request.nextUrl;
   const tmdbId = searchParams.get('tmdbId')?.trim() || '';
   const rawType = (searchParams.get('type') || 'movie').toLowerCase();
@@ -90,7 +95,7 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    const payload = await upstreamRes.json();
+    const payload = normalizeUpstreamCdnUrls(await upstreamRes.json());
     const expiresIn =
       typeof payload?.expiresIn === 'number' && payload.expiresIn > 0
         ? payload.expiresIn
