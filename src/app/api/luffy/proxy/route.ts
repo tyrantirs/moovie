@@ -6,25 +6,25 @@ import { isRateLimited } from '@/lib/serverRateLimit';
 const DEFAULT_REFERER = 'https://www.rivestream.app/';
 const DEFAULT_ORIGIN = 'https://www.rivestream.app';
 
-function makeProxyUrl(url: string, referer: string, origin: string): string {
-  const proxy = new URL('/api/luffy/proxy', 'http://local');
+function makeProxyUrl(url: string, referer: string, origin: string, publicOrigin: string): string {
+  const proxy = new URL('/api/luffy/proxy', publicOrigin);
   proxy.searchParams.set('url', url);
   proxy.searchParams.set('referer', referer);
   proxy.searchParams.set('origin', origin);
-  return `${proxy.pathname}${proxy.search}`;
+  return proxy.toString();
 }
 
-function rewritePlaylist(body: string, baseUrl: string, referer: string, origin: string): string {
+function rewritePlaylist(body: string, baseUrl: string, referer: string, origin: string, publicOrigin: string): string {
   return body.split(/\r?\n/).map((line) => {
     const trimmed = line.trim();
     if (!trimmed) return line;
     if (trimmed.startsWith('#')) {
       return line.replace(/URI="([^"]+)"/g, (_match, uri: string) => {
-        try { return `URI="${makeProxyUrl(new URL(uri, baseUrl).toString(), referer, origin)}"`; }
+        try { return `URI="${makeProxyUrl(new URL(uri, baseUrl).toString(), referer, origin, publicOrigin)}"`; }
         catch { return `URI="${uri}"`; }
       });
     }
-    try { return makeProxyUrl(new URL(trimmed, baseUrl).toString(), referer, origin); }
+    try { return makeProxyUrl(new URL(trimmed, baseUrl).toString(), referer, origin, publicOrigin); }
     catch { return line; }
   }).join('\n');
 }
@@ -103,7 +103,8 @@ export async function GET(request: NextRequest) {
       if (value) headers.set(name, value);
     }
     if (looksLikePlaylist && upstream.ok) {
-      const body = rewritePlaylist(await upstream.text(), target.toString(), referer, origin);
+      const publicOrigin = (process.env.NEXT_PUBLIC_LIGHTSPEED_URL || request.nextUrl.origin).replace(/\/$/, '');
+      const body = rewritePlaylist(await upstream.text(), target.toString(), referer, origin, publicOrigin);
       headers.delete('content-length');
       headers.set('Content-Type', 'application/vnd.apple.mpegurl; charset=utf-8');
       return new NextResponse(body, { status: upstream.status, headers });

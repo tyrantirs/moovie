@@ -33,18 +33,33 @@ function getWrappedSource(raw: string): { url: string; referer: string; origin: 
   return { url, referer, origin };
 }
 
-function proxiedUrl(url: string, referer: string, origin: string): string {
-  const proxy = new URL('/api/luffy/proxy', 'http://local');
+function proxiedUrl(url: string, referer: string, origin: string, publicOrigin: string): string {
+  const proxy = new URL('/api/luffy/proxy', publicOrigin);
   proxy.searchParams.set('url', url);
   proxy.searchParams.set('referer', referer);
   proxy.searchParams.set('origin', origin);
   proxy.searchParams.set('hls', '1');
-  return `${proxy.pathname}${proxy.search}`;
+  return proxy.toString();
+}
+
+function json(data: unknown, status = 200, headers?: HeadersInit) {
+  return NextResponse.json(data, {
+    status,
+    headers: { 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store', ...Object.fromEntries(new Headers(headers).entries()) },
+  });
+}
+
+export function OPTIONS() {
+  return new NextResponse(null, {
+    status: 204,
+    headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, OPTIONS', 'Access-Control-Allow-Headers': 'Accept, Content-Type' },
+  });
 }
 
 export async function GET(request: NextRequest) {
+  const publicOrigin = (process.env.NEXT_PUBLIC_LIGHTSPEED_URL || request.nextUrl.origin).replace(/\/$/, '');
   if (isRateLimited(request, 'luffy', 12, 60_000)) {
-    return NextResponse.json({ success: false, error: 'Too many resolver requests. Try again shortly.' }, { status: 429 });
+    return json({ success: false, error: 'Too many resolver requests. Try again shortly.' }, 429);
   }
   const params = request.nextUrl.searchParams;
   const id = params.get('id')?.trim() || '';
@@ -52,7 +67,7 @@ export async function GET(request: NextRequest) {
   const season = params.get('season') || '1';
   const episode = params.get('episode') || '1';
   if (!/^\d+$/.test(id) || (type === 'tv' && (!/^\d+$/.test(season) || !/^\d+$/.test(episode)))) {
-    return NextResponse.json({ success: false, error: 'Invalid title or episode.' }, { status: 400 });
+    return json({ success: false, error: 'Invalid title or episode.' }, 400);
   }
   const upstream = new URL(RESOLVER);
   upstream.searchParams.set('provider', 'citadel');
@@ -64,28 +79,28 @@ export async function GET(request: NextRequest) {
   upstream.searchParams.set('cb', String(Date.now()));
   try {
     const response = await fetch(upstream, { headers: REQUEST_HEADERS, cache: 'no-store', signal: AbortSignal.timeout(4500) });
-    if (!response.ok) return NextResponse.json({ success: false, error: `Citadel resolver returned ${response.status}.` }, { status: 502 });
+    if (!response.ok) return json({ success: false, error: `Citadel resolver returned ${response.status}.` }, 502);
     const payload = await response.json();
     const sources = payload?.data?.data?.sources;
-    if (!Array.isArray(sources) || sources.length === 0) return NextResponse.json({ success: false });
+    if (!Array.isArray(sources) || sources.length === 0) return json({ success: false });
     const selected = sources[0];
-    if (typeof selected?.url !== 'string') return NextResponse.json({ success: false });
+    if (typeof selected?.url !== 'string') return json({ success: false });
     const context = getWrappedSource(selected.url);
     const captions = Array.isArray(payload?.data?.data?.captions) ? payload.data.data.captions : [];
     const subtitles = captions.filter((caption: any) => typeof caption?.file === 'string').map((caption: any, index: number) => ({
       label: String(caption.label || caption.language || 'English'),
       lang: String(caption.language || 'en').toLowerCase().slice(0, 2),
-      url: proxiedUrl(caption.file, context.referer, context.origin),
+      url: proxiedUrl(caption.file, context.referer, context.origin, publicOrigin),
       default: index === 0,
     }));
-    return NextResponse.json({
+    return json({
       success: true,
       mode: 'hls',
-      streamUrl: proxiedUrl(context.url, context.referer, context.origin),
+      streamUrl: proxiedUrl(context.url, context.referer, context.origin, publicOrigin),
       quality: selected.quality || 'auto',
       subtitles,
-    }, { headers: { 'Cache-Control': 'no-store' } });
+    });
   } catch {
-    return NextResponse.json({ success: false, error: 'Citadel resolver timed out or is unavailable.' }, { status: 502 });
+    return json({ success: false, error: 'Citadel resolver timed out or is unavailable.' }, 502);
   }
 }
