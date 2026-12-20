@@ -66,12 +66,13 @@ export async function GET(request: NextRequest) {
     const response = await fetch(upstream, { headers: REQUEST_HEADERS, cache: 'no-store', signal: AbortSignal.timeout(4500) });
     if (!response.ok) return NextResponse.json({ success: false, error: `Citadel resolver returned ${response.status}.` }, { status: 502 });
     const payload = await response.json();
-    const sources = payload?.data?.data?.sources;
+    const resolverData = payload?.data?.data ?? payload?.data;
+    const sources = resolverData?.sources;
     if (!Array.isArray(sources) || sources.length === 0) return NextResponse.json({ success: false });
     const selected = sources[0];
     if (typeof selected?.url !== 'string') return NextResponse.json({ success: false });
     const context = getWrappedSource(selected.url);
-    const captions = Array.isArray(payload?.data?.data?.captions) ? payload.data.data.captions : [];
+    const captions = Array.isArray(resolverData?.captions) ? resolverData.captions : [];
     const subtitles = captions.filter((caption: any) => typeof caption?.file === 'string').map((caption: any, index: number) => ({
       label: String(caption.label || caption.language || 'English'),
       lang: String(caption.language || 'en').toLowerCase().slice(0, 2),
