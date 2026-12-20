@@ -205,6 +205,7 @@ export type StreamQuality = 'auto' | '360p' | '480p' | '720p' | '1080p';
 
 export interface PlaybackSettings {
   lowDataMode: boolean;
+  hoverPreviews: boolean;
   defaultQuality: StreamQuality;
   autoNextEpisode: boolean;
   autoEnableSubtitles: boolean;
@@ -256,6 +257,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   },
   playback: {
     lowDataMode: false,
+    hoverPreviews: false,
     defaultQuality: 'auto',
     autoNextEpisode: true,
     autoEnableSubtitles: false,

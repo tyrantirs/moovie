@@ -377,12 +377,23 @@ export function SettingsView() {
               <div className="settings-list">
                 <ToggleRow
                   title="Low Data Mode"
-                  description="Pause all trailer videos in catalogues, request lowest quality TMDB posters (w92), and request lowest quality video streams (360p) by default."
+                  description="Use smaller TMDB images and 360p streams. Hover trailer previews are paused while this mode is on."
                   checked={settings.playback.lowDataMode}
                   onChange={(v) =>
                     updateSettings((prev) => ({
                       ...prev,
                       playback: { ...prev.playback, lowDataMode: v },
+                    }))
+                  }
+                />
+                <ToggleRow
+                  title="Trailer Previews on Hover"
+                  description="Play a muted trailer when you hover over a movie or show poster. Previews are off by default and stay off in Low Data Mode."
+                  checked={settings.playback.hoverPreviews}
+                  onChange={(v) =>
+                    updateSettings((prev) => ({
+                      ...prev,
+                      playback: { ...prev.playback, hoverPreviews: v },
                     }))
                   }
                 />
