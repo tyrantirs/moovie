@@ -21,7 +21,7 @@ import { fetchTopActors } from '@/lib/api/actors';
 import { primeGenres } from '@/lib/genres';
 import type { Actor, Movie, TVShowType } from '@/types/tmdb';
 
-const IMAGE_BASE = process.env.NEXT_PUBLIC_IMAGE_BASE_URL || 'https://fastcdn.hahaevilcraft.site/t/p/';
+const IMAGE_BASE = process.env.NEXT_PUBLIC_IMAGE_BASE_URL || 'https://image.tmdb.org/t/p/';
 
 export function HomeView({ initialFeatured }: { initialFeatured: Movie[] }) {
   const [loading, setLoading] = useState(initialFeatured.length === 0);
@@ -214,14 +214,14 @@ export function HomeView({ initialFeatured }: { initialFeatured: Movie[] }) {
                   eyebrow="Cinema"
                   title="Feature Films"
                   description="Explore the full film catalogue by genre, era, and score."
-                  imageUrl={popular[1]?.backdrop_path ? `${IMAGE_BASE}w780${popular[1].backdrop_path}?v=1` : ''}
+                  imageUrl={popular[1]?.backdrop_path ? `${IMAGE_BASE}w780${popular[1].backdrop_path}` : ''}
                 />
                 <CollectionTile
                   to="/tv-shows"
                   eyebrow="Television"
                   title="Series & Miniseries"
                   description="Ongoing dramas, limited runs, and returning favourites."
-                  imageUrl={shows[0]?.backdrop_path ? `${IMAGE_BASE}w780${shows[0].backdrop_path}?v=1` : ''}
+                  imageUrl={shows[0]?.backdrop_path ? `${IMAGE_BASE}w780${shows[0].backdrop_path}` : ''}
                   tint="rgba(201, 167, 106, 0.3)"
                 />
                 <CollectionTile
@@ -229,7 +229,7 @@ export function HomeView({ initialFeatured }: { initialFeatured: Movie[] }) {
                   eyebrow="Talent"
                   title="Actors & Filmmakers"
                   description="Profiles, filmographies, and credits across screen history."
-                  imageUrl={actors[0]?.profile_path ? `${IMAGE_BASE}w780${actors[0].profile_path}?v=1` : ''}
+                  imageUrl={actors[0]?.profile_path ? `${IMAGE_BASE}w780${actors[0].profile_path}` : ''}
                   tint="rgba(107, 163, 104, 0.28)"
                 />
                 <CollectionTile
@@ -237,7 +237,7 @@ export function HomeView({ initialFeatured }: { initialFeatured: Movie[] }) {
                   eyebrow="Personal"
                   title="Your Watchlist"
                   description="Saved titles and films you have queued for tonight."
-                  imageUrl={nowPlaying[0]?.backdrop_path ? `${IMAGE_BASE}w780${nowPlaying[0].backdrop_path}?v=1` : ''}
+                  imageUrl={nowPlaying[0]?.backdrop_path ? `${IMAGE_BASE}w780${nowPlaying[0].backdrop_path}` : ''}
                   tint="rgba(255, 90, 31, 0.35)"
                 />
               </Rail>

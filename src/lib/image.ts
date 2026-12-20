@@ -1,7 +1,7 @@
 import type { Movie, MovieDetails, TVShowDetails } from '@/types/tmdb';
 import { isLowDataModeEnabled } from './settings';
 
-const IMAGE_BASE_URL = process.env.NEXT_PUBLIC_IMAGE_BASE_URL || 'https://fastcdn.hahaevilcraft.site/t/p/';
+const IMAGE_BASE_URL = process.env.NEXT_PUBLIC_IMAGE_BASE_URL || 'https://image.tmdb.org/t/p/';
 export const EMPTY_MOVIE_IMAGE = '/images/empty-movie-state.png';
 export const EMPTY_ACTOR_IMAGE = '/images/empty-actor-state.png';
 
@@ -22,7 +22,7 @@ export const getWebImage = (
   size: 'medium' | 'large' | 'small' = 'medium'
 ): string => {
   const imgSize = selectSize(size);
-  return `${IMAGE_BASE_URL}${imgSize}/${url}?v=1`;
+  return `${IMAGE_BASE_URL}${imgSize}/${url}`;
 };
 
 export const getMovieImageUrl = (data: Movie | MovieDetails | TVShowDetails) => {
@@ -30,11 +30,11 @@ export const getMovieImageUrl = (data: Movie | MovieDetails | TVShowDetails) => 
   const backdrop =
     data.backdrop_path === null
       ? EMPTY_MOVIE_IMAGE
-      : `${IMAGE_BASE_URL}${lowData ? 'w300' : 'w1280'}${data.backdrop_path}?v=1`;
+      : `${IMAGE_BASE_URL}${lowData ? 'w300' : 'w1280'}${data.backdrop_path}`;
   const poster =
     data.poster_path === null
       ? EMPTY_MOVIE_IMAGE
-      : `${IMAGE_BASE_URL}${lowData ? 'w92' : 'w780'}${data.poster_path}?v=1`;
+      : `${IMAGE_BASE_URL}${lowData ? 'w92' : 'w780'}${data.poster_path}`;
   return {
     backdrop,
     poster,

@@ -19,7 +19,7 @@ interface SpotlightModuleProps {
   runtime?: string;
 }
 
-const IMAGE_BASE = process.env.NEXT_PUBLIC_IMAGE_BASE_URL || 'https://fastcdn.hahaevilcraft.site/t/p/';
+const IMAGE_BASE = process.env.NEXT_PUBLIC_IMAGE_BASE_URL || 'https://image.tmdb.org/t/p/';
 
 export function SpotlightModule({
   id,
@@ -38,7 +38,7 @@ export function SpotlightModule({
   runtime = '',
 }: SpotlightModuleProps) {
   const path = backdropPath || posterPath;
-  const artUrl = path ? `${IMAGE_BASE}${backdropPath ? 'w1280' : 'w780'}${path}?v=1` : '';
+  const artUrl = path ? `${IMAGE_BASE}${backdropPath ? 'w1280' : 'w780'}${path}` : '';
   const year = releaseDate ? new Date(releaseDate).getFullYear() : null;
   const ratingLabel = rating > 0 ? rating.toFixed(1) : null;
   const truncatedOverview =
