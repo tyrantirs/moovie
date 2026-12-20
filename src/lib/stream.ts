@@ -241,7 +241,7 @@ export async function fetchRayquazaStream(
   }
   try {
     const lightspeedOrigin = (process.env.NEXT_PUBLIC_LIGHTSPEED_URL || 'https://lightspeed.moovie.fun').replace(/\/$/, '');
-    const response = await fetch(`${lightspeedOrigin}/api/luffy?${params}`, { cache: 'no-store', headers: { Accept: 'application/json' } });
+    const response = await fetch(`${lightspeedOrigin}/resolve?${params}`, { cache: 'no-store', headers: { Accept: 'application/json' } });
     const data = await response.json().catch(() => null) as PartnerStreamResponse | null;
     return { data, status: response.status };
   } catch {

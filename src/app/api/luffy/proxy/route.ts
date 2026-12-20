@@ -7,7 +7,7 @@ const DEFAULT_REFERER = 'https://www.rivestream.app/';
 const DEFAULT_ORIGIN = 'https://www.rivestream.app';
 
 function makeProxyUrl(url: string, referer: string, origin: string, publicOrigin: string): string {
-  const proxy = new URL('/api/luffy/proxy', publicOrigin);
+  const proxy = new URL('/proxy', publicOrigin);
   proxy.searchParams.set('url', url);
   proxy.searchParams.set('referer', referer);
   proxy.searchParams.set('origin', origin);

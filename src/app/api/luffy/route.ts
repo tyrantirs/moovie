@@ -34,7 +34,7 @@ function getWrappedSource(raw: string): { url: string; referer: string; origin: 
 }
 
 function proxiedUrl(url: string, referer: string, origin: string, publicOrigin: string): string {
-  const proxy = new URL('/api/luffy/proxy', publicOrigin);
+  const proxy = new URL('/proxy', publicOrigin);
   proxy.searchParams.set('url', url);
   proxy.searchParams.set('referer', referer);
   proxy.searchParams.set('origin', origin);
