@@ -8,6 +8,7 @@ import { createCloudflareFragmentLoader } from '@/lib/hlsCloudflareLoader';
 import { useSettings } from '@/context/SettingsContext';
 import { useToast } from '@/context/ToastContext';
 import { getWebImage } from '@/lib/image';
+import { getResumeTimestamp, saveProgress } from '@/lib/progress';
 import {
   configureNativeCasting,
   hasNativeAirPlayPicker,
@@ -232,6 +233,7 @@ export function MooviePlayer({
   const qualityOptionsRef = useRef<StreamQualityOption[]>([]);
   const pendingResumeRef = useRef<{ time: number; shouldPlay: boolean } | null>(null);
   const lastTimeRef = useRef(0);
+  const lastProgressSaveAtRef = useRef(0);
   const previewImageRef = useRef<HTMLImageElement>(null);
   const previewSpriteUrlRef = useRef<string | null>(null);
   const refreshSubtitleCueRef = useRef<(() => void) | null>(null);
@@ -271,10 +273,36 @@ export function MooviePlayer({
   const [castBusy, setCastBusy] = useState(false);
   const isCasting = castSessionActive || wirelessPlaybackActive;
 
+  const persistPlaybackProgress = useCallback((video = videoRef.current) => {
+    if (!video || !Number.isFinite(video.duration) || video.duration <= 0) return;
+    saveProgress(mediaId, mediaType, video.currentTime, video.duration, season, episode);
+    lastProgressSaveAtRef.current = Date.now();
+    window.dispatchEvent(new Event('moovie:progress-updated'));
+  }, [episode, mediaId, mediaType, season]);
+
+  useEffect(() => {
+    const saveWhenLeaving = () => persistPlaybackProgress();
+    const saveWhenHidden = () => {
+      if (document.visibilityState === 'hidden') saveWhenLeaving();
+    };
+    window.addEventListener('pagehide', saveWhenLeaving);
+    document.addEventListener('visibilitychange', saveWhenHidden);
+    return () => {
+      saveWhenLeaving();
+      window.removeEventListener('pagehide', saveWhenLeaving);
+      document.removeEventListener('visibilitychange', saveWhenHidden);
+    };
+  }, [persistPlaybackProgress]);
+
   const handlePlaybackError = useCallback(() => {
     setIsBuffering(false);
     setResolving(false);
     if (activeServer === 'arceus' && !giratinaTriedRef.current) {
+      const video = videoRef.current;
+      const resumeTime = video?.currentTime || lastTimeRef.current;
+      if (resumeTime > 0) {
+        pendingResumeRef.current = { time: resumeTime, shouldPlay: video ? !video.paused : !settings.playback.lowDataMode };
+      }
       giratinaTriedRef.current = true;
       setResolving(true);
       void fetchRayquazaStream(mediaId, mediaType, season, episode).then(({ data }) => {
@@ -293,7 +321,7 @@ export function MooviePlayer({
       return;
     }
     setVideoError(true);
-  }, [activeServer, episode, mediaId, mediaType, season]);
+  }, [activeServer, episode, mediaId, mediaType, season, settings.playback.lowDataMode]);
 
   const updateSubtitleSettings = useCallback(
     (patch: Partial<SubtitleSettings>) => {
@@ -353,6 +381,7 @@ export function MooviePlayer({
     previewSpriteUrlRef.current = null;
     setSubtitlesOn(settings.playback.autoEnableSubtitles);
     setVaultMessage(null);
+    const resumeAt = getResumeTimestamp(mediaId, mediaType, season, episode);
 
     async function loadStream() {
       const partner = await fetchPartnerStream(mediaId, mediaType, season, episode);
@@ -379,6 +408,7 @@ export function MooviePlayer({
         qualityOptionsRef.current = options;
         setQualityOptions(options);
         setActiveQualityLabel(initialQuality?.label || null);
+        if (resumeAt > 0) pendingResumeRef.current = { time: resumeAt, shouldPlay: !settings.playback.lowDataMode };
         setStreamUrl(initialQuality?.streamUrl || primaryStreamUrl);
         const subs = partner.data.subtitles || [];
         // Streamly currently returns an empty list; keep tracks already
@@ -406,6 +436,7 @@ export function MooviePlayer({
       if (cancelled) return;
       if (giratina.data?.success && giratina.data.streamUrl) {
         setActiveServer('giratina');
+        if (resumeAt > 0) pendingResumeRef.current = { time: resumeAt, shouldPlay: !settings.playback.lowDataMode };
         setStreamUrl(giratina.data.streamUrl);
         setQualityOptions([]);
         setActiveQualityLabel(giratina.data.quality || 'Auto');
@@ -425,6 +456,7 @@ export function MooviePlayer({
           if (cancelled) return;
           if (data?.success && data.streamUrl) {
             setActiveServer('giratina');
+            if (resumeAt > 0) pendingResumeRef.current = { time: resumeAt, shouldPlay: !settings.playback.lowDataMode };
             setStreamUrl(data.streamUrl);
             setQualityOptions([]);
             setActiveQualityLabel(data.quality || 'Auto');
@@ -1166,6 +1198,7 @@ export function MooviePlayer({
           onPause={() => {
             setIsPlaying(false);
             setIsBuffering(false);
+            persistPlaybackProgress();
           }}
           onWaiting={() => setIsBuffering(true)}
           onSeeking={() => {
@@ -1189,6 +1222,9 @@ export function MooviePlayer({
             if (!v) return;
             lastTimeRef.current = v.currentTime;
             setCurrentTime(v.currentTime);
+            if (Date.now() - lastProgressSaveAtRef.current >= 5000) {
+              persistPlaybackProgress(v);
+            }
             if (v.buffered.length > 0 && v.duration > 0) {
               const end = v.buffered.end(v.buffered.length - 1);
               setBufferedPercent(Math.min(100, (end / v.duration) * 100));
@@ -1226,6 +1262,7 @@ export function MooviePlayer({
           }}
           onEnded={() => {
             setIsPlaying(false);
+            persistPlaybackProgress();
             if (settings.playback.autoNextEpisode && canNextEpisode && onNextEpisode) {
               onNextEpisode();
             }
