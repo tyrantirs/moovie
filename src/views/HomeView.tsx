@@ -23,10 +23,10 @@ import type { Actor, Movie, TVShowType } from '@/types/tmdb';
 
 const IMAGE_BASE = process.env.NEXT_PUBLIC_IMAGE_BASE_URL || 'https://image.tmdb.org/t/p/';
 
-export function HomeView() {
-  const [loading, setLoading] = useState(true);
+export function HomeView({ initialFeatured }: { initialFeatured: Movie[] }) {
+  const [loading, setLoading] = useState(initialFeatured.length === 0);
   const [error, setError] = useState(false);
-  const [featured, setFeatured] = useState<Movie[]>([]);
+  const [featured, setFeatured] = useState<Movie[]>(initialFeatured);
   const [popular, setPopular] = useState<Movie[]>([]);
   const [nowPlaying, setNowPlaying] = useState<Movie[]>([]);
   const [shows, setShows] = useState<TVShowType[]>([]);
@@ -35,19 +35,21 @@ export function HomeView() {
   const [topRated, setTopRated] = useState<Movie[]>([]);
 
   const loadAll = useCallback(async () => {
-    setLoading(true);
+    if (initialFeatured.length === 0) setLoading(true);
     setError(false);
     void primeGenres().catch(() => undefined);
 
-    const featuredRequest = fetchHighlightMovies('featured')
-      .then((items) => {
-        setFeatured(items);
-        setLoading(false);
-      })
-      .catch(() => {
-        setError(true);
-        setLoading(false);
-      });
+    const featuredRequest = initialFeatured.length > 0
+      ? Promise.resolve()
+      : fetchHighlightMovies('featured')
+          .then((items) => {
+            setFeatured(items);
+            setLoading(false);
+          })
+          .catch(() => {
+            setError(true);
+            setLoading(false);
+          });
 
     void fetchHighlightMovies('popular').then(setPopular).catch(() => undefined);
     void fetchHighlightMovies('new').then(setNowPlaying).catch(() => undefined);
@@ -58,7 +60,7 @@ export function HomeView() {
       'https://api.themoviedb.org/3/discover/movie?sort_by=vote_average.desc&vote_count.gte=1500&page=1'
     ).then((result) => setTopRated(result.results ?? [])).catch(() => undefined);
     await featuredRequest;
-  }, []);
+  }, [initialFeatured]);
 
   useEffect(() => {
     loadAll();
