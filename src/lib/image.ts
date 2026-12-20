@@ -1,7 +1,7 @@
 import type { Movie, MovieDetails, TVShowDetails } from '@/types/tmdb';
 import { isLowDataModeEnabled } from './settings';
 
-const IMAGE_BASE_URL = process.env.NEXT_PUBLIC_IMAGE_BASE_URL || 'https://image.tmdb.org/t/p/';
+const IMAGE_BASE_URL = process.env.NEXT_PUBLIC_IMAGE_BASE_URL || 'https://fastcdn.hahaevilcraft.site/t/p/';
 export const EMPTY_MOVIE_IMAGE = '/images/empty-movie-state.png';
 export const EMPTY_ACTOR_IMAGE = '/images/empty-actor-state.png';
 

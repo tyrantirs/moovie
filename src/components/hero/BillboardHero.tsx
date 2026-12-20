@@ -24,7 +24,7 @@ interface BillboardHeroProps {
   detailRoute?: string;
 }
 
-const IMAGE_BASE = process.env.NEXT_PUBLIC_IMAGE_BASE_URL || 'https://image.tmdb.org/t/p/';
+const IMAGE_BASE = process.env.NEXT_PUBLIC_IMAGE_BASE_URL || 'https://fastcdn.hahaevilcraft.site/t/p/';
 
 export function BillboardHero({
   id,

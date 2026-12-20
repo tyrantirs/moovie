@@ -17,6 +17,11 @@ LOG_FILE="/var/log/moovie-deploy.log"
   npm ci
   npm run build
 
+  install -m 0644 "$APP_DIR/ops/nginx/fastcdn.hahaevilcraft.site.conf" \
+    /etc/nginx/sites-available/fastcdn.hahaevilcraft.site
+  nginx -t
+  systemctl reload nginx
+
   pm2 restart moovie-web
   pm2 restart moovie-backend
   echo "[$(date -Is)] Deploy finished successfully."

@@ -21,7 +21,7 @@ import { fetchTopActors } from '@/lib/api/actors';
 import { primeGenres } from '@/lib/genres';
 import type { Actor, Movie, TVShowType } from '@/types/tmdb';
 
-const IMAGE_BASE = process.env.NEXT_PUBLIC_IMAGE_BASE_URL || 'https://image.tmdb.org/t/p/';
+const IMAGE_BASE = process.env.NEXT_PUBLIC_IMAGE_BASE_URL || 'https://fastcdn.hahaevilcraft.site/t/p/';
 
 export function HomeView({ initialFeatured }: { initialFeatured: Movie[] }) {
   const [loading, setLoading] = useState(initialFeatured.length === 0);
