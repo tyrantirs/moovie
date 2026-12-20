@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { SiteHeader } from '@/components/navigation/SiteHeader';
 import { SiteFooter } from '@/components/navigation/SiteFooter';
 import { TitleMasthead } from '@/components/detail/TitleMasthead';
@@ -20,7 +20,6 @@ import {
   fetchTvShowCredits,
   fetchTvShowReviews,
 } from '@/lib/api/tv';
-import { primeGenres } from '@/lib/genres';
 import { useWatchlist } from '@/context/WatchlistContext';
 import type { Cast, TVShowDetails, TVShowType } from '@/types/tmdb';
 
@@ -33,26 +32,32 @@ export function TVShowDetailView({ id }: { id: string }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [trailerOpen, setTrailerOpen] = useState(false);
+  const loadSequence = useRef(0);
 
   const load = useCallback(async () => {
+    const sequence = ++loadSequence.current;
     setLoading(true);
     setError(false);
+    setShow(null);
+    const supportingData = Promise.all([
+      fetchTvShowCredits(id).catch(() => ({ id: 0, cast: [], crew: [] })),
+      fetchSimilarTvShows(id).catch(() => ({ page: 1, results: [], total_pages: 1, total_results: 0 })),
+      fetchTvShowReviews(id).catch(() => []),
+    ]);
     try {
-      const [s, cred, sim, rev] = await Promise.all([
-        fetchTvShow(id),
-        fetchTvShowCredits(id).catch(() => ({ id: 0, cast: [], crew: [] })),
-        fetchSimilarTvShows(id).catch(() => ({ page: 1, results: [], total_pages: 1, total_results: 0 })),
-        fetchTvShowReviews(id).catch(() => []),
-        primeGenres(),
-      ]);
+      const s = await fetchTvShow(id);
+      if (sequence !== loadSequence.current) return;
       setShow(s);
+      setLoading(false);
+      const [cred, sim, rev] = await supportingData;
+      if (sequence !== loadSequence.current) return;
       setCasts(cred.cast ?? []);
       setSimilar(sim.results ?? []);
       setReviews(rev.slice(0, 4));
     } catch {
-      setError(true);
+      if (sequence === loadSequence.current) setError(true);
     } finally {
-      setLoading(false);
+      if (sequence === loadSequence.current) setLoading(false);
     }
   }, [id]);
 

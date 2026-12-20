@@ -37,33 +37,27 @@ export function HomeView() {
   const loadAll = useCallback(async () => {
     setLoading(true);
     setError(false);
-    try {
-      const [feat, pop, np, tv, ota, act, tr] = await Promise.all([
-        fetchHighlightMovies('featured'),
-        fetchHighlightMovies('popular'),
-        fetchHighlightMovies('new'),
-        fetchNewShows(),
-        fetchOnTheAirShows().catch(() => [] as TVShowType[]),
-        fetchTopActors().then((r) => r.results ?? []).catch(() => [] as Actor[]),
-        fetchDiscoverMovies(
-          'https://api.themoviedb.org/3/discover/movie?sort_by=vote_average.desc&vote_count.gte=1500&page=1'
-        )
-          .then((r) => r.results ?? [])
-          .catch(() => [] as Movie[]),
-        primeGenres(),
-      ]);
-      setFeatured(feat);
-      setPopular(pop);
-      setNowPlaying(np);
-      setShows(tv);
-      setOnTheAir(ota);
-      setActors(act);
-      setTopRated(tr);
-    } catch {
-      setError(true);
-    } finally {
-      setLoading(false);
-    }
+    void primeGenres().catch(() => undefined);
+
+    const featuredRequest = fetchHighlightMovies('featured')
+      .then((items) => {
+        setFeatured(items);
+        setLoading(false);
+      })
+      .catch(() => {
+        setError(true);
+        setLoading(false);
+      });
+
+    void fetchHighlightMovies('popular').then(setPopular).catch(() => undefined);
+    void fetchHighlightMovies('new').then(setNowPlaying).catch(() => undefined);
+    void fetchNewShows().then(setShows).catch(() => undefined);
+    void fetchOnTheAirShows().then(setOnTheAir).catch(() => undefined);
+    void fetchTopActors().then((result) => setActors(result.results ?? [])).catch(() => undefined);
+    void fetchDiscoverMovies(
+      'https://api.themoviedb.org/3/discover/movie?sort_by=vote_average.desc&vote_count.gte=1500&page=1'
+    ).then((result) => setTopRated(result.results ?? [])).catch(() => undefined);
+    await featuredRequest;
   }, []);
 
   useEffect(() => {

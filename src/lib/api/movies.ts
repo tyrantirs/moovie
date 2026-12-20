@@ -7,6 +7,8 @@ import type {
   MovieVideo,
 } from '@/types/tmdb';
 
+const movieDetailCache = new Map<string, { expiresAt: number; promise: Promise<MovieDetails> }>();
+
 export async function fetchDiscoverMovies(
   url = 'https://api.themoviedb.org/3/discover/movie'
 ): Promise<MovieResponse> {
@@ -15,8 +17,19 @@ export async function fetchDiscoverMovies(
 }
 
 export async function fetchMovie(id: string): Promise<MovieDetails> {
-  const res = await tmdbClient.get<MovieDetails>(`3/movie/${id}`);
-  return res.data;
+  const cached = movieDetailCache.get(id);
+  if (cached && cached.expiresAt > Date.now()) return cached.promise;
+  const promise = tmdbClient.get<MovieDetails>(`3/movie/${id}`).then((res) => res.data);
+  const entry = { expiresAt: Date.now() + 120_000, promise };
+  movieDetailCache.set(id, entry);
+  void promise.catch(() => {
+    if (movieDetailCache.get(id) === entry) movieDetailCache.delete(id);
+  });
+  return promise;
+}
+
+export function prefetchMovie(id: string | number): void {
+  void fetchMovie(String(id)).catch(() => undefined);
 }
 
 export async function fetchMovieCredits(id: string): Promise<MovieCredit> {

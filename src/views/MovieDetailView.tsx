@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { SiteHeader } from '@/components/navigation/SiteHeader';
 import { SiteFooter } from '@/components/navigation/SiteFooter';
 import { TitleMasthead } from '@/components/detail/TitleMasthead';
@@ -19,7 +19,6 @@ import {
   fetchMovieReviews,
   fetchSimilarMovies,
 } from '@/lib/api/movies';
-import { primeGenres } from '@/lib/genres';
 import { useWatchlist } from '@/context/WatchlistContext';
 import type { Cast, Crew, Movie, MovieDetails } from '@/types/tmdb';
 
@@ -33,27 +32,33 @@ export function MovieDetailView({ id }: { id: string }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [trailerOpen, setTrailerOpen] = useState(false);
+  const loadSequence = useRef(0);
 
   const load = useCallback(async () => {
+    const sequence = ++loadSequence.current;
     setLoading(true);
     setError(false);
+    setMovie(null);
+    const supportingData = Promise.all([
+      fetchMovieCredits(id).catch(() => ({ id: 0, cast: [], crew: [] })),
+      fetchSimilarMovies(id).catch(() => ({ page: 1, results: [], total_pages: 1, total_results: 0 })),
+      fetchMovieReviews(id).catch(() => []),
+    ]);
     try {
-      const [m, cred, sim, rev] = await Promise.all([
-        fetchMovie(id),
-        fetchMovieCredits(id).catch(() => ({ id: 0, cast: [], crew: [] })),
-        fetchSimilarMovies(id).catch(() => ({ page: 1, results: [], total_pages: 1, total_results: 0 })),
-        fetchMovieReviews(id).catch(() => []),
-        primeGenres(),
-      ]);
+      const m = await fetchMovie(id);
+      if (sequence !== loadSequence.current) return;
       setMovie(m);
+      setLoading(false);
+      const [cred, sim, rev] = await supportingData;
+      if (sequence !== loadSequence.current) return;
       setCasts(cred.cast ?? []);
       setCrew(cred.crew ?? []);
       setSimilar(sim.results ?? []);
       setReviews(rev.slice(0, 4));
     } catch {
-      setError(true);
+      if (sequence === loadSequence.current) setError(true);
     } finally {
-      setLoading(false);
+      if (sequence === loadSequence.current) setLoading(false);
     }
   }, [id]);
 

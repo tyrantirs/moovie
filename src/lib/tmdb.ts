@@ -6,6 +6,7 @@ const API_KEY = process.env.NEXT_PUBLIC_API_KEY || 'dfa4c2c7c1de1005adee824dc559
 
 export const tmdbClient = axios.create({
   baseURL: BASE_URL,
+  timeout: 12_000,
   params: {
     api_key: API_KEY,
   },

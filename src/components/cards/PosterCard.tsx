@@ -1,12 +1,14 @@
 'use client';
 
-import React from 'react';
+import React, { useRef } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { getWebImage } from '@/lib/image';
 import { genreName } from '@/lib/genres';
 import { useWatchlist } from '@/context/WatchlistContext';
 import { WatchTogetherIcon } from '@/components/svg/Icons';
+import { prefetchMovie } from '@/lib/api/movies';
+import { prefetchTvShow } from '@/lib/api/tv';
 
 interface PosterCardProps {
   id: number | string;
@@ -32,6 +34,7 @@ export function PosterCard({
   size = 'md',
 }: PosterCardProps) {
   const router = useRouter();
+  const prefetchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const { isInWatchlist, toggleWatchlistItem } = useWatchlist();
   const inWatchlist = isInWatchlist(id, type);
 
@@ -44,9 +47,29 @@ export function PosterCard({
   const streamTo =
     type === 'tv' ? `/stream/tv-show/${id}/season/1/episode/1` : `/stream/movie/${id}`;
 
+  const scheduleDetailPrefetch = () => {
+    if (prefetchTimer.current) clearTimeout(prefetchTimer.current);
+    prefetchTimer.current = setTimeout(() => {
+      if (type === 'tv') prefetchTvShow(id);
+      else prefetchMovie(id);
+    }, 140);
+  };
+  const cancelDetailPrefetch = () => {
+    if (prefetchTimer.current) clearTimeout(prefetchTimer.current);
+    prefetchTimer.current = null;
+  };
+
   return (
     <article className={`poster-card poster-card--${size}`}>
-      <Link href={routeTo} className="poster-card__link" aria-label={title}>
+      <Link
+        href={routeTo}
+        className="poster-card__link"
+        aria-label={title}
+        onMouseEnter={scheduleDetailPrefetch}
+        onMouseLeave={cancelDetailPrefetch}
+        onFocus={scheduleDetailPrefetch}
+        onBlur={cancelDetailPrefetch}
+      >
         <div className="poster-card__poster">
           {imageUrl ? (
             <img

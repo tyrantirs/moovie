@@ -9,6 +9,8 @@ import type {
   TVShowType,
 } from '@/types/tmdb';
 
+const tvDetailCache = new Map<string, { expiresAt: number; promise: Promise<TVShowDetails> }>();
+
 export async function fetchNewShows(): Promise<TVShowType[]> {
   const res = await tmdbClient.get<TVShowResponse>('3/trending/tv/day');
   return res.data.results ?? [];
@@ -27,8 +29,19 @@ export async function fetchDiscoverShows(
 }
 
 export async function fetchTvShow(id: string): Promise<TVShowDetails> {
-  const res = await tmdbClient.get<TVShowDetails>(`3/tv/${id}`);
-  return res.data;
+  const cached = tvDetailCache.get(id);
+  if (cached && cached.expiresAt > Date.now()) return cached.promise;
+  const promise = tmdbClient.get<TVShowDetails>(`3/tv/${id}`).then((res) => res.data);
+  const entry = { expiresAt: Date.now() + 120_000, promise };
+  tvDetailCache.set(id, entry);
+  void promise.catch(() => {
+    if (tvDetailCache.get(id) === entry) tvDetailCache.delete(id);
+  });
+  return promise;
+}
+
+export function prefetchTvShow(id: string | number): void {
+  void fetchTvShow(String(id)).catch(() => undefined);
 }
 
 export async function fetchTvShowCredits(id: string): Promise<MovieCredit> {
