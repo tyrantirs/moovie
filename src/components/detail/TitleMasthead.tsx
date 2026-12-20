@@ -3,10 +3,7 @@
 import React, { useRef } from 'react';
 import Link from 'next/link';
 import { Button } from '@/components/primitives';
-import { TrailerControls } from '@/components/hero/TrailerControls';
-import { TrailerIframe } from '@/components/hero/TrailerIframe';
 import { useAmbientColor } from '@/hooks/useAmbientColor';
-import { useTrailerEmbed } from '@/hooks/useTrailerEmbed';
 
 interface TitleMastheadProps {
   id: number | string;
@@ -52,18 +49,6 @@ export function TitleMasthead({
   const rootRef = useRef<HTMLElement>(null);
   useAmbientColor(backdropPath || posterPath, rootRef);
 
-  const {
-    iframeRef,
-    trailerSrc,
-    trailerVisible,
-    trailerLive,
-    userPaused,
-    userMuted,
-    togglePause,
-    toggleMute,
-    onIframeLoad,
-  } = useTrailerEmbed({ id, type, rootRef });
-
   const backdropUrl = backdropPath ? `${IMAGE_BASE}w1280${backdropPath}` : '';
   const backdropSrcset = backdropPath
     ? `${IMAGE_BASE}w780${backdropPath} 780w, ${IMAGE_BASE}w1280${backdropPath} 1280w, ${IMAGE_BASE}original${backdropPath} 1920w`
@@ -73,7 +58,7 @@ export function TitleMasthead({
   return (
     <header
       ref={rootRef}
-      className={`masthead ${trailerLive ? 'trailer-playing' : ''}`}
+      className="masthead"
       aria-label={`${title} — masthead`}
     >
       <div className="masthead__stage">
@@ -91,26 +76,10 @@ export function TitleMasthead({
           <div className="masthead__art masthead__art--placeholder" aria-hidden="true" />
         )}
 
-        <TrailerIframe
-          iframeRef={iframeRef}
-          src={trailerSrc}
-          visible={trailerVisible}
-          live={trailerLive}
-          onLoad={onIframeLoad}
-        />
-
         <div className="masthead__scrim" aria-hidden="true" />
         <div className="masthead__bloom" aria-hidden="true" />
         <div className="masthead__grain grain" aria-hidden="true" />
       </div>
-
-      <TrailerControls
-        visible={trailerLive}
-        paused={userPaused}
-        muted={userMuted}
-        onTogglePause={togglePause}
-        onToggleMute={toggleMute}
-      />
 
       <div className="container-lm masthead__inner">
         <Link href="/" className="masthead__crumb eyebrow">
