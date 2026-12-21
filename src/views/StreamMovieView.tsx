@@ -17,6 +17,7 @@ import {
   movieServers,
 } from '@/lib/stream';
 import { getResumeTimestamp } from '@/lib/progress';
+import { rankRecentRecommendations } from '@/lib/recommendations';
 import { addViewedItem } from '@/lib/history';
 import { useMiniPlayer } from '@/context/MiniPlayerContext';
 import type { MovieDetails } from '@/types/tmdb';
@@ -28,6 +29,9 @@ export function StreamMovieView({ id }: { id: string }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [suggestions, setSuggestions] = useState<WatchSuggestionItem[]>([]);
+  const [suggestionPage, setSuggestionPage] = useState(1);
+  const [suggestionsHasMore, setSuggestionsHasMore] = useState(false);
+  const [suggestionsLoading, setSuggestionsLoading] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -35,8 +39,10 @@ export function StreamMovieView({ id }: { id: string }) {
     try {
       const data = await fetchMovie(id);
       setMovie(data);
-      void fetchSimilarMovies(id).then(({ results }) => {
-        setSuggestions((results || []).slice(0, 8).map((item) => ({
+      void fetchSimilarMovies(id).then(({ results, total_pages }) => {
+        setSuggestionPage(1);
+        setSuggestionsHasMore(total_pages > 1);
+        setSuggestions(rankRecentRecommendations(results || []).map((item) => ({
           id: item.id,
           title: item.title,
           posterPath: item.poster_path,
@@ -62,6 +68,28 @@ export function StreamMovieView({ id }: { id: string }) {
       setLoading(false);
     }
   }, [id]);
+
+  const loadMoreSuggestions = useCallback(async () => {
+    if (suggestionsLoading || !suggestionsHasMore) return;
+    setSuggestionsLoading(true);
+    try {
+      const nextPage = suggestionPage + 1;
+      const { results, total_pages } = await fetchSimilarMovies(id, nextPage);
+      setSuggestions((current) => [...current, ...rankRecentRecommendations(results || []).map((item) => ({
+        id: item.id,
+        title: item.title,
+        posterPath: item.poster_path,
+        year: item.release_date?.slice(0, 4),
+        href: `/stream/movie/${item.id}`,
+      }))]);
+      setSuggestionPage(nextPage);
+      setSuggestionsHasMore(nextPage < total_pages);
+    } catch {
+      setSuggestionsHasMore(false);
+    } finally {
+      setSuggestionsLoading(false);
+    }
+  }, [id, suggestionPage, suggestionsHasMore, suggestionsLoading]);
 
   useEffect(() => {
     load();
@@ -120,7 +148,7 @@ export function StreamMovieView({ id }: { id: string }) {
                 releaseYear={movie.release_date?.slice(0, 4)}
                 backHref={`/movie/${id}`}
               />
-              <WatchSuggestions items={suggestions} />
+              <WatchSuggestions items={suggestions} hasMore={suggestionsHasMore} loadingMore={suggestionsLoading} onLoadMore={loadMoreSuggestions} />
             </div>
 
             <div className="container-lm stream-page__stack">

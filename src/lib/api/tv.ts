@@ -56,9 +56,9 @@ export async function fetchTvShowImages(id: string): Promise<MovieImages> {
   return res.data;
 }
 
-export async function fetchSimilarTvShows(id: string): Promise<TVShowResponse> {
+export async function fetchSimilarTvShows(id: string, page = 1): Promise<TVShowResponse> {
   const res = await tmdbClient.get<TVShowResponse>(
-    `3/tv/${id}/similar?language=en-US&page=1`
+    `3/tv/${id}/similar?language=en-US&page=${page}`
   );
   return res.data;
 }

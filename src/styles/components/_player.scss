@@ -68,7 +68,7 @@
 .stream-page__watch-layout {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(230px, 290px);
-  align-items: start;
+  align-items: stretch;
   gap: var(--s-5);
   padding-top: var(--s-5);
 
@@ -79,7 +79,9 @@
 .watch-suggestions {
   position: relative;
   z-index: 1;
-  max-height: min(720px, calc(100vh - 120px));
+  height: 100%;
+  min-height: 0;
+  box-sizing: border-box;
   overflow: auto;
   padding: var(--s-4);
   border: 1px solid var(--rule);
@@ -121,7 +123,7 @@
   &__copy strong { overflow: hidden; color: var(--bone-100); font-size: var(--fs-xs); text-overflow: ellipsis; white-space: nowrap; }
   &__copy > span { color: var(--bone-400); font-size: 0.7rem; }
   &__arrow { color: var(--bone-500); }
-  &__empty { margin: 0; color: var(--bone-400); font-size: var(--fs-sm); }
+  &__empty, &__status { margin: 0.6rem 0 0; color: var(--bone-400); font-size: var(--fs-sm); }
 }
 
 @media (max-width: 900px) {
@@ -130,7 +132,7 @@
 
 @media (max-width: 680px) {
   .stream-page__watch-layout { grid-template-columns: minmax(0, 1fr); }
-  .watch-suggestions { max-height: none; }
+  .watch-suggestions { height: auto; max-height: min(70vh, 600px); }
 }
 
 .server-accordion {

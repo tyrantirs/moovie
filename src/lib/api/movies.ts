@@ -44,9 +44,9 @@ export async function fetchMovieImages(id: string): Promise<MovieImages> {
   return res.data;
 }
 
-export async function fetchSimilarMovies(id: string): Promise<MovieResponse> {
+export async function fetchSimilarMovies(id: string, page = 1): Promise<MovieResponse> {
   const res = await tmdbClient.get<MovieResponse>(
-    `3/movie/${id}/similar?language=en-US&page=1`
+    `3/movie/${id}/similar?language=en-US&page=${page}`
   );
   return res.data;
 }

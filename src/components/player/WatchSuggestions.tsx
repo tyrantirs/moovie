@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useCallback } from 'react';
 import Link from 'next/link';
 import { getWebImage } from '@/lib/image';
 
@@ -12,11 +12,20 @@ export interface WatchSuggestionItem {
   href: string;
 }
 
-export function WatchSuggestions({ items }: { items: WatchSuggestionItem[] }) {
+export function WatchSuggestions({ items, hasMore = false, loadingMore = false, onLoadMore }: {
+  items: WatchSuggestionItem[];
+  hasMore?: boolean;
+  loadingMore?: boolean;
+  onLoadMore?: () => void;
+}) {
+  const onScroll = useCallback((event: React.UIEvent<HTMLElement>) => {
+    const target = event.currentTarget;
+    if (hasMore && !loadingMore && target.scrollHeight - target.scrollTop - target.clientHeight < 140) onLoadMore?.();
+  }, [hasMore, loadingMore, onLoadMore]);
+
   return (
-    <aside className="watch-suggestions" aria-label="Suggestions to watch">
+    <aside className="watch-suggestions" aria-label="Suggestions to watch" onScroll={onScroll}>
       <div className="watch-suggestions__heading">
-        <span className="eyebrow">Up next</span>
         <h2>Suggestions</h2>
       </div>
       {items.length ? (
@@ -30,11 +39,11 @@ export function WatchSuggestions({ items }: { items: WatchSuggestionItem[] }) {
                 <strong>{item.title}</strong>
                 {item.year && <span>{item.year}</span>}
               </span>
-              <span className="watch-suggestions__arrow" aria-hidden="true">↗</span>
             </Link>
           ))}
         </div>
-      ) : <p className="watch-suggestions__empty">No suggestions available right now.</p>}
+      ) : <p className="watch-suggestions__empty">{loadingMore ? 'Loading suggestions…' : 'No suggestions available right now.'}</p>}
+      {loadingMore && items.length > 0 && <p className="watch-suggestions__status" role="status">Loading more…</p>}
     </aside>
   );
 }
