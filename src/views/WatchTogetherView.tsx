@@ -36,6 +36,7 @@ interface PickerItem {
 }
 
 const PAGE_SIZE = 20;
+type LobbyFilter = 'all' | 'movie' | 'tv' | 'public';
 
 function formatTime(iso: string): string {
   try {
@@ -64,6 +65,8 @@ export function WatchTogetherView() {
   const [lobbySearchInput, setLobbySearchInput] = useState('');
   const [lobbySearchQuery, setLobbySearchQuery] = useState('');
   const [page, setPage] = useState(1);
+  const [lobbyFilter, setLobbyFilter] = useState<LobbyFilter>('all');
+  const [lobbySort, setLobbySort] = useState<'recent' | 'title'>('recent');
 
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<PickerItem[]>([]);
@@ -310,9 +313,28 @@ export function WatchTogetherView() {
 
   const filteredRooms = useMemo(() => {
     const q = lobbySearchQuery.toLowerCase();
-    if (!q) return rooms;
-    return rooms.filter((r) => r.mediaTitle.toLowerCase().includes(q));
-  }, [rooms, lobbySearchQuery]);
+    const matches = rooms.filter((room) => {
+      if (q && !`${room.mediaTitle} ${room.hostName}`.toLowerCase().includes(q)) return false;
+      if (lobbyFilter === 'movie' && room.mediaType !== 'movie') return false;
+      if (lobbyFilter === 'tv' && room.mediaType !== 'tv') return false;
+      if (lobbyFilter === 'public' && !room.isPublic) return false;
+      return true;
+    });
+    return matches.sort((a, b) => lobbySort === 'title'
+      ? a.mediaTitle.localeCompare(b.mediaTitle)
+      : new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+  }, [rooms, lobbySearchQuery, lobbyFilter, lobbySort]);
+
+  const featuredRoom = filteredRooms.find((room) => room.isPublic) || rooms.find((room) => room.isPublic) || null;
+  const activeHosts = useMemo(() => {
+    const seen = new Set<string>();
+    return rooms.filter((room) => room.isPublic).filter((room) => {
+      const key = room.hostName.trim().toLowerCase();
+      if (!key || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    }).slice(0, 5);
+  }, [rooms]);
 
   const totalPages = Math.max(1, Math.ceil(filteredRooms.length / PAGE_SIZE));
   const pagedRooms = useMemo(() => {
@@ -375,21 +397,54 @@ export function WatchTogetherView() {
     }
   };
 
-  const handleSelectMediaForRoom = (item: PickerItem) => {
-    if (!activeRoom) return;
-    updateActiveRoom(
-      {
-        title: item.title,
-        mediaType: item.type,
-        mediaId: String(item.id),
-        mediaTitle: item.title,
-        posterPath: item.posterPath,
-        season: 1,
-        episode: 1,
-        serverIndex: 0,
-      },
-      `${displayName} switched to "${item.title}".`
-    );
+  const handleSelectMediaForRoom = async (item: PickerItem) => {
+    if (activeRoom) {
+      await updateActiveRoom(
+        {
+          title: item.title,
+          mediaType: item.type,
+          mediaId: String(item.id),
+          mediaTitle: item.title,
+          posterPath: item.posterPath,
+          season: 1,
+          episode: 1,
+          serverIndex: 0,
+        },
+        `${displayName} switched to "${item.title}".`
+      );
+    } else {
+      try {
+        const details = item.type === 'movie' ? await fetchMovie(String(item.id)) : await fetchTvShow(String(item.id));
+        const payload = {
+          title: `${item.title} screening`,
+          hostName: displayName,
+          isPublic: true,
+          mediaType: item.type,
+          mediaId: String(item.id),
+          mediaTitle: item.title,
+          posterPath: item.posterPath,
+          backdropPath: details.backdrop_path || undefined,
+          season: 1,
+          episode: 1,
+        };
+        let created: WatchTogetherRoom;
+        try {
+          const res = await apiRequest<{ room: WatchTogetherRoom }>('/api/rooms', {
+            method: 'POST',
+            body: JSON.stringify(payload),
+          });
+          created = res.room;
+        } catch {
+          created = createRoom(payload);
+        }
+        setRooms((previous) => [created, ...previous.filter((room) => room.id !== created.id)]);
+        setActiveRoom(created);
+        setMessages(getRoomMessages(created.id));
+        router.replace(`/watch-together?room=${created.id}`);
+      } catch {
+        addToast('Could not start a screening for that title.', 'error');
+      }
+    }
     setShowMediaPicker(false);
     setSearchQuery('');
     setSearchResults([]);
@@ -729,30 +784,79 @@ export function WatchTogetherView() {
         ) : (
           <div className="container-lm wt-lobby">
             <header className="wt-lobby__head">
-              <p className="eyebrow wt-lobby__eyebrow">Screening Rooms</p>
-              <h1 className="wt-lobby__title display">Watch Together</h1>
-              <p className="wt-lobby__sub">
-                Pick a room below and join to watch together with live chat.
-              </p>
+              <div>
+                <p className="eyebrow wt-lobby__eyebrow">The Moovie screening room</p>
+                <h1 className="wt-lobby__title display">Watch Together</h1>
+                <p className="wt-lobby__sub">Find a room, bring your friends, and watch in sync.</p>
+              </div>
+              <Button variant="primary" size="md" onClick={() => { setShowMediaPicker((open) => !open); setSearchQuery(''); setSearchResults([]); }}>
+                {showMediaPicker ? 'Close' : '+ Host a party'}
+              </Button>
             </header>
+
+            {showMediaPicker && (
+              <section className="wt-lobby-picker" aria-label="Choose a movie or show for your party">
+                <div>
+                  <p className="eyebrow">Choose the screening</p>
+                  <p className="wt-lobby-picker__hint">Search for a movie or series to open a room.</p>
+                </div>
+                <input type="search" className="wt-input" placeholder="Search movies and series…" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} autoFocus />
+                {searching && <span className="meta">Searching…</span>}
+                {searchResults.length > 0 && <div className="wt-picker__results">
+                  {searchResults.map((item) => <button key={`${item.type}-${item.id}`} type="button" className="wt-picker__item" onClick={() => void handleSelectMediaForRoom(item)}>
+                    <span className="wt-picker__item-title">{item.title}</span>
+                    <span className="wt-picker__item-meta">{item.type === 'tv' ? 'SERIES' : 'FILM'}{item.year ? ` · ${item.year}` : ''}</span>
+                  </button>)}
+                </div>}
+              </section>
+            )}
+
+            {activeHosts.length > 0 && <section className="wt-host-strip" aria-label="Hosts in active rooms">
+              <h2 className="wt-host-strip__label">Active hosts</h2>
+              <div className="wt-host-strip__items">
+                {activeHosts.map((room) => <button key={room.id} type="button" className="wt-host-chip" onClick={() => void enterRoom(room)}>
+                  <span className="wt-host-chip__avatar">{room.hostName.slice(0, 1).toUpperCase()}</span>
+                  <span className="wt-host-chip__copy"><strong>{room.hostName}</strong><small>Hosting {room.mediaTitle}</small></span>
+                  <span className="wt-host-chip__dot" aria-hidden="true" />
+                </button>)}
+              </div>
+            </section>}
+
+            {featuredRoom && <section className="wt-featured" style={featuredRoom.backdropPath ? { backgroundImage: `linear-gradient(90deg, rgba(13,12,10,.96) 0%, rgba(13,12,10,.75) 48%, rgba(13,12,10,.4) 100%), url(${getWebImage(featuredRoom.backdropPath, 'large')})` } : undefined}>
+              <div className="wt-featured__copy">
+                <span className="wt-featured__badge"><span className="wt-featured__dot" /> {featuredRoom.playbackState === 'playing' ? 'LIVE SCREENING' : 'ROOM PAUSED'}</span>
+                <h2>{featuredRoom.mediaTitle}</h2>
+                <p>Hosted by <strong>{featuredRoom.hostName}</strong>{featuredRoom.mediaType === 'tv' ? ` · Season ${featuredRoom.season}, Episode ${featuredRoom.episode}` : ' · Movie night'}</p>
+                <span className="wt-featured__room">{featuredRoom.title}</span>
+              </div>
+              <Button variant="primary" size="md" onClick={() => void enterRoom(featuredRoom)}>Join screening</Button>
+            </section>}
 
             <form className="wt-lobby__search" onSubmit={handleLobbySearch}>
               <input
                 type="search"
                 className="wt-input"
-                placeholder="Search if a movie is being watched..."
+                placeholder="Search movies, series, or hosts…"
                 value={lobbySearchInput}
                 onChange={(e) => setLobbySearchInput(e.target.value)}
               />
-              <Button type="submit" variant="primary" size="md">
-                Search
-              </Button>
+              <label className="wt-sort">Sort by
+                <select value={lobbySort} onChange={(e) => { setLobbySort(e.target.value as 'recent' | 'title'); setPage(1); }}>
+                  <option value="recent">Recently active</option>
+                  <option value="title">Title A–Z</option>
+                </select>
+              </label>
+              <Button type="submit" variant="outline" size="md">Search</Button>
               {lobbySearchQuery && (
                 <Button type="button" variant="outline" size="md" onClick={handleClearLobbySearch}>
                   Clear
                 </Button>
               )}
             </form>
+
+            <nav className="wt-lobby__filters" aria-label="Filter screening rooms">
+              {([{ value: 'all', label: `All rooms (${rooms.length})` }, { value: 'movie', label: 'Movies' }, { value: 'tv', label: 'Series' }, { value: 'public', label: 'Public rooms' }] as const).map((filter) => <button key={filter.value} type="button" className={`wt-filter ${lobbyFilter === filter.value ? 'is-active' : ''}`} aria-pressed={lobbyFilter === filter.value} onClick={() => { setLobbyFilter(filter.value); setPage(1); }}>{filter.label}</button>)}
+            </nav>
 
             {pagedRooms.length === 0 ? (
               <div className="wt-lobby__empty">
@@ -767,9 +871,9 @@ export function WatchTogetherView() {
                 {pagedRooms.map((room) => (
                   <article key={room.id} className="wt-room-card">
                     <div className="wt-room-card__media">
-                      {room.posterPath ? (
+                      {(room.backdropPath || room.posterPath) ? (
                         <img
-                          src={getWebImage(room.posterPath, 'medium')}
+                          src={getWebImage(room.backdropPath || room.posterPath || '', 'medium')}
                           alt={room.mediaTitle}
                           className="wt-room-card__poster"
                         />
@@ -780,6 +884,7 @@ export function WatchTogetherView() {
                       )}
                     </div>
                     <div className="wt-room-card__body">
+                      <div className="wt-room-card__badges"><span className={`wt-room-card__live ${room.playbackState === 'paused' ? 'is-paused' : ''}`}><i /> {room.playbackState === 'playing' ? 'LIVE' : 'PAUSED'}</span><span>{room.isPublic ? 'Public room' : 'Invite only'}</span><span>{room.mediaType === 'tv' ? 'Series' : 'Movie'}</span></div>
                       <h2 className="wt-room-card__title">{room.mediaTitle}</h2>
                       <p className="wt-room-card__meta">
                         <span>
@@ -788,13 +893,14 @@ export function WatchTogetherView() {
                             : 'Movie'}
                         </span>
                       </p>
+                      <p className="wt-room-card__host">Hosted by <strong>{room.hostName}</strong></p>
                       <Button
                         variant="primary"
                         size="sm"
                         block
                         onClick={() => enterRoom(room)}
                       >
-                        Join
+                        Join party
                       </Button>
                     </div>
                   </article>
