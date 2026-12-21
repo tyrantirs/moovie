@@ -1350,6 +1350,23 @@ export function MooviePlayer({
         </div>
       )}
 
+      {settingsOpen && settingsView === 'subtitles' && (
+        <div className="moovie-player__subtitle-preview" aria-hidden="true">
+          <span
+            className="moovie-player__subtitles-text"
+            style={{
+              fontFamily: SUBTITLE_FONT_MAP[settings.subtitles.font],
+              fontSize: `${settings.subtitles.textSize}px`,
+              color: settings.subtitles.textColor,
+              backgroundColor: `rgba(0, 0, 0, ${settings.subtitles.backgroundOpacity / 100})`,
+              backdropFilter: `blur(${settings.subtitles.backgroundBlur}px)`,
+            }}
+          >
+            The quick brown fox jumps over the lazy dog.
+          </span>
+        </div>
+      )}
+
       {/* Top Bar — matches Settings -> Playback -> Your Player */}
       <div className="moovie-player__top">
         <button
@@ -1524,40 +1541,17 @@ export function MooviePlayer({
               </label>
               <div className="moovie-player__sub-row moovie-player__sub-row--sync">
                 <span>Sync</span>
-                <div className="moovie-player__sub-sync">
-                  <button
-                    type="button"
-                    className="moovie-player__sub-sync-btn"
-                    title="Shift subtitles backward 5 seconds"
-                    onClick={() =>
-                      updateSubtitleSettings({
-                        offsetSeconds: Math.max(-60, settings.subtitles.offsetSeconds - 5),
-                      })
-                    }
-                  >
-                    −5s
-                  </button>
-                  <button
-                    type="button"
-                    className="moovie-player__sub-sync-value"
-                    title="Reset subtitle sync"
-                    onClick={() => updateSubtitleSettings({ offsetSeconds: 0 })}
-                  >
-                    {formatSubtitleOffset(settings.subtitles.offsetSeconds)}
-                  </button>
-                  <button
-                    type="button"
-                    className="moovie-player__sub-sync-btn"
-                    title="Shift subtitles forward 5 seconds"
-                    onClick={() =>
-                      updateSubtitleSettings({
-                        offsetSeconds: Math.min(60, settings.subtitles.offsetSeconds + 5),
-                      })
-                    }
-                  >
-                    +5s
-                  </button>
-                </div>
+                <input
+                  type="range"
+                  min={-60}
+                  max={60}
+                  step={0.5}
+                  value={settings.subtitles.offsetSeconds}
+                  className="moovie-player__sub-range"
+                  aria-label="Subtitle sync offset"
+                  onChange={(e) => updateSubtitleSettings({ offsetSeconds: Number(e.target.value) })}
+                />
+                <em>{formatSubtitleOffset(settings.subtitles.offsetSeconds)}</em>
               </div>
             </details>
           </div>}

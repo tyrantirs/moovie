@@ -698,6 +698,25 @@
     }
   }
 
+  &__subtitle-preview {
+    position: absolute;
+    z-index: 3;
+    right: var(--s-4);
+    bottom: 84px;
+    left: var(--s-4);
+    display: flex;
+    justify-content: center;
+    pointer-events: none;
+
+    .moovie-player__subtitles-text {
+      max-width: 90%;
+      padding: 0.25rem 0.65rem;
+      border-radius: var(--r-sm);
+      line-height: 1.4;
+      text-align: center;
+    }
+  }
+
   &__top,
   &__bar {
     position: relative;
@@ -1053,6 +1072,10 @@
     width: 100%;
     accent-color: var(--ember);
     cursor: pointer;
+  }
+
+  &__sub-row--sync {
+    grid-template-columns: 54px minmax(0, 1fr) 54px;
   }
 
   &__sub-color {
