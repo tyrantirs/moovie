@@ -142,16 +142,16 @@ export function SiteHeader() {
             <div className="site-header__profile" ref={profileRef}>
               <button
                 type="button"
-                className={`site-header__auth-btn site-header__profile-btn ${profileOpen ? 'is-open' : ''}`}
+                className={`site-header__icon-btn site-header__profile-btn ${profileOpen ? 'is-open' : ''}`}
                 aria-haspopup="menu"
                 aria-expanded={profileOpen}
+                aria-label={user ? `${user.name} profile` : 'Profile'}
                 onClick={() => setProfileOpen((open) => !open)}
               >
-                {user ? (
-                  <span>{user.name}</span>
-                ) : (
-                  'Profile'
-                )}
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+                  <circle cx="12" cy="8" r="3.3" />
+                  <path d="M5.5 20a6.5 6.5 0 0 1 13 0" strokeLinecap="round" />
+                </svg>
               </button>
 
               {profileOpen && (

@@ -206,10 +206,12 @@
   }
 
   &__profile-btn {
-    gap: 0.45rem;
+    padding: 0;
 
     &.is-open {
-      background: var(--ember-600);
+      color: var(--ember);
+      background: rgba(255, 90, 31, 0.1);
+      border-color: rgba(255, 90, 31, 0.35);
     }
   }
 
