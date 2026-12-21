@@ -1450,7 +1450,7 @@ export function MooviePlayer({
                 ))}
               </div>
             )}
-            <details className="moovie-player__sub-settings">
+            <details className="moovie-player__sub-settings" open>
               <summary>Subtitle appearance and sync</summary>
               <label className="moovie-player__sub-row">
                 <span>Font</span>
