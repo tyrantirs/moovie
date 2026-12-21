@@ -260,6 +260,7 @@ export function MooviePlayer({
   const [playbackRate, setPlaybackRate] = useState(1);
   const [subtitlesOn, setSubtitlesOn] = useState(settings.playback.autoEnableSubtitles);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [settingsView, setSettingsView] = useState<'main' | 'server' | 'quality' | 'subtitles' | 'speed'>('main');
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [controlsVisible, setControlsVisible] = useState(true);
   const [seekFeedback, setSeekFeedback] = useState<string | null>(null);
@@ -1152,7 +1153,7 @@ export function MooviePlayer({
         }
         break;
       case 'settings':
-        setSettingsOpen((o) => !o);
+        setSettingsOpen((o) => { if (!o) setSettingsView('main'); return !o; });
         break;
       case 'cast':
         void handleCastClick();
@@ -1370,9 +1371,9 @@ export function MooviePlayer({
           onClick={(e) => e.stopPropagation()}
         >
           <div className="moovie-player__popover-head">
-            <div>
-              <span className="moovie-player__popover-kicker">PLAYBACK</span>
-              <h2>Player settings</h2>
+            <div className="moovie-player__settings-heading">
+              {settingsView !== 'main' && <button type="button" className="moovie-player__settings-back" onClick={() => setSettingsView('main')}>‹ Player settings</button>}
+              <h2>{settingsView === 'main' ? 'Settings' : ({ server: 'Server', quality: 'Quality', subtitles: 'Subtitles', speed: 'Playback speed' } as const)[settingsView]}</h2>
             </div>
             <button
               type="button"
@@ -1384,7 +1385,14 @@ export function MooviePlayer({
             </button>
           </div>
 
-          <div className="moovie-player__popover-group">
+          {settingsView === 'main' && <nav className="moovie-player__settings-menu" aria-label="Player settings sections">
+            <button type="button" onClick={() => setSettingsView('server')}><span>Server</span><span>{activeServer === 'giratina' ? 'Giratina' : 'Arceus'} <b>›</b></span></button>
+            {qualityOptions.length > 0 && <button type="button" onClick={() => setSettingsView('quality')}><span>Quality</span><span>{activeQualityLabel || 'Auto'} <b>›</b></span></button>}
+            <button type="button" onClick={() => setSettingsView('subtitles')}><span>Subtitles</span><span>{subtitlesOn ? (subtitleTracks.find((sub) => sub.lang === activeSubLang)?.label || 'On') : 'Off'} <b>›</b></span></button>
+            <button type="button" onClick={() => setSettingsView('speed')}><span>Playback speed</span><span>{playbackRate}× <b>›</b></span></button>
+          </nav>}
+
+          {settingsView === 'server' && <div className="moovie-player__popover-group">
             <span className="moovie-player__popover-label">Server</span>
             <div className="moovie-player__popover-pills">
               <button
@@ -1396,9 +1404,9 @@ export function MooviePlayer({
               </button>
               <button type="button" className={`moovie-player__pill ${activeServer === 'giratina' ? 'is-active' : ''}`} onClick={() => { setVideoError(false); setResolving(true); void fetchRayquazaStream(mediaId, mediaType, season, episode).then(({ data }) => { if (data?.success && data.streamUrl) { setActiveServer('giratina'); setStreamUrl(data.streamUrl); setSubtitleTracks(data.subtitles || []); setStreamKey((key) => key + 1); } else setVideoError(true); }).finally(() => setResolving(false)); }}>Giratina</button>
             </div>
-          </div>
+          </div>}
 
-          {qualityOptions.length > 0 && (
+          {settingsView === 'quality' && qualityOptions.length > 0 && (
             <div className="moovie-player__popover-group">
               <span className="moovie-player__popover-label">Quality</span>
               <div className="moovie-player__popover-pills">
@@ -1416,7 +1424,7 @@ export function MooviePlayer({
             </div>
           )}
 
-          <div className="moovie-player__popover-group">
+          {settingsView === 'subtitles' && <div className="moovie-player__popover-group">
             <span className="moovie-player__popover-label">Subtitles</span>
             {subtitleTracks.length > 0 && (
               <div className="moovie-player__popover-pills">
@@ -1552,9 +1560,9 @@ export function MooviePlayer({
                 </div>
               </div>
             </details>
-          </div>
+          </div>}
 
-          <div className="moovie-player__popover-group">
+          {settingsView === 'speed' && <div className="moovie-player__popover-group">
             <span className="moovie-player__popover-label">Speed</span>
             <div className="moovie-player__popover-pills">
               {SPEED_OPTIONS.map((rate) => (
@@ -1571,7 +1579,7 @@ export function MooviePlayer({
                 </button>
               ))}
             </div>
-          </div>
+          </div>}
         </div>
       )}
 
