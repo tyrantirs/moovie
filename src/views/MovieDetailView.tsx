@@ -20,6 +20,7 @@ import {
   fetchSimilarMovies,
 } from '@/lib/api/movies';
 import { useWatchlist } from '@/context/WatchlistContext';
+import { rankRecentRecommendations } from '@/lib/recommendations';
 import type { Cast, Crew, Movie, MovieDetails } from '@/types/tmdb';
 
 export function MovieDetailView({ id }: { id: string }) {
@@ -53,7 +54,7 @@ export function MovieDetailView({ id }: { id: string }) {
       if (sequence !== loadSequence.current) return;
       setCasts(cred.cast ?? []);
       setCrew(cred.crew ?? []);
-      setSimilar(sim.results ?? []);
+      setSimilar(rankRecentRecommendations(sim.results ?? []).slice(0, 12));
       setReviews(rev.slice(0, 4));
     } catch {
       if (sequence === loadSequence.current) setError(true);

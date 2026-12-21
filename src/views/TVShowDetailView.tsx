@@ -21,6 +21,7 @@ import {
   fetchTvShowReviews,
 } from '@/lib/api/tv';
 import { useWatchlist } from '@/context/WatchlistContext';
+import { rankRecentRecommendations } from '@/lib/recommendations';
 import type { Cast, TVShowDetails, TVShowType } from '@/types/tmdb';
 
 export function TVShowDetailView({ id }: { id: string }) {
@@ -52,7 +53,7 @@ export function TVShowDetailView({ id }: { id: string }) {
       const [cred, sim, rev] = await supportingData;
       if (sequence !== loadSequence.current) return;
       setCasts(cred.cast ?? []);
-      setSimilar(sim.results ?? []);
+      setSimilar(rankRecentRecommendations(sim.results ?? []).slice(0, 12));
       setReviews(rev.slice(0, 4));
     } catch {
       if (sequence === loadSequence.current) setError(true);
