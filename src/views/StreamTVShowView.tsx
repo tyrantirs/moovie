@@ -5,13 +5,14 @@ import Link from 'next/link';
 import { SiteHeader } from '@/components/navigation/SiteHeader';
 import { SiteFooter } from '@/components/navigation/SiteFooter';
 import { StreamFrame } from '@/components/player/StreamFrame';
+import { WatchSuggestions, type WatchSuggestionItem } from '@/components/player/WatchSuggestions';
 import { EpisodeNavigator } from '@/components/player/EpisodeNavigator';
 import { UpNextDrawer } from '@/components/player/UpNextDrawer';
 import { CommentsSection } from '@/components/player/CommentsSection';
 import { ArrowLeftLongIcon } from '@/components/svg/Icons';
 import { Button, Skeleton } from '@/components/primitives';
 import { ErrorState } from '@/components/feedback/ErrorState';
-import { fetchTvShow, fetchTvShowBySeason } from '@/lib/api/tv';
+import { fetchSimilarTvShows, fetchTvShow, fetchTvShowBySeason } from '@/lib/api/tv';
 import {
   buildStreamUrl,
   getPreferredStreamData,
@@ -41,6 +42,7 @@ export function StreamTVShowView({
   const [loading, setLoading] = useState(true);
   const [loadingEps, setLoadingEps] = useState(false);
   const [error, setError] = useState(false);
+  const [suggestions, setSuggestions] = useState<WatchSuggestionItem[]>([]);
 
   useEffect(() => {
     setActiveSeason(season);
@@ -53,6 +55,15 @@ export function StreamTVShowView({
     try {
       const data = await fetchTvShow(id);
       setShow(data);
+      void fetchSimilarTvShows(id).then(({ results }) => {
+        setSuggestions((results || []).slice(0, 8).map((item) => ({
+          id: item.id,
+          title: item.name,
+          posterPath: item.poster_path,
+          year: item.first_air_date?.slice(0, 4),
+          href: `/stream/tv-show/${item.id}/season/1/episode/1`,
+        })));
+      }).catch(() => setSuggestions([]));
       const saved = getPreferredStreamData(id, 'tv');
       const idx = saved?.serverIndex ?? 0;
       setServerIndex(idx >= 0 && idx < tvServers.length ? idx : 0);
@@ -150,24 +161,27 @@ export function StreamTVShowView({
           <ErrorState onRetry={loadShow} />
         ) : (
           <>
-            <StreamFrame
-              embedUrl={embedUrl}
-              title={`${show.name} S${activeSeason}E${activeEpisode}`}
-              backdropPath={show.backdrop_path}
-              posterPath={show.poster_path}
-              mediaId={show.id}
-              mediaType="tv"
-              season={activeSeason}
-              episode={activeEpisode}
-              backHref={`/tv-show/${id}`}
-              canNextEpisode={canNext}
-              onNextEpisode={() => canNext && goTo(activeSeason, activeEpisode + 1)}
-              seasons={show.seasons}
-              episodes={episodes}
-              episodesLoading={loadingEps}
-              onSeasonChange={(nextSeason) => goTo(nextSeason, 1)}
-              onSelectEpisode={(nextEpisode) => goTo(activeSeason, nextEpisode)}
-            />
+            <div className="container-lm stream-page__watch-layout">
+              <StreamFrame
+                embedUrl={embedUrl}
+                title={`${show.name} S${activeSeason}E${activeEpisode}`}
+                backdropPath={show.backdrop_path}
+                posterPath={show.poster_path}
+                mediaId={show.id}
+                mediaType="tv"
+                season={activeSeason}
+                episode={activeEpisode}
+                backHref={`/tv-show/${id}`}
+                canNextEpisode={canNext}
+                onNextEpisode={() => canNext && goTo(activeSeason, activeEpisode + 1)}
+                seasons={show.seasons}
+                episodes={episodes}
+                episodesLoading={loadingEps}
+                onSeasonChange={(nextSeason) => goTo(nextSeason, 1)}
+                onSelectEpisode={(nextEpisode) => goTo(activeSeason, nextEpisode)}
+              />
+              <WatchSuggestions items={suggestions} />
+            </div>
 
             <div className="container-lm stream-page__stack">
               <header className="stream-page__header">

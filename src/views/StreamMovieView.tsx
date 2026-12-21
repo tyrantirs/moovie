@@ -5,11 +5,12 @@ import Link from 'next/link';
 import { SiteHeader } from '@/components/navigation/SiteHeader';
 import { SiteFooter } from '@/components/navigation/SiteFooter';
 import { StreamFrame } from '@/components/player/StreamFrame';
+import { WatchSuggestions, type WatchSuggestionItem } from '@/components/player/WatchSuggestions';
 import { CommentsSection } from '@/components/player/CommentsSection';
 import { ArrowLeftLongIcon } from '@/components/svg/Icons';
 import { Button, Skeleton } from '@/components/primitives';
 import { ErrorState } from '@/components/feedback/ErrorState';
-import { fetchMovie } from '@/lib/api/movies';
+import { fetchMovie, fetchSimilarMovies } from '@/lib/api/movies';
 import {
   buildStreamUrl,
   getPreferredStreamData,
@@ -26,6 +27,7 @@ export function StreamMovieView({ id }: { id: string }) {
   const [serverIndex, setServerIndex] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
+  const [suggestions, setSuggestions] = useState<WatchSuggestionItem[]>([]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -33,6 +35,15 @@ export function StreamMovieView({ id }: { id: string }) {
     try {
       const data = await fetchMovie(id);
       setMovie(data);
+      void fetchSimilarMovies(id).then(({ results }) => {
+        setSuggestions((results || []).slice(0, 8).map((item) => ({
+          id: item.id,
+          title: item.title,
+          posterPath: item.poster_path,
+          year: item.release_date?.slice(0, 4),
+          href: `/stream/movie/${item.id}`,
+        })));
+      }).catch(() => setSuggestions([]));
       const saved = getPreferredStreamData(id, 'movie');
       const idx = saved?.serverIndex ?? 0;
       setServerIndex(idx >= 0 && idx < movieServers.length ? idx : 0);
@@ -98,16 +109,19 @@ export function StreamMovieView({ id }: { id: string }) {
           <ErrorState onRetry={load} />
         ) : (
           <>
-            <StreamFrame
-              embedUrl={embedUrl}
-              title={movie.title}
-              backdropPath={movie.backdrop_path}
-              posterPath={movie.poster_path}
-              mediaId={movie.id}
-              mediaType="movie"
-              releaseYear={movie.release_date?.slice(0, 4)}
-              backHref={`/movie/${id}`}
-            />
+            <div className="container-lm stream-page__watch-layout">
+              <StreamFrame
+                embedUrl={embedUrl}
+                title={movie.title}
+                backdropPath={movie.backdrop_path}
+                posterPath={movie.poster_path}
+                mediaId={movie.id}
+                mediaType="movie"
+                releaseYear={movie.release_date?.slice(0, 4)}
+                backHref={`/movie/${id}`}
+              />
+              <WatchSuggestions items={suggestions} />
+            </div>
 
             <div className="container-lm stream-page__stack">
               <header className="stream-page__header">

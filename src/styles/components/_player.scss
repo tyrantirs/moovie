@@ -65,6 +65,74 @@
   }
 }
 
+.stream-page__watch-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(230px, 290px);
+  align-items: start;
+  gap: var(--s-5);
+  padding-top: var(--s-5);
+
+  > .stream-frame { min-width: 0; padding: 0; background: transparent; }
+  > .stream-frame .stream-frame__stage { max-width: none; padding: 0; }
+}
+
+.watch-suggestions {
+  position: relative;
+  z-index: 1;
+  max-height: min(720px, calc(100vh - 120px));
+  overflow: auto;
+  padding: var(--s-4);
+  border: 1px solid var(--rule);
+  border-radius: var(--r-lg);
+  background: var(--ink-800);
+  scrollbar-color: var(--rule-strong) transparent;
+
+  &__heading {
+    margin-bottom: var(--s-3);
+    .eyebrow { margin: 0 0 0.2rem; color: var(--ember); }
+    h2 { margin: 0; color: var(--bone-50); font-family: var(--font-display); font-size: var(--fs-xl); }
+  }
+  &__list { display: flex; flex-direction: column; gap: 0.45rem; }
+  &__item {
+    display: flex;
+    align-items: center;
+    gap: 0.7rem;
+    min-width: 0;
+    padding: 0.5rem;
+    border: 1px solid transparent;
+    border-radius: var(--r-md);
+    color: inherit;
+    text-decoration: none;
+    transition: background-color var(--dur-fast), border-color var(--dur-fast);
+    &:hover { border-color: var(--rule); background: var(--surface-tint); }
+  }
+  &__poster {
+    display: grid;
+    flex: 0 0 48px;
+    aspect-ratio: 2 / 3;
+    place-items: center;
+    overflow: hidden;
+    border-radius: var(--r-sm);
+    background: var(--ink-900);
+    color: var(--bone-400);
+    img { width: 100%; height: 100%; object-fit: cover; }
+  }
+  &__copy { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 0.2rem; }
+  &__copy strong { overflow: hidden; color: var(--bone-100); font-size: var(--fs-xs); text-overflow: ellipsis; white-space: nowrap; }
+  &__copy > span { color: var(--bone-400); font-size: 0.7rem; }
+  &__arrow { color: var(--bone-500); }
+  &__empty { margin: 0; color: var(--bone-400); font-size: var(--fs-sm); }
+}
+
+@media (max-width: 900px) {
+  .stream-page__watch-layout { grid-template-columns: minmax(0, 1fr) 230px; gap: var(--s-3); }
+}
+
+@media (max-width: 680px) {
+  .stream-page__watch-layout { grid-template-columns: minmax(0, 1fr); }
+  .watch-suggestions { max-height: none; }
+}
+
 .server-accordion {
   background: var(--ink-800);
   border: 1px solid var(--rule);
