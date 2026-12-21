@@ -2,7 +2,6 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import { SiteHeader } from '@/components/navigation/SiteHeader';
 import { SiteFooter } from '@/components/navigation/SiteFooter';
 import { StreamFrame } from '@/components/player/StreamFrame';
@@ -33,14 +32,20 @@ export function StreamTVShowView({
   season: number;
   episode: number;
 }) {
-  const router = useRouter();
   const { setStream } = useMiniPlayer();
+  const [activeSeason, setActiveSeason] = useState(season);
+  const [activeEpisode, setActiveEpisode] = useState(episode);
   const [show, setShow] = useState<TVShowDetails | null>(null);
   const [episodes, setEpisodes] = useState<Episode[]>([]);
   const [serverIndex, setServerIndex] = useState(0);
   const [loading, setLoading] = useState(true);
   const [loadingEps, setLoadingEps] = useState(false);
   const [error, setError] = useState(false);
+
+  useEffect(() => {
+    setActiveSeason(season);
+    setActiveEpisode(episode);
+  }, [id, season, episode]);
 
   const loadShow = useCallback(async () => {
     setLoading(true);
@@ -70,14 +75,14 @@ export function StreamTVShowView({
   const loadSeason = useCallback(async () => {
     setLoadingEps(true);
     try {
-      const res = await fetchTvShowBySeason(id, season);
+      const res = await fetchTvShowBySeason(id, activeSeason);
       setEpisodes(res.episodes ?? []);
     } catch {
       setEpisodes([]);
     } finally {
       setLoadingEps(false);
     }
-  }, [id, season]);
+  }, [id, activeSeason]);
 
   useEffect(() => {
     loadShow();
@@ -85,11 +90,14 @@ export function StreamTVShowView({
 
   useEffect(() => {
     loadSeason();
-    saveLastWatchedMetaData(id, 'tv', { season, episode });
-  }, [id, season, episode, loadSeason]);
+  }, [loadSeason]);
 
-  const resume = getResumeTimestamp(id, 'tv', season, episode);
-  const embedUrl = buildStreamUrl(id, 'tv', serverIndex, season, episode, resume || undefined);
+  useEffect(() => {
+    saveLastWatchedMetaData(id, 'tv', { season: activeSeason, episode: activeEpisode });
+  }, [id, activeSeason, activeEpisode]);
+
+  const resume = getResumeTimestamp(id, 'tv', activeSeason, activeEpisode);
+  const embedUrl = buildStreamUrl(id, 'tv', serverIndex, activeSeason, activeEpisode, resume || undefined);
 
   useEffect(() => {
     if (!show) return;
@@ -100,19 +108,21 @@ export function StreamTVShowView({
       embedUrl,
       posterPath: show.poster_path,
       backdropPath: show.backdrop_path,
-      season,
-      episode,
-      returnHref: `/stream/tv-show/${id}/season/${season}/episode/${episode}`,
+      season: activeSeason,
+      episode: activeEpisode,
+      returnHref: `/stream/tv-show/${id}/season/${activeSeason}/episode/${activeEpisode}`,
     });
-  }, [show, id, season, episode, embedUrl, setStream]);
+  }, [show, id, activeSeason, activeEpisode, embedUrl, setStream]);
 
   const goTo = (s: number, e: number) => {
-    router.push(`/stream/tv-show/${id}/season/${s}/episode/${e}`);
+    setActiveSeason(s);
+    setActiveEpisode(e);
+    window.history.replaceState(null, '', `/stream/tv-show/${id}/season/${s}/episode/${e}`);
   };
 
-  const currentEp = episodes.find((e) => e.episode_number === episode);
-  const canPrev = episode > 1;
-  const canNext = episode < episodes.length;
+  const currentEp = episodes.find((e) => e.episode_number === activeEpisode);
+  const canPrev = activeEpisode > 1;
+  const canNext = activeEpisode < episodes.length;
 
   return (
     <>
@@ -126,7 +136,7 @@ export function StreamTVShowView({
           <Button
             variant="outline"
             size="sm"
-            to={`/watch-together?type=tv&id=${id}&season=${season}&episode=${episode}`}
+            to={`/watch-together?type=tv&id=${id}&season=${activeSeason}&episode=${activeEpisode}`}
           >
             Watch Together
           </Button>
@@ -142,27 +152,27 @@ export function StreamTVShowView({
           <>
             <StreamFrame
               embedUrl={embedUrl}
-              title={`${show.name} S${season}E${episode}`}
+              title={`${show.name} S${activeSeason}E${activeEpisode}`}
               backdropPath={show.backdrop_path}
               posterPath={show.poster_path}
               mediaId={show.id}
               mediaType="tv"
-              season={season}
-              episode={episode}
+              season={activeSeason}
+              episode={activeEpisode}
               backHref={`/tv-show/${id}`}
               canNextEpisode={canNext}
-              onNextEpisode={() => canNext && goTo(season, episode + 1)}
+              onNextEpisode={() => canNext && goTo(activeSeason, activeEpisode + 1)}
               seasons={show.seasons}
               episodes={episodes}
               episodesLoading={loadingEps}
               onSeasonChange={(nextSeason) => goTo(nextSeason, 1)}
-              onSelectEpisode={(nextEpisode) => goTo(season, nextEpisode)}
+              onSelectEpisode={(nextEpisode) => goTo(activeSeason, nextEpisode)}
             />
 
             <div className="container-lm stream-page__stack">
               <header className="stream-page__header">
                 <span className="eyebrow">
-                  Season {season} · Episode {String(episode).padStart(2, '0')}
+                  Season {activeSeason} · Episode {String(activeEpisode).padStart(2, '0')}
                 </span>
                 <h1 className="display">{show.name}</h1>
                 {currentEp && <p>{currentEp.name}</p>}
@@ -170,14 +180,14 @@ export function StreamTVShowView({
 
               <EpisodeNavigator
                 seasons={show.seasons}
-                currentSeason={season}
-                currentEpisode={episode}
+                currentSeason={activeSeason}
+                currentEpisode={activeEpisode}
                 episodes={episodes}
                 loading={loadingEps}
                 onSeasonChange={(s) => goTo(s, 1)}
-                onSelectEpisode={(e) => goTo(season, e)}
-                onPrevious={() => canPrev && goTo(season, episode - 1)}
-                onNext={() => canNext && goTo(season, episode + 1)}
+                onSelectEpisode={(e) => goTo(activeSeason, e)}
+                onPrevious={() => canPrev && goTo(activeSeason, activeEpisode - 1)}
+                onNext={() => canNext && goTo(activeSeason, activeEpisode + 1)}
                 canGoPrevious={canPrev}
                 canGoNext={canNext}
               />
@@ -185,16 +195,16 @@ export function StreamTVShowView({
               <CommentsSection
                 mediaId={show.id}
                 mediaType="tv"
-                season={season}
-                episode={episode}
+                season={activeSeason}
+                episode={activeEpisode}
               />
             </div>
 
             <UpNextDrawer
               episodes={episodes}
-              currentSeason={season}
-              currentEpisode={episode}
-              onSelectEpisode={(e) => goTo(season, e)}
+              currentSeason={activeSeason}
+              currentEpisode={activeEpisode}
+              onSelectEpisode={(e) => goTo(activeSeason, e)}
             />
           </>
         )}
