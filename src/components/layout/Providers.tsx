@@ -9,7 +9,6 @@ import { MiniPlayerProvider } from '@/context/MiniPlayerContext';
 import { WatchlistProvider } from '@/context/WatchlistContext';
 import { ToastContainer } from '@/components/feedback/ToastContainer';
 import { CommandPalette } from '@/components/navigation/CommandPalette';
-import { MiniPlayer } from '@/components/player/MiniPlayer';
 import { useReveal } from '@/hooks/useReveal';
 
 export function Providers({ children }: { children: React.ReactNode }) {
@@ -29,7 +28,6 @@ export function Providers({ children }: { children: React.ReactNode }) {
                   <span className="grain" aria-hidden="true" />
                   {children}
                   <CommandPalette />
-                  <MiniPlayer />
                   <ToastContainer />
                 </div>
               </MiniPlayerProvider>
