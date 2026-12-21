@@ -6,6 +6,7 @@ import { startProgressTracking } from '@/lib/progress';
 import { useAmbientColor } from '@/hooks/useAmbientColor';
 import { isMoovieServerUrl } from '@/lib/stream';
 import { MooviePlayer } from './MooviePlayer';
+import type { Episode, TVShowDetails } from '@/types/tmdb';
 
 interface StreamFrameProps {
   embedUrl: string;
@@ -20,6 +21,11 @@ interface StreamFrameProps {
   backHref?: string;
   canNextEpisode?: boolean;
   onNextEpisode?: () => void;
+  seasons?: TVShowDetails['seasons'];
+  episodes?: Episode[];
+  episodesLoading?: boolean;
+  onSeasonChange?: (season: number) => void;
+  onSelectEpisode?: (episode: number) => void;
 }
 
 const LOADING_MESSAGES = [
@@ -42,6 +48,11 @@ export function StreamFrame({
   backHref,
   canNextEpisode = false,
   onNextEpisode,
+  seasons,
+  episodes,
+  episodesLoading,
+  onSeasonChange,
+  onSelectEpisode,
 }: StreamFrameProps) {
   const useMooviePlayer = isMoovieServerUrl(embedUrl);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -104,6 +115,11 @@ export function StreamFrame({
               backHref={backHref}
               canNextEpisode={canNextEpisode}
               onNextEpisode={onNextEpisode}
+              seasons={seasons}
+              episodes={episodes}
+              episodesLoading={episodesLoading}
+              onSeasonChange={onSeasonChange}
+              onSelectEpisode={onSelectEpisode}
               onReady={() => setIsLoading(false)}
             />
           ) : (

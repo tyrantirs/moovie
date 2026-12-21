@@ -152,6 +152,11 @@ export function StreamTVShowView({
               backHref={`/tv-show/${id}`}
               canNextEpisode={canNext}
               onNextEpisode={() => canNext && goTo(season, episode + 1)}
+              seasons={show.seasons}
+              episodes={episodes}
+              episodesLoading={loadingEps}
+              onSeasonChange={(nextSeason) => goTo(nextSeason, 1)}
+              onSelectEpisode={(nextEpisode) => goTo(season, nextEpisode)}
             />
 
             <div className="container-lm stream-page__stack">

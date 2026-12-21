@@ -35,6 +35,7 @@ import {
 } from '@/lib/streamVtt';
 import { fetchPartnerStream, fetchRayquazaStream, type StreamSubtitleTrack } from '@/lib/stream';
 import type { PlayerControlId, SubtitleSettings } from '@/lib/settings';
+import type { Episode, TVShowDetails } from '@/types/tmdb';
 
 export interface MooviePlayerProps {
   title?: string;
@@ -49,6 +50,11 @@ export interface MooviePlayerProps {
   canNextEpisode?: boolean;
   onNextEpisode?: () => void;
   onOpenEpisodes?: () => void;
+  seasons?: TVShowDetails['seasons'];
+  episodes?: Episode[];
+  episodesLoading?: boolean;
+  onSeasonChange?: (season: number) => void;
+  onSelectEpisode?: (episode: number) => void;
   onReady?: () => void;
 }
 
@@ -216,6 +222,11 @@ export function MooviePlayer({
   canNextEpisode = false,
   onNextEpisode,
   onOpenEpisodes,
+  seasons = [],
+  episodes = [],
+  episodesLoading = false,
+  onSeasonChange,
+  onSelectEpisode,
   onReady,
 }: MooviePlayerProps) {
   const router = useRouter();
@@ -260,6 +271,7 @@ export function MooviePlayer({
   const [playbackRate, setPlaybackRate] = useState(1);
   const [subtitlesOn, setSubtitlesOn] = useState(settings.playback.autoEnableSubtitles);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [episodesOpen, setEpisodesOpen] = useState(false);
   const [settingsView, setSettingsView] = useState<'main' | 'server' | 'quality' | 'subtitles' | 'speed'>('main');
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [controlsVisible, setControlsVisible] = useState(true);
@@ -1145,12 +1157,8 @@ export function MooviePlayer({
         setSubtitlesOn((s) => !s);
         break;
       case 'episodes':
-        if (onOpenEpisodes) {
-          onOpenEpisodes();
-        } else {
-          const el = document.querySelector('.episode-navigator');
-          el?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        }
+        if (onOpenEpisodes) onOpenEpisodes();
+        else setEpisodesOpen((open) => !open);
         break;
       case 'settings':
         setSettingsOpen((o) => { if (!o) setSettingsView('main'); return !o; });
@@ -1577,6 +1585,40 @@ export function MooviePlayer({
         </div>
       )}
 
+      {mediaType === 'tv' && episodesOpen && (
+        <aside className="moovie-player__episode-panel" aria-label="Choose an episode" onClick={(e) => e.stopPropagation()}>
+          <header className="moovie-player__episode-head">
+            <div>
+              <span className="moovie-player__popover-label">NOW PLAYING</span>
+              <h2>{title}</h2>
+              <p>Season {season} · Episode {episode}</p>
+            </div>
+            <button type="button" className="moovie-player__popover-close" aria-label="Close episodes" onClick={() => setEpisodesOpen(false)}>×</button>
+          </header>
+          <div className="moovie-player__episode-tools">
+            <label className="moovie-player__episode-select-label" htmlFor="moovie-player-season">Season</label>
+            <select id="moovie-player-season" value={season} onChange={(e) => onSeasonChange?.(Number(e.target.value))}>
+              {seasons.filter((item) => item.season_number > 0).map((item) => <option key={item.id} value={item.season_number}>Season {item.season_number}</option>)}
+            </select>
+            <span>{episodes.findIndex((item) => item.episode_number === episode) + 1} / {episodes.length}</span>
+            <button type="button" aria-label="Previous episode" disabled={episode <= 1} onClick={() => onSelectEpisode?.(episode - 1)}>‹</button>
+            <button type="button" aria-label="Next episode" disabled={episode >= episodes.length} onClick={() => onSelectEpisode?.(episode + 1)}>›</button>
+          </div>
+          {episodesLoading ? <p className="moovie-player__episode-empty">Loading episodes…</p> : (
+            <ol className="moovie-player__episode-list">
+              {episodes.map((item) => (
+                <li key={item.id}>
+                  <button type="button" className={`moovie-player__episode-item ${item.episode_number === episode ? 'is-active' : ''}`} aria-current={item.episode_number === episode ? 'true' : undefined} onClick={() => { onSelectEpisode?.(item.episode_number); setEpisodesOpen(false); }}>
+                    <span className="moovie-player__episode-still">{item.still_path ? <img src={getWebImage(item.still_path, 'small')} alt="" /> : <span>EP {String(item.episode_number).padStart(2, '0')}</span>}</span>
+                    <span className="moovie-player__episode-copy"><strong>{item.episode_number}. {item.name || `Episode ${item.episode_number}`}</strong><small>{item.runtime ? `${item.runtime} min` : `Episode ${item.episode_number}`}{item.episode_number === episode ? ' · Now playing' : ''}</small></span>
+                  </button>
+                </li>
+              ))}
+            </ol>
+          )}
+        </aside>
+      )}
+
       {/* Bottom Bar — matches Settings -> Playback -> Your Player */}
       <div className="moovie-player__bar" onClick={(e) => e.stopPropagation()}>
         <div
@@ -1640,6 +1682,7 @@ export function MooviePlayer({
             const isActive =
               (ctrl.id === 'subtitles' && subtitlesOn) ||
               (ctrl.id === 'settings' && settingsOpen) ||
+              (ctrl.id === 'episodes' && episodesOpen) ||
               (ctrl.id === 'cast' && isCasting);
             const controlLabel =
               ctrl.id === 'cast'
