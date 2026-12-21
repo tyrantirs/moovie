@@ -1369,6 +1369,21 @@ export function MooviePlayer({
           aria-label="Player settings"
           onClick={(e) => e.stopPropagation()}
         >
+          <div className="moovie-player__popover-head">
+            <div>
+              <span className="moovie-player__popover-kicker">PLAYBACK</span>
+              <h2>Player settings</h2>
+            </div>
+            <button
+              type="button"
+              className="moovie-player__popover-close"
+              aria-label="Close player settings"
+              onClick={() => setSettingsOpen(false)}
+            >
+              ×
+            </button>
+          </div>
+
           <div className="moovie-player__popover-group">
             <span className="moovie-player__popover-label">Server</span>
             <div className="moovie-player__popover-pills">
@@ -1427,7 +1442,8 @@ export function MooviePlayer({
                 ))}
               </div>
             )}
-            <div className="moovie-player__sub-settings">
+            <details className="moovie-player__sub-settings">
+              <summary>Subtitle appearance and sync</summary>
               <label className="moovie-player__sub-row">
                 <span>Font</span>
                 <select
@@ -1535,7 +1551,7 @@ export function MooviePlayer({
                   </button>
                 </div>
               </div>
-            </div>
+            </details>
           </div>
 
           <div className="moovie-player__popover-group">

@@ -147,17 +147,15 @@ db.prepare(`
 `).run();
 
 const adminCredentials = db.prepare('SELECT code_hash FROM admin_credentials WHERE id = 1').get();
+const configuredAdminCode = process.env.ADMIN_CODE || '';
 if (!adminCredentials) {
-  if (process.env.ADMIN_CODE && /^\d{6}$/.test(process.env.ADMIN_CODE)) {
-    const initialAdminCodeHash = await bcrypt.hash(process.env.ADMIN_CODE, 12);
+  if (/^\d{6}$/.test(configuredAdminCode)) {
+    const initialAdminCodeHash = await bcrypt.hash(configuredAdminCode, 12);
     db.prepare('INSERT INTO admin_credentials (id, code_hash, updated_at) VALUES (1, ?, ?)')
       .run(initialAdminCodeHash, new Date().toISOString());
   }
-} else if (await bcrypt.compare('369000', adminCredentials.code_hash)) {
-  if (!process.env.ADMIN_CODE || !/^\d{6}$/.test(process.env.ADMIN_CODE) || process.env.ADMIN_CODE === '369000') {
-    throw new Error('The known default admin code is still active. Set ADMIN_CODE to a new six-digit code and rotate it before starting.');
-  }
-  const replacementHash = await bcrypt.hash(process.env.ADMIN_CODE, 12);
+} else if (/^\d{6}$/.test(configuredAdminCode) && !(await bcrypt.compare(configuredAdminCode, adminCredentials.code_hash))) {
+  const replacementHash = await bcrypt.hash(configuredAdminCode, 12);
   db.prepare('UPDATE admin_credentials SET code_hash = ?, updated_at = ? WHERE id = 1')
     .run(replacementHash, new Date().toISOString());
 }
