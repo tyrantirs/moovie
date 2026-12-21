@@ -737,6 +737,35 @@
   display: flex;
   flex-wrap: wrap;
   gap: 0.45rem;
+  margin-top: 0.7rem;
+}
+
+.wt-source-tabs {
+  display: inline-flex;
+  padding: 0.22rem;
+  gap: 0.2rem;
+  border: 1px solid var(--rule);
+  border-radius: var(--r-pill);
+  background: var(--ink-900);
+}
+
+.wt-source-tab {
+  padding: 0.42rem 0.9rem;
+  border: 0;
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--bone-300);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  cursor: pointer;
+  transition: all var(--dur-fast);
+
+  &:hover { color: var(--bone-50); }
+
+  &.is-active {
+    background: var(--surface-tint);
+    color: var(--bone-50);
+  }
 }
 
 .wt-server-pill {

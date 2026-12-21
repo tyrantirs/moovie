@@ -43,6 +43,7 @@ export interface MooviePlayerProps {
   posterPath?: string;
   mediaId: string | number;
   mediaType?: 'movie' | 'tv';
+  preferredServer?: 'arceus' | 'giratina';
   season?: number;
   episode?: number;
   releaseYear?: string;
@@ -215,6 +216,7 @@ export function MooviePlayer({
   posterPath = '',
   mediaId,
   mediaType = 'movie',
+  preferredServer = 'arceus',
   season = 1,
   episode = 1,
   releaseYear,
@@ -374,7 +376,7 @@ export function MooviePlayer({
     lastTimeRef.current = 0;
     setResolving(true);
     setVideoError(false);
-    setActiveServer('arceus');
+    setActiveServer(preferredServer);
     giratinaTriedRef.current = false;
     setIsBuffering(false);
     setIsPlaying(false);
@@ -397,6 +399,22 @@ export function MooviePlayer({
     const resumeAt = getResumeTimestamp(mediaId, mediaType, season, episode);
 
     async function loadStream() {
+      if (preferredServer === 'giratina') {
+        giratinaTriedRef.current = true;
+        const giratina = await fetchRayquazaStream(mediaId, mediaType, season, episode);
+        if (cancelled) return;
+        if (giratina.data?.success && giratina.data.streamUrl) {
+          if (resumeAt > 0) pendingResumeRef.current = { time: resumeAt, shouldPlay: !settings.playback.lowDataMode };
+          setStreamUrl(giratina.data.streamUrl);
+          setQualityOptions([]);
+          setActiveQualityLabel(giratina.data.quality || 'Auto');
+          setSubtitleTracks(giratina.data.subtitles || []);
+          setAssetBaseUrls(getStreamAssetBaseUrls(giratina.data.streamUrl, []));
+          return;
+        }
+        setVideoError(true);
+        return;
+      }
       const partner = await fetchPartnerStream(mediaId, mediaType, season, episode);
       if (cancelled) return;
       if (partner.data?.success && partner.data.streamUrl) {
@@ -488,7 +506,7 @@ export function MooviePlayer({
     return () => {
       cancelled = true;
     };
-  }, [mediaId, mediaType, season, episode, settings.playback.autoEnableSubtitles]);
+  }, [mediaId, mediaType, season, episode, preferredServer, settings.playback.autoEnableSubtitles]);
 
   useEffect(() => {
     if (assetBaseUrls.length === 0) return;

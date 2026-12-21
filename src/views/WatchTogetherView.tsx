@@ -12,7 +12,7 @@ import { fetchMovie } from '@/lib/api/movies';
 import { fetchTvShow } from '@/lib/api/tv';
 import { fetchMultiSearch } from '@/lib/api/search';
 import { getWebImage } from '@/lib/image';
-import { buildStreamUrl, getServers, isMoovieServerUrl } from '@/lib/stream';
+import { buildStreamUrl } from '@/lib/stream';
 import { MooviePlayer } from '@/components/player/MooviePlayer';
 import {
   addRoomMessage,
@@ -482,17 +482,18 @@ export function WatchTogetherView() {
     }
   };
 
-  const servers = useMemo(
-    () => (activeRoom ? getServers(activeRoom.mediaType) : []),
-    [activeRoom]
-  );
-
   const embedUrl = useMemo(() => {
     if (!activeRoom) return '';
+    if (activeRoom.serverIndex === 2) {
+      const path = activeRoom.mediaType === 'tv'
+        ? `/embed/tv/${activeRoom.mediaId}/${activeRoom.season}/${activeRoom.episode}`
+        : `/embed/movie/${activeRoom.mediaId}`;
+      return `https://player.vidgold.net${path}`;
+    }
     return buildStreamUrl(
       activeRoom.mediaId,
       activeRoom.mediaType,
-      activeRoom.serverIndex,
+      0,
       activeRoom.season,
       activeRoom.episode
     );
@@ -613,13 +614,15 @@ export function WatchTogetherView() {
                     />
                   )}
                   <div className="wt-player-frame">
-                    {isMoovieServerUrl(embedUrl) ? (
+                    {activeRoom.serverIndex !== 2 ? (
                       <MooviePlayer
+                        key={`${activeRoom.mediaId}-${activeRoom.mediaType}-${activeRoom.season}-${activeRoom.episode}-${activeRoom.serverIndex}`}
                         title={activeRoom.mediaTitle}
                         backdropPath={activeRoom.backdropPath}
                         posterPath={activeRoom.posterPath}
                         mediaId={activeRoom.mediaId}
                         mediaType={activeRoom.mediaType}
+                        preferredServer={activeRoom.serverIndex === 1 ? 'giratina' : 'arceus'}
                         season={activeRoom.season}
                         episode={activeRoom.episode}
                       />
@@ -703,20 +706,23 @@ export function WatchTogetherView() {
                   )}
 
                   <div className="wt-controls__servers">
-                    <span className="eyebrow wt-controls__servers-label">Servers</span>
-                    <div className="wt-server-list">
-                      {servers.map((srv, idx) => (
-                        <button
-                          key={srv.name}
-                          type="button"
-                          className={`wt-server-pill ${
-                            activeRoom.serverIndex === idx ? 'is-active' : ''
-                          }`}
-                          onClick={() => updateActiveRoom({ serverIndex: idx })}
-                        >
-                          {srv.name}
-                        </button>
-                      ))}
+                    <div className="wt-source-tabs" role="tablist" aria-label="Playback source">
+                      <button type="button" role="tab" aria-selected={activeRoom.serverIndex !== 2}
+                        className={`wt-source-tab ${activeRoom.serverIndex !== 2 ? 'is-active' : ''}`}
+                        onClick={() => updateActiveRoom({ serverIndex: 0 })}>Direct</button>
+                      <button type="button" role="tab" aria-selected={activeRoom.serverIndex === 2}
+                        className={`wt-source-tab ${activeRoom.serverIndex === 2 ? 'is-active' : ''}`}
+                        onClick={() => updateActiveRoom({ serverIndex: 2 })}>Embed</button>
+                    </div>
+                    <div className="wt-server-list" aria-label={activeRoom.serverIndex === 2 ? 'Embed provider' : 'Direct servers'}>
+                      {activeRoom.serverIndex === 2 ? (
+                        <button type="button" className="wt-server-pill is-active" onClick={() => setReloadKey((k) => k + 1)}>Vidgold</button>
+                      ) : (
+                        <>
+                          <button type="button" className={`wt-server-pill ${activeRoom.serverIndex === 0 ? 'is-active' : ''}`} onClick={() => updateActiveRoom({ serverIndex: 0 })}>Arceus</button>
+                          <button type="button" className={`wt-server-pill ${activeRoom.serverIndex === 1 ? 'is-active' : ''}`} onClick={() => updateActiveRoom({ serverIndex: 1 })}>Giratina</button>
+                        </>
+                      )}
                     </div>
                   </div>
                 </div>
