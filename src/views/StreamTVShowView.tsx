@@ -1,11 +1,12 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { SiteHeader } from '@/components/navigation/SiteHeader';
 import { SiteFooter } from '@/components/navigation/SiteFooter';
 import { StreamFrame } from '@/components/player/StreamFrame';
 import { WatchSuggestions, type WatchSuggestionItem } from '@/components/player/WatchSuggestions';
+import { PlayerSourceControls, type EmbedPlayerProvider } from '@/components/player/PlayerSourceControls';
 import { EpisodeNavigator } from '@/components/player/EpisodeNavigator';
 import { CommentsSection } from '@/components/player/CommentsSection';
 import { ArrowLeftLongIcon } from '@/components/svg/Icons';
@@ -14,6 +15,9 @@ import { ErrorState } from '@/components/feedback/ErrorState';
 import { fetchSimilarTvShows, fetchTvShow, fetchTvShowBySeason } from '@/lib/api/tv';
 import {
   buildStreamUrl,
+  buildVidgoldEmbedUrl,
+  buildVidmarioEmbedUrl,
+  buildVidriftEmbedUrl,
   getPreferredStreamData,
   saveLastWatchedMetaData,
   tvServers,
@@ -39,6 +43,9 @@ export function StreamTVShowView({
   const [show, setShow] = useState<TVShowDetails | null>(null);
   const [episodes, setEpisodes] = useState<Episode[]>([]);
   const [serverIndex, setServerIndex] = useState(0);
+  const [sourceMode, setSourceMode] = useState<'direct' | 'embed'>('direct');
+  const [directServer, setDirectServer] = useState<'arceus' | 'giratina'>('arceus');
+  const [embedProvider, setEmbedProvider] = useState<EmbedPlayerProvider>('vidgold');
   const [loading, setLoading] = useState(true);
   const [loadingEps, setLoadingEps] = useState(false);
   const [error, setError] = useState(false);
@@ -46,6 +53,7 @@ export function StreamTVShowView({
   const [suggestionPage, setSuggestionPage] = useState(1);
   const [suggestionsHasMore, setSuggestionsHasMore] = useState(false);
   const [suggestionsLoading, setSuggestionsLoading] = useState(false);
+  const suggestionRequest = useRef(0);
 
   useEffect(() => {
     setActiveSeason(season);
@@ -55,10 +63,15 @@ export function StreamTVShowView({
   const loadShow = useCallback(async () => {
     setLoading(true);
     setError(false);
+    const request = ++suggestionRequest.current;
+    setSuggestions([]);
+    setSuggestionsHasMore(false);
+    setSuggestionPage(1);
     try {
       const data = await fetchTvShow(id);
       setShow(data);
       void fetchSimilarTvShows(id).then(({ results, total_pages }) => {
+        if (request !== suggestionRequest.current) return;
         setSuggestionPage(1);
         setSuggestionsHasMore(total_pages > 1);
         setSuggestions(rankRecentRecommendations(results || []).map((item) => ({
@@ -68,7 +81,9 @@ export function StreamTVShowView({
           year: item.first_air_date?.slice(0, 4),
           href: `/stream/tv-show/${item.id}/season/1/episode/1`,
         })));
-      }).catch(() => setSuggestions([]));
+      }).catch(() => {
+        if (request === suggestionRequest.current) setSuggestions([]);
+      });
       const saved = getPreferredStreamData(id, 'tv');
       const idx = saved?.serverIndex ?? 0;
       setServerIndex(idx >= 0 && idx < tvServers.length ? idx : 0);
@@ -90,10 +105,12 @@ export function StreamTVShowView({
 
   const loadMoreSuggestions = useCallback(async () => {
     if (suggestionsLoading || !suggestionsHasMore) return;
+    const request = suggestionRequest.current;
     setSuggestionsLoading(true);
     try {
       const nextPage = suggestionPage + 1;
       const { results, total_pages } = await fetchSimilarTvShows(id, nextPage);
+      if (request !== suggestionRequest.current) return;
       setSuggestions((current) => [...current, ...rankRecentRecommendations(results || []).map((item) => ({
         id: item.id,
         title: item.name,
@@ -104,9 +121,9 @@ export function StreamTVShowView({
       setSuggestionPage(nextPage);
       setSuggestionsHasMore(nextPage < total_pages);
     } catch {
-      setSuggestionsHasMore(false);
+      if (request === suggestionRequest.current) setSuggestionsHasMore(false);
     } finally {
-      setSuggestionsLoading(false);
+      if (request === suggestionRequest.current) setSuggestionsLoading(false);
     }
   }, [id, suggestionPage, suggestionsHasMore, suggestionsLoading]);
 
@@ -136,6 +153,11 @@ export function StreamTVShowView({
 
   const resume = getResumeTimestamp(id, 'tv', activeSeason, activeEpisode);
   const embedUrl = buildStreamUrl(id, 'tv', serverIndex, activeSeason, activeEpisode, resume || undefined);
+  const externalEmbedUrl = embedProvider === 'vidgold'
+    ? buildVidgoldEmbedUrl(id, 'tv', activeSeason, activeEpisode)
+    : embedProvider === 'vidrift'
+      ? buildVidriftEmbedUrl(id, 'tv', activeSeason, activeEpisode)
+      : buildVidmarioEmbedUrl(id, 'tv', activeSeason, activeEpisode);
 
   useEffect(() => {
     if (!show) return;
@@ -189,24 +211,35 @@ export function StreamTVShowView({
         ) : (
           <>
             <div className="container-lm stream-page__watch-layout">
-              <StreamFrame
-                embedUrl={embedUrl}
-                title={`${show.name} S${activeSeason}E${activeEpisode}`}
-                backdropPath={show.backdrop_path}
-                posterPath={show.poster_path}
-                mediaId={show.id}
-                mediaType="tv"
-                season={activeSeason}
-                episode={activeEpisode}
-                backHref={`/tv-show/${id}`}
-                canNextEpisode={canNext}
-                onNextEpisode={() => canNext && goTo(activeSeason, activeEpisode + 1)}
-                seasons={show.seasons}
-                episodes={episodes}
-                episodesLoading={loadingEps}
-                onSeasonChange={(nextSeason) => goTo(nextSeason, 1)}
-                onSelectEpisode={(nextEpisode) => goTo(activeSeason, nextEpisode)}
-              />
+              <div className="stream-page__player-column">
+                {sourceMode === 'direct' ? (
+                  <StreamFrame
+                    key={`${directServer}-${activeSeason}-${activeEpisode}`}
+                    embedUrl={embedUrl}
+                    title={`${show.name} S${activeSeason}E${activeEpisode}`}
+                    backdropPath={show.backdrop_path}
+                    posterPath={show.poster_path}
+                    mediaId={show.id}
+                    mediaType="tv"
+                    preferredServer={directServer}
+                    season={activeSeason}
+                    episode={activeEpisode}
+                    backHref={`/tv-show/${id}`}
+                    canNextEpisode={canNext}
+                    onNextEpisode={() => canNext && goTo(activeSeason, activeEpisode + 1)}
+                    seasons={show.seasons}
+                    episodes={episodes}
+                    episodesLoading={loadingEps}
+                    onSeasonChange={(nextSeason) => goTo(nextSeason, 1)}
+                    onSelectEpisode={(nextEpisode) => goTo(activeSeason, nextEpisode)}
+                  />
+                ) : (
+                  <div className="stream-page__external-frame">
+                    <iframe className="stream-frame__external-iframe" src={externalEmbedUrl} title={`${show.name} S${activeSeason}E${activeEpisode} on ${embedProvider === 'vidgold' ? 'Vidgold' : embedProvider === 'vidrift' ? 'Vidrift' : 'VidMario'}`} allow="autoplay *; fullscreen *; encrypted-media *; picture-in-picture *" allowFullScreen referrerPolicy="strict-origin-when-cross-origin" />
+                  </div>
+                )}
+                <PlayerSourceControls mode={sourceMode} directServer={directServer} embedProvider={embedProvider} onModeChange={setSourceMode} onDirectServerChange={setDirectServer} onEmbedProviderChange={setEmbedProvider} />
+              </div>
               <WatchSuggestions items={suggestions} hasMore={suggestionsHasMore} loadingMore={suggestionsLoading} onLoadMore={loadMoreSuggestions} />
             </div>
 

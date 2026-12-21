@@ -15,6 +15,7 @@ interface StreamFrameProps {
   posterPath?: string;
   mediaId: string | number;
   mediaType?: 'movie' | 'tv';
+  preferredServer?: 'arceus' | 'giratina';
   season?: number;
   episode?: number;
   releaseYear?: string;
@@ -42,6 +43,7 @@ export function StreamFrame({
   posterPath = '',
   mediaId,
   mediaType = 'movie',
+  preferredServer = 'arceus',
   season = 0,
   episode = 0,
   releaseYear,
@@ -109,6 +111,7 @@ export function StreamFrame({
               posterPath={posterPath}
               mediaId={mediaId}
               mediaType={mediaType}
+              preferredServer={preferredServer}
               season={season || 1}
               episode={episode || 1}
               releaseYear={releaseYear}

@@ -12,8 +12,9 @@ import { fetchMovie } from '@/lib/api/movies';
 import { fetchTvShow } from '@/lib/api/tv';
 import { fetchMultiSearch } from '@/lib/api/search';
 import { getWebImage } from '@/lib/image';
-import { buildStreamUrl } from '@/lib/stream';
+import { buildStreamUrl, buildVidgoldEmbedUrl, buildVidmarioEmbedUrl, buildVidriftEmbedUrl } from '@/lib/stream';
 import { MooviePlayer } from '@/components/player/MooviePlayer';
+import { PlayerSourceControls, type EmbedPlayerProvider } from '@/components/player/PlayerSourceControls';
 import {
   addRoomMessage,
   createRoom,
@@ -75,10 +76,44 @@ export function WatchTogetherView() {
   const displayName = user?.name || 'Guest';
 
   useEffect(() => {
-    setRooms(getRooms());
+    const localRooms = getRooms();
+    setRooms(localRooms);
+
+    const hydrateRoomArtwork = async (items: WatchTogetherRoom[]) => {
+      const missingArt = items.filter((room) => !room.backdropPath && !room.posterPath);
+      if (!missingArt.length) return;
+      const artwork = await Promise.all(missingArt.map(async (room) => {
+        try {
+          const details = room.mediaType === 'movie'
+            ? await fetchMovie(room.mediaId)
+            : await fetchTvShow(room.mediaId);
+          return [room.id, { backdropPath: details.backdrop_path, posterPath: details.poster_path }] as const;
+        } catch {
+          return [room.id, null] as const;
+        }
+      }));
+      const byRoomId = new Map(artwork.filter(([, art]) => art).map(([roomId, art]) => [roomId, art!]));
+      if (byRoomId.size) {
+        setRooms((current) => current.map((room) => {
+          const art = byRoomId.get(room.id);
+          return art && !room.backdropPath && !room.posterPath ? { ...room, ...art } : room;
+        }));
+      }
+    };
+
+    void hydrateRoomArtwork(localRooms);
     apiRequest<{ rooms: WatchTogetherRoom[] }>('/api/rooms')
       .then((res) => {
-        if (Array.isArray(res.rooms)) setRooms(res.rooms);
+        if (Array.isArray(res.rooms)) {
+          const merged = new Map(localRooms.map((room) => [room.id.toUpperCase(), room]));
+          res.rooms.forEach((room) => {
+            const key = room.id.toUpperCase();
+            merged.set(key, { ...(merged.get(key) || {}), ...room });
+          });
+          const nextRooms = [...merged.values()];
+          setRooms(nextRooms);
+          void hydrateRoomArtwork(nextRooms);
+        }
       })
       .catch(() => {});
 
@@ -484,11 +519,11 @@ export function WatchTogetherView() {
 
   const embedUrl = useMemo(() => {
     if (!activeRoom) return '';
-    if (activeRoom.serverIndex === 2) {
-      const path = activeRoom.mediaType === 'tv'
-        ? `/embed/tv/${activeRoom.mediaId}/${activeRoom.season}/${activeRoom.episode}`
-        : `/embed/movie/${activeRoom.mediaId}`;
-      return `https://player.vidgold.net${path}`;
+    if (activeRoom.serverIndex >= 2) {
+      const provider = activeRoom.serverIndex === 3 ? 'vidrift' : activeRoom.serverIndex === 4 ? 'vidmario' : 'vidgold';
+      if (provider === 'vidrift') return buildVidriftEmbedUrl(activeRoom.mediaId, activeRoom.mediaType, activeRoom.season, activeRoom.episode);
+      if (provider === 'vidmario') return buildVidmarioEmbedUrl(activeRoom.mediaId, activeRoom.mediaType, activeRoom.season, activeRoom.episode);
+      return buildVidgoldEmbedUrl(activeRoom.mediaId, activeRoom.mediaType, activeRoom.season, activeRoom.episode);
     }
     return buildStreamUrl(
       activeRoom.mediaId,
@@ -614,7 +649,7 @@ export function WatchTogetherView() {
                     />
                   )}
                   <div className="wt-player-frame">
-                    {activeRoom.serverIndex !== 2 ? (
+                    {activeRoom.serverIndex < 2 ? (
                       <MooviePlayer
                         key={`${activeRoom.mediaId}-${activeRoom.mediaType}-${activeRoom.season}-${activeRoom.episode}-${activeRoom.serverIndex}`}
                         title={activeRoom.mediaTitle}
@@ -634,11 +669,20 @@ export function WatchTogetherView() {
                         className="wt-player-frame__iframe"
                         allow="autoplay *; fullscreen *; encrypted-media *; picture-in-picture *"
                         allowFullScreen
-                        referrerPolicy="origin"
+                        referrerPolicy="strict-origin-when-cross-origin"
                       />
                     )}
                   </div>
                 </div>
+
+                <PlayerSourceControls
+                  mode={activeRoom.serverIndex >= 2 ? 'embed' : 'direct'}
+                  directServer={activeRoom.serverIndex === 1 ? 'giratina' : 'arceus'}
+                  embedProvider={activeRoom.serverIndex === 3 ? 'vidrift' : activeRoom.serverIndex === 4 ? 'vidmario' : 'vidgold'}
+                  onModeChange={(mode) => updateActiveRoom({ serverIndex: mode === 'direct' ? 0 : 2 })}
+                  onDirectServerChange={(server) => updateActiveRoom({ serverIndex: server === 'arceus' ? 0 : 1 })}
+                  onEmbedProviderChange={(provider: EmbedPlayerProvider) => updateActiveRoom({ serverIndex: provider === 'vidgold' ? 2 : provider === 'vidrift' ? 3 : 4 })}
+                />
 
                 <div className="wt-controls">
                   <div className="wt-controls__now">
@@ -705,26 +749,6 @@ export function WatchTogetherView() {
                     </div>
                   )}
 
-                  <div className="wt-controls__servers">
-                    <div className="wt-source-tabs" role="tablist" aria-label="Playback source">
-                      <button type="button" role="tab" aria-selected={activeRoom.serverIndex !== 2}
-                        className={`wt-source-tab ${activeRoom.serverIndex !== 2 ? 'is-active' : ''}`}
-                        onClick={() => updateActiveRoom({ serverIndex: 0 })}>Direct</button>
-                      <button type="button" role="tab" aria-selected={activeRoom.serverIndex === 2}
-                        className={`wt-source-tab ${activeRoom.serverIndex === 2 ? 'is-active' : ''}`}
-                        onClick={() => updateActiveRoom({ serverIndex: 2 })}>Embed</button>
-                    </div>
-                    <div className="wt-server-list" aria-label={activeRoom.serverIndex === 2 ? 'Embed provider' : 'Direct servers'}>
-                      {activeRoom.serverIndex === 2 ? (
-                        <button type="button" className="wt-server-pill is-active" onClick={() => setReloadKey((k) => k + 1)}>Vidgold</button>
-                      ) : (
-                        <>
-                          <button type="button" className={`wt-server-pill ${activeRoom.serverIndex === 0 ? 'is-active' : ''}`} onClick={() => updateActiveRoom({ serverIndex: 0 })}>Arceus</button>
-                          <button type="button" className={`wt-server-pill ${activeRoom.serverIndex === 1 ? 'is-active' : ''}`} onClick={() => updateActiveRoom({ serverIndex: 1 })}>Giratina</button>
-                        </>
-                      )}
-                    </div>
-                  </div>
                 </div>
               </section>
 
@@ -882,6 +906,7 @@ export function WatchTogetherView() {
                           src={getWebImage(room.backdropPath || room.posterPath || '', 'medium')}
                           alt={room.mediaTitle}
                           className="wt-room-card__poster"
+                          loading="lazy"
                         />
                       ) : (
                         <div className="wt-room-card__placeholder" aria-hidden="true">

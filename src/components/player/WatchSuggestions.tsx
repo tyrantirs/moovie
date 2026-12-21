@@ -10,6 +10,7 @@ export interface WatchSuggestionItem {
   posterPath?: string | null;
   year?: string;
   href: string;
+  section?: string;
 }
 
 export function WatchSuggestions({ items, hasMore = false, loadingMore = false, onLoadMore }: {
@@ -30,16 +31,21 @@ export function WatchSuggestions({ items, hasMore = false, loadingMore = false, 
       </div>
       {items.length ? (
         <div className="watch-suggestions__list">
-          {items.map((item) => (
-            <Link key={item.id} href={item.href} className="watch-suggestions__item">
-              <span className="watch-suggestions__poster">
-                {item.posterPath ? <img src={getWebImage(item.posterPath, 'small')} alt="" loading="lazy" /> : <span aria-hidden="true">M</span>}
-              </span>
-              <span className="watch-suggestions__copy">
-                <strong>{item.title}</strong>
-                {item.year && <span>{item.year}</span>}
-              </span>
-            </Link>
+          {items.map((item, index) => (
+            <React.Fragment key={item.id}>
+              {item.section && item.section !== items[index - 1]?.section && (
+                <h3 className="watch-suggestions__section">{item.section}</h3>
+              )}
+              <Link href={item.href} className="watch-suggestions__item">
+                <span className="watch-suggestions__poster">
+                  {item.posterPath ? <img src={getWebImage(item.posterPath, 'small')} alt="" loading="lazy" /> : <span aria-hidden="true">M</span>}
+                </span>
+                <span className="watch-suggestions__copy">
+                  <strong>{item.title}</strong>
+                  {item.year && <span>{item.year}</span>}
+                </span>
+              </Link>
+            </React.Fragment>
           ))}
         </div>
       ) : <p className="watch-suggestions__empty">{loadingMore ? 'Loading suggestions…' : 'No suggestions available right now.'}</p>}

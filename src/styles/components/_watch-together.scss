@@ -189,7 +189,8 @@
 
 .wt-rooms-grid {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr));
+  align-items: stretch;
   gap: var(--s-3);
 }
 
@@ -210,6 +211,7 @@
   &__media {
     aspect-ratio: 16 / 9;
     width: 100%;
+    flex: 0 0 auto;
     background: var(--ink-850);
     overflow: hidden;
   }
@@ -242,6 +244,7 @@
   }
 
   &__title {
+    margin: 0;
     font-family: var(--font-ui);
     font-size: var(--fs-sm);
     color: var(--bone-50);
@@ -259,7 +262,7 @@
     margin-bottom: 0;
   }
 
-  &__badges { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; color: var(--bone-400); font-size: .64rem; }
+  &__badges { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; color: var(--bone-400); font-size: .64rem; > span:not(.wt-room-card__live) { padding: .18rem .42rem; border: 1px solid var(--rule); border-radius: var(--r-pill); background: rgba(255, 255, 255, 0.025); } }
   &__live { display: inline-flex; align-items: center; gap: .25rem; color: var(--ember); font: 600 .62rem var(--font-mono); i { width: 6px; height: 6px; border-radius: 50%; background: var(--ember); } &.is-paused { color: var(--bone-400); i { background: var(--bone-400); } } }
   &__host { color: var(--bone-400); font-size: var(--fs-xs); strong { color: var(--bone-200); font-weight: 500; } }
 }

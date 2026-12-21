@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import { SeasonPicker } from '@/components/player/SeasonPicker';
 import type { Episode, TVShowDetails } from '@/types/tmdb';
 
 interface EpisodeNavigatorProps {
@@ -30,8 +31,6 @@ export function EpisodeNavigator({
   canGoPrevious,
   canGoNext,
 }: EpisodeNavigatorProps) {
-  const availableSeasons = seasons.filter((s) => s.season_number > 0);
-
   return (
     <section className="episode-navigator">
       <header className="episode-navigator__head">
@@ -71,23 +70,8 @@ export function EpisodeNavigator({
       </header>
 
       <div className="episode-navigator__season">
-        <label className="meta episode-navigator__label" htmlFor="ep-nav-season">
-          Season
-        </label>
-        <div className="episode-navigator__select">
-          <select
-            id="ep-nav-season"
-            value={currentSeason}
-            onChange={(e) => onSeasonChange(Number(e.target.value))}
-          >
-            {availableSeasons.map((season) => (
-              <option key={season.id} value={season.season_number}>
-                Season {season.season_number}
-                {season.episode_count ? ` · ${season.episode_count} episodes` : ''}
-              </option>
-            ))}
-          </select>
-        </div>
+        <span className="meta episode-navigator__label">Season</span>
+        <SeasonPicker seasons={seasons} currentSeason={currentSeason} onSeasonChange={onSeasonChange} />
       </div>
 
       {loading ? (

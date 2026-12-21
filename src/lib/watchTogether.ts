@@ -108,7 +108,14 @@ export function getRooms(): WatchTogetherRoom[] {
     writeStorage(ROOMS_KEY, DEFAULT_ROOMS);
     return DEFAULT_ROOMS;
   }
-  return rooms;
+  if (DEFAULT_ROOMS.every((fallback) => rooms.some((room) => room.id.toUpperCase() === fallback.id.toUpperCase()))) {
+    return rooms;
+  }
+  const merged = [...rooms, ...DEFAULT_ROOMS.filter((fallback) =>
+    !rooms.some((room) => room.id.toUpperCase() === fallback.id.toUpperCase())
+  )];
+  writeStorage(ROOMS_KEY, merged);
+  return merged;
 }
 
 export function getRoomById(roomId: string): WatchTogetherRoom | null {

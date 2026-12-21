@@ -8,6 +8,7 @@ import { createCloudflareFragmentLoader } from '@/lib/hlsCloudflareLoader';
 import { useSettings } from '@/context/SettingsContext';
 import { useToast } from '@/context/ToastContext';
 import { getWebImage } from '@/lib/image';
+import { SeasonPicker } from '@/components/player/SeasonPicker';
 import { getResumeTimestamp, saveProgress } from '@/lib/progress';
 import {
   configureNativeCasting,
@@ -274,6 +275,8 @@ export function MooviePlayer({
   const [subtitlesOn, setSubtitlesOn] = useState(settings.playback.autoEnableSubtitles);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [episodesOpen, setEpisodesOpen] = useState(false);
+  const episodeTriggerRef = useRef<HTMLButtonElement>(null);
+  const activeEpisodeRef = useRef<HTMLButtonElement>(null);
   const [settingsView, setSettingsView] = useState<'main' | 'server' | 'quality' | 'subtitles' | 'speed'>('main');
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [controlsVisible, setControlsVisible] = useState(true);
@@ -1112,6 +1115,14 @@ export function MooviePlayer({
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     const target = e.target as HTMLElement;
+    if (target.closest('.moovie-player__episode-panel')) {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setEpisodesOpen(false);
+        episodeTriggerRef.current?.focus();
+      }
+      return;
+    }
     if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA') return;
 
     switch (e.key) {
@@ -1189,6 +1200,10 @@ export function MooviePlayer({
         break;
     }
   };
+
+  useEffect(() => {
+    if (episodesOpen) activeEpisodeRef.current?.focus();
+  }, [episodesOpen]);
 
   const progressPercent = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
 
@@ -1604,31 +1619,27 @@ export function MooviePlayer({
       )}
 
       {mediaType === 'tv' && episodesOpen && (
-        <aside className="moovie-player__episode-panel" aria-label="Choose an episode" onClick={(e) => e.stopPropagation()}>
-          <header className="moovie-player__episode-head">
-            <div>
-              <span className="moovie-player__popover-label">NOW PLAYING</span>
-              <h2>{title}</h2>
-              <p>Season {season} · Episode {episode}</p>
-            </div>
-            <button type="button" className="moovie-player__popover-close" aria-label="Close episodes" onClick={() => setEpisodesOpen(false)}>×</button>
-          </header>
+        <aside className="moovie-player__episode-panel" aria-label="Episodes" onClick={(e) => e.stopPropagation()}>
           <div className="moovie-player__episode-tools">
-            <label className="moovie-player__episode-select-label" htmlFor="moovie-player-season">Season</label>
-            <select id="moovie-player-season" value={season} onChange={(e) => onSeasonChange?.(Number(e.target.value))}>
-              {seasons.filter((item) => item.season_number > 0).map((item) => <option key={item.id} value={item.season_number}>Season {item.season_number}</option>)}
-            </select>
+            <SeasonPicker seasons={seasons} currentSeason={season} onSeasonChange={(value) => onSeasonChange?.(value)} />
             <span>{episodes.findIndex((item) => item.episode_number === episode) + 1} / {episodes.length}</span>
             <button type="button" aria-label="Previous episode" disabled={episode <= 1} onClick={() => onSelectEpisode?.(episode - 1)}>‹</button>
             <button type="button" aria-label="Next episode" disabled={episode >= episodes.length} onClick={() => onSelectEpisode?.(episode + 1)}>›</button>
           </div>
           {episodesLoading ? <p className="moovie-player__episode-empty">Loading episodes…</p> : (
-            <ol className="moovie-player__episode-list">
+            <ol className="moovie-player__episode-list" onKeyDown={(e) => {
+              if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
+              e.preventDefault();
+              const buttons = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('.moovie-player__episode-item'));
+              const currentIndex = buttons.indexOf(document.activeElement as HTMLButtonElement);
+              const nextIndex = e.key === 'Home' ? 0 : e.key === 'End' ? buttons.length - 1 : Math.max(0, Math.min(buttons.length - 1, currentIndex + (e.key === 'ArrowDown' ? 1 : -1)));
+              buttons[nextIndex]?.focus();
+            }}>
               {episodes.map((item) => (
                 <li key={item.id}>
-                  <button type="button" className={`moovie-player__episode-item ${item.episode_number === episode ? 'is-active' : ''}`} aria-current={item.episode_number === episode ? 'true' : undefined} onClick={() => { onSelectEpisode?.(item.episode_number); setEpisodesOpen(false); }}>
+                  <button ref={item.episode_number === episode ? activeEpisodeRef : undefined} type="button" tabIndex={item.episode_number === episode ? 0 : -1} className={`moovie-player__episode-item ${item.episode_number === episode ? 'is-active' : ''}`} aria-current={item.episode_number === episode ? 'true' : undefined} onClick={() => { onSelectEpisode?.(item.episode_number); setEpisodesOpen(false); episodeTriggerRef.current?.focus(); }}>
                     <span className="moovie-player__episode-still">{item.still_path ? <img src={getWebImage(item.still_path, 'small')} alt="" /> : <span>EP {String(item.episode_number).padStart(2, '0')}</span>}</span>
-                    <span className="moovie-player__episode-copy"><strong>{item.episode_number}. {item.name || `Episode ${item.episode_number}`}</strong><small>{item.runtime ? `${item.runtime} min` : `Episode ${item.episode_number}`}{item.episode_number === episode ? ' · Now playing' : ''}</small></span>
+                    <span className="moovie-player__episode-copy"><strong>{item.episode_number}. {item.name || `Episode ${item.episode_number}`}</strong><small>{item.runtime ? `${item.runtime} min` : `Episode ${item.episode_number}`}</small></span>
                   </button>
                 </li>
               ))}
@@ -1714,6 +1725,7 @@ export function MooviePlayer({
             return (
               <React.Fragment key={ctrl.id}>
                 <button
+                  ref={ctrl.id === 'episodes' ? episodeTriggerRef : undefined}
                   type="button"
                   className={`moovie-player__btn ${isActive ? 'is-active' : ''}`}
                   title={controlLabel}

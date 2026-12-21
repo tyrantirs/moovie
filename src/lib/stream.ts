@@ -289,3 +289,39 @@ export function buildStreamUrl(
 
   return url;
 }
+
+export function buildVidgoldEmbedUrl(
+  mediaId: string | number,
+  type: 'movie' | 'tv' = 'movie',
+  season = 1,
+  episode = 1
+): string {
+  const id = encodeURIComponent(String(mediaId));
+  return type === 'movie'
+    ? `https://player.vidgold.net/embed/movie/${id}`
+    : `https://player.vidgold.net/embed/tv/${id}/${Math.max(1, season)}/${Math.max(1, episode)}`;
+}
+
+export function buildVidriftEmbedUrl(
+  mediaId: string | number,
+  type: 'movie' | 'tv' = 'movie',
+  season = 1,
+  episode = 1
+): string {
+  const id = encodeURIComponent(String(mediaId));
+  return type === 'movie'
+    ? `https://embed.vidrift.net/embed/movie/${id}`
+    : `https://embed.vidrift.net/embed/tv/${id}/${Math.max(1, season)}/${Math.max(1, episode)}`;
+}
+
+export function buildVidmarioEmbedUrl(
+  mediaId: string | number,
+  type: 'movie' | 'tv' = 'movie',
+  season = 1,
+  episode = 1
+): string {
+  const id = encodeURIComponent(String(mediaId));
+  return type === 'movie'
+    ? `https://player.vidmario.net/embed/movie/${id}`
+    : `https://player.vidmario.net/embed/tv/${id}/${Math.max(1, season)}/${Math.max(1, episode)}`;
+}

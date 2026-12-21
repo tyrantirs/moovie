@@ -6,6 +6,15 @@ type Recommendation = {
   popularity?: number;
 };
 
+/** Drop loose TMDB matches that share only a broad genre with the current movie. */
+export function filterRelatedMovies<T extends { genre_ids?: number[] }>(items: T[], sourceGenreIds: number[]): T[] {
+  if (sourceGenreIds.length < 2) return items;
+  const sourceGenres = new Set(sourceGenreIds);
+  return items.filter((item) =>
+    (item.genre_ids || []).filter((genreId) => sourceGenres.has(genreId)).length >= 2
+  );
+}
+
 /** Favor recent, well-reviewed titles while retaining TMDB's similarity pool. */
 export function rankRecentRecommendations<T extends Recommendation>(items: T[]): T[] {
   const dated = items.filter((item) => item.release_date || item.first_air_date);

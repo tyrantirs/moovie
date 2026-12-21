@@ -3,6 +3,7 @@ import type {
   MovieCredit,
   MovieDetails,
   MovieImages,
+  Movie,
   MovieResponse,
   MovieVideo,
 } from '@/types/tmdb';
@@ -48,6 +49,32 @@ export async function fetchSimilarMovies(id: string, page = 1): Promise<MovieRes
   const res = await tmdbClient.get<MovieResponse>(
     `3/movie/${id}/similar?language=en-US&page=${page}`
   );
+  return res.data;
+}
+
+export async function fetchRecommendedMovies(id: string, page = 1): Promise<MovieResponse> {
+  const res = await tmdbClient.get<MovieResponse>(`3/movie/${id}/recommendations?language=en-US&page=${page}`);
+  return res.data;
+}
+
+export async function fetchMovieKeywords(id: string): Promise<{ keywords: Array<{ id: number; name: string }> }> {
+  const res = await tmdbClient.get<{ keywords: Array<{ id: number; name: string }> }>(`3/movie/${id}/keywords`);
+  return res.data;
+}
+
+export async function fetchMoviesByKeywords(keywordIds: number[]): Promise<Movie[]> {
+  if (!keywordIds.length) return [];
+  const res = await tmdbClient.get<MovieResponse>(`3/discover/movie?with_keywords=${keywordIds.join('|')}&sort_by=popularity.desc&include_adult=false&language=en-US&page=1`);
+  return res.data.results ?? [];
+}
+
+export async function fetchPersonMovieCredits(id: number): Promise<{ cast: Movie[]; crew: Array<Movie & { job?: string }> }> {
+  const res = await tmdbClient.get<{ cast: Movie[]; crew: Array<Movie & { job?: string }> }>(`3/person/${id}/movie_credits?language=en-US`);
+  return res.data;
+}
+
+export async function fetchMovieCollection(id: number): Promise<{ parts: Movie[] }> {
+  const res = await tmdbClient.get<{ parts: Movie[] }>(`3/collection/${id}?language=en-US`);
   return res.data;
 }
 
