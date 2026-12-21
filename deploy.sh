@@ -17,6 +17,12 @@ LOG_FILE="/var/log/moovie-deploy.log"
   npm ci
   npm run build
 
+  install -m 0644 "$APP_DIR/ops/anubis/moovie.env" /etc/anubis/moovie.env
+  install -m 0644 "$APP_DIR/ops/anubis/moovie.botPolicies.yaml" /etc/anubis/moovie.botPolicies.yaml
+  systemctl enable anubis@moovie
+  systemctl restart anubis@moovie
+
+  install -m 0644 "$APP_DIR/ops/nginx/moovie.conf" /etc/nginx/sites-available/moovie
   install -m 0644 "$APP_DIR/ops/nginx/fastcdn.hahaevilcraft.site.conf" \
     /etc/nginx/sites-available/fastcdn.hahaevilcraft.site
   nginx -t
