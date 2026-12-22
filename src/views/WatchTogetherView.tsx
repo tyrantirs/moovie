@@ -601,6 +601,13 @@ export function WatchTogetherView() {
                 >
                   {showMediaPicker ? 'Close' : 'Change Title'}
                 </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void updateActiveRoom({ isPublic: !activeRoom.isPublic })}
+                >
+                  {activeRoom.isPublic ? 'Make Private' : 'Make Public'}
+                </Button>
                 <Button variant="primary" size="sm" onClick={handleCopyInvite}>
                   Copy Invite
                 </Button>

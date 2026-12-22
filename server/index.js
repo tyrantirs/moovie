@@ -1188,6 +1188,7 @@ app.patch('/api/rooms/:id', requireAuth, rateLimit({ windowMs: 60_000, max: 30 }
 
   const next = {
     title: req.body?.title !== undefined ? String(req.body.title) : existing.title,
+    isPublic: req.body?.isPublic !== undefined ? (req.body.isPublic ? 1 : 0) : existing.is_public,
     mediaType: req.body?.mediaType !== undefined ? String(req.body.mediaType) : existing.media_type,
     mediaId: req.body?.mediaId !== undefined ? String(req.body.mediaId) : existing.media_id,
     mediaTitle: req.body?.mediaTitle !== undefined ? String(req.body.mediaTitle) : existing.media_title,
@@ -1201,12 +1202,13 @@ app.patch('/api/rooms/:id', requireAuth, rateLimit({ windowMs: 60_000, max: 30 }
 
   db.prepare(`
     UPDATE wt_rooms SET
-      title = ?, media_type = ?, media_id = ?, media_title = ?,
+      title = ?, is_public = ?, media_type = ?, media_id = ?, media_title = ?,
       poster_path = ?, backdrop_path = ?, season = ?, episode = ?,
       server_index = ?, playback_state = ?, updated_at = ?
     WHERE id = ?
   `).run(
     next.title,
+    next.isPublic,
     next.mediaType,
     next.mediaId,
     next.mediaTitle,
