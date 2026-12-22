@@ -8,6 +8,7 @@ import { useCommandPalette } from '@/context/CommandPaletteContext';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
 import { CommunityChat } from '@/components/chat/CommunityChat';
+import { WatchTogetherIcon } from '@/components/svg/Icons';
 import { fetchMultiSearch } from '@/lib/api/search';
 
 interface NavItem {
@@ -424,6 +425,15 @@ export function SiteHeader() {
           <span>{item.label}</span>
         </Link>
       ))}
+      <Link
+        href="/watch-together"
+        className={`mobile-bottom-nav__link ${pathname.startsWith('/watch-together') ? 'is-active' : ''}`}
+        aria-current={pathname.startsWith('/watch-together') ? 'page' : undefined}
+        aria-label="Watch Together"
+      >
+        <WatchTogetherIcon size={21} />
+        <span>W2G</span>
+      </Link>
       <button type="button" className={`mobile-bottom-nav__link ${mobileSearchOpen ? 'is-active' : ''}`} onClick={openMobileSearchSafely} onMouseEnter={openMobileSearchSafely} onFocus={openMobileSearchSafely} aria-label="Search" aria-expanded={mobileSearchOpen}>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <circle cx="10.8" cy="10.8" r="6.8" />
