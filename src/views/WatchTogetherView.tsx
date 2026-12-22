@@ -911,15 +911,13 @@ export function WatchTogetherView() {
                       )}
                     </div>
                     <div className="wt-room-card__body">
-                      <div className="wt-room-card__badges"><span className={`wt-room-card__live ${room.playbackState === 'paused' ? 'is-paused' : ''}`}><i /> {room.playbackState === 'playing' ? 'LIVE' : 'PAUSED'}</span><span>{room.isPublic ? 'Public room' : 'Invite only'}</span><span>{room.mediaType === 'tv' ? 'Series' : 'Movie'}</span></div>
+                      <div className="wt-room-card__badges"><span className={`wt-room-card__live ${room.playbackState === 'paused' ? 'is-paused' : ''}`}><i /> {room.playbackState === 'playing' ? 'LIVE' : 'PAUSED'}</span></div>
                       <h2 className="wt-room-card__title">{room.mediaTitle}</h2>
-                      <p className="wt-room-card__meta">
-                        <span>
-                          {room.mediaType === 'tv'
-                            ? `TV · S${room.season} E${room.episode}`
-                            : 'Movie'}
-                        </span>
-                      </p>
+                      {room.mediaType === 'tv' && (
+                        <p className="wt-room-card__meta">
+                          <span>S{room.season} E{room.episode}</span>
+                        </p>
+                      )}
                       <p className="wt-room-card__host">Hosted by <strong>{room.hostName}</strong></p>
                       <Button
                         variant="primary"
