@@ -690,14 +690,16 @@ export function WatchTogetherView() {
                   </div>
                 </div>
 
-                <PlayerSourceControls
-                  mode={activeRoom.serverIndex >= 2 ? 'embed' : 'direct'}
-                  directServer={activeRoom.serverIndex === 1 ? 'giratina' : 'arceus'}
-                  embedProvider={activeRoom.serverIndex === 3 ? 'vidrift' : activeRoom.serverIndex === 4 ? 'vidmario' : 'vidgold'}
-                  onModeChange={(mode) => updateActiveRoom({ serverIndex: mode === 'direct' ? 0 : 2 })}
-                  onDirectServerChange={(server) => updateActiveRoom({ serverIndex: server === 'arceus' ? 0 : 1 })}
-                  onEmbedProviderChange={(provider: EmbedPlayerProvider) => updateActiveRoom({ serverIndex: provider === 'vidgold' ? 2 : provider === 'vidrift' ? 3 : 4 })}
-                />
+                <div className="wt-source-controls-desktop">
+                  <PlayerSourceControls
+                    mode={activeRoom.serverIndex >= 2 ? 'embed' : 'direct'}
+                    directServer={activeRoom.serverIndex === 1 ? 'giratina' : 'arceus'}
+                    embedProvider={activeRoom.serverIndex === 3 ? 'vidrift' : activeRoom.serverIndex === 4 ? 'vidmario' : 'vidgold'}
+                    onModeChange={(mode) => updateActiveRoom({ serverIndex: mode === 'direct' ? 0 : 2 })}
+                    onDirectServerChange={(server) => updateActiveRoom({ serverIndex: server === 'arceus' ? 0 : 1 })}
+                    onEmbedProviderChange={(provider: EmbedPlayerProvider) => updateActiveRoom({ serverIndex: provider === 'vidgold' ? 2 : provider === 'vidrift' ? 3 : 4 })}
+                  />
+                </div>
 
                 <div className="wt-controls">
                   <div className="wt-controls__now">
@@ -768,6 +770,16 @@ export function WatchTogetherView() {
               </section>
 
               <aside className="wt-chat" aria-label="Room chat">
+                <div className="wt-source-controls-mobile">
+                  <PlayerSourceControls
+                    mode={activeRoom.serverIndex >= 2 ? 'embed' : 'direct'}
+                    directServer={activeRoom.serverIndex === 1 ? 'giratina' : 'arceus'}
+                    embedProvider={activeRoom.serverIndex === 3 ? 'vidrift' : activeRoom.serverIndex === 4 ? 'vidmario' : 'vidgold'}
+                    onModeChange={(mode) => updateActiveRoom({ serverIndex: mode === 'direct' ? 0 : 2 })}
+                    onDirectServerChange={(server) => updateActiveRoom({ serverIndex: server === 'arceus' ? 0 : 1 })}
+                    onEmbedProviderChange={(provider: EmbedPlayerProvider) => updateActiveRoom({ serverIndex: provider === 'vidgold' ? 2 : provider === 'vidrift' ? 3 : 4 })}
+                  />
+                </div>
                 <div className="wt-chat__header">
                   <span className="wt-chat__title">Live Chat</span>
                   <WatchTogetherAudioCall roomId={activeRoom.id} displayName={displayName} />
