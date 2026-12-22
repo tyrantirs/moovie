@@ -18,7 +18,7 @@ interface ReviewsPullQuoteProps {
 
 export function ReviewsPullQuote({
   reviews,
-  title = 'Pressed into print',
+  title = '',
   eyebrow = 'The Critics',
   maxLength = 360,
   ariaLabel = 'Critical reviews',
@@ -50,7 +50,7 @@ export function ReviewsPullQuote({
     <section className="reviews" aria-label={ariaLabel}>
       <header className="reviews__head">
         {eyebrow && <p className="eyebrow reviews__eyebrow">{eyebrow}</p>}
-        <h2 className="reviews__title display">{title}</h2>
+        {title && <h2 className="reviews__title display">{title}</h2>}
       </header>
 
       <ul className="reviews__list" role="list">

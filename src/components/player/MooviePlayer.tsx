@@ -96,6 +96,24 @@ const BUFFERING_MESSAGES = [
   'Easy there, speedster — the pixels are sprinting to catch up.',
   'Don’t touch that dial, the good part is still loading.',
   'One moment — even the projector needs a dramatic pause.',
+  'The frame is catching its breath. We’ll be right back.',
+  'A few pixels are taking the scenic route.',
+  'Cue the dramatic pause while the stream catches up.',
+  'The next scene is making an entrance.',
+  'Almost there — the reel is turning.',
+  'Just a moment while the picture settles in.',
+];
+const MOBILE_BUFFERING_MESSAGES = [
+  'Hold on…',
+  'Just buffering…',
+  'Almost ready…',
+  'Loading…',
+  'One moment…',
+  'Getting things ready…',
+  'Finding the next frame…',
+  'Starting soon…',
+  'Nearly there…',
+  'Settling in…',
 ];
 
 function isTimeBuffered(video: HTMLVideoElement, time: number): boolean {
@@ -191,11 +209,8 @@ function PlayerControlIcon({
       return SETTINGS_ICON;
     case 'cast':
       return (
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" width="16" height="16">
-          <path d="M2 8V6a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-6" />
-          <path d="M2 12a9 9 0 0 1 8 8" />
-          <path d="M2 16a5 5 0 0 1 4 4" />
-          <line x1="2" x2="2.01" y1="20" y2="20" />
+        <svg viewBox="0 0 24 24" fill="currentColor" width="18" height="18" aria-hidden="true">
+          <path d="M21 3H3a2 2 0 0 0-2 2v3h2V5h18v14h-7v2h7a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2ZM1 12v2a8 8 0 0 1 8 8h2A10 10 0 0 0 1 12Zm0 5v5h5a5 5 0 0 0-5-5Zm0-10v2a13 13 0 0 1 13 13h2A15 15 0 0 0 1 7Z" />
         </svg>
       );
     case 'fullscreen':
@@ -1206,6 +1221,12 @@ export function MooviePlayer({
   }, [episodesOpen]);
 
   const progressPercent = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
+  const castControl = visibleControls.find((ctrl) => ctrl.id === 'cast');
+  const castControlLabel = castBusy
+    ? 'Connecting to Cast…'
+    : castSessionActive
+      ? 'Stop casting'
+      : 'Cast / AirPlay';
 
   return (
     <div
@@ -1370,6 +1391,9 @@ export function MooviePlayer({
             <p className="moovie-player__buffering-text">
               {BUFFERING_MESSAGES[bufferingMsgIndex]}
             </p>
+            <p className="moovie-player__buffering-text moovie-player__buffering-text--mobile">
+              {MOBILE_BUFFERING_MESSAGES[bufferingMsgIndex % MOBILE_BUFFERING_MESSAGES.length]}
+            </p>
           </div>
         </div>
       )}
@@ -1418,6 +1442,18 @@ export function MooviePlayer({
           ← {title}
           {mediaType === 'tv' ? ` · S${season} E${String(episode).padStart(2, '0')}` : ''}
         </button>
+        {castControl && (
+          <button
+            type="button"
+            className={`moovie-player__btn moovie-player__cast-btn moovie-player__cast-btn--mobile ${isCasting ? 'is-active' : ''}`}
+            title={castControlLabel}
+            aria-label={castControlLabel}
+            disabled={!streamUrl || castBusy}
+            onClick={() => handleControlClick('cast')}
+          >
+            <PlayerControlIcon id="cast" isPlaying={isPlaying} isMuted={isMuted} isFullscreen={isFullscreen} />
+          </button>
+        )}
       </div>
 
       {/* Settings Popover */}
@@ -1702,34 +1738,25 @@ export function MooviePlayer({
 
         <div className="moovie-player__controls">
           {visibleControls.map((ctrl) => {
+            if (ctrl.id === 'cast') return null;
             if (ctrl.id === 'next' && mediaType === 'movie') return null;
             if (ctrl.id === 'episodes' && mediaType === 'movie') return null;
 
             const isDisabled =
-              (ctrl.id === 'next' && !canNextEpisode) ||
-              (ctrl.id === 'cast' && (!streamUrl || castBusy));
+              ctrl.id === 'next' && !canNextEpisode;
             const isActive =
               (ctrl.id === 'subtitles' && subtitlesOn) ||
               (ctrl.id === 'settings' && settingsOpen) ||
-              (ctrl.id === 'episodes' && episodesOpen) ||
-              (ctrl.id === 'cast' && isCasting);
-            const controlLabel =
-              ctrl.id === 'cast'
-                ? castBusy
-                  ? 'Connecting to Cast…'
-                  : castSessionActive
-                    ? 'Stop casting'
-                    : 'Cast / AirPlay'
-                : ctrl.label;
+              (ctrl.id === 'episodes' && episodesOpen);
 
             return (
               <React.Fragment key={ctrl.id}>
                 <button
                   ref={ctrl.id === 'episodes' ? episodeTriggerRef : undefined}
                   type="button"
-                  className={`moovie-player__btn ${isActive ? 'is-active' : ''}`}
-                  title={controlLabel}
-                  aria-label={controlLabel}
+                  className={`moovie-player__btn ${ctrl.id === 'episodes' ? 'moovie-player__episodes-btn' : ''} ${ctrl.id === 'next' ? 'moovie-player__next-episode-btn' : ''} ${isActive ? 'is-active' : ''}`}
+                  title={ctrl.label}
+                  aria-label={ctrl.label}
                   disabled={isDisabled}
                   onClick={() => handleControlClick(ctrl.id)}
                 >
@@ -1755,6 +1782,18 @@ export function MooviePlayer({
               </React.Fragment>
             );
           })}
+          {castControl && (
+            <button
+              type="button"
+              className={`moovie-player__btn moovie-player__cast-btn ${isCasting ? 'is-active' : ''}`}
+              title={castControlLabel}
+              aria-label={castControlLabel}
+              disabled={!streamUrl || castBusy}
+              onClick={() => handleControlClick('cast')}
+            >
+              <PlayerControlIcon id="cast" isPlaying={isPlaying} isMuted={isMuted} isFullscreen={isFullscreen} />
+            </button>
+          )}
 
           <span className="moovie-player__time">
             {formatTime(currentTime)} / {formatTime(duration)}

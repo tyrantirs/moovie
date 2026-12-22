@@ -9,7 +9,6 @@ import { DropCapSynopsis } from '@/components/detail/DropCapSynopsis';
 import { StatsBlock } from '@/components/detail/StatsBlock';
 import { SeasonTabs } from '@/components/detail/SeasonTabs';
 import { CastGrid } from '@/components/detail/CastGrid';
-import { ReviewsPullQuote, type ReviewEntry } from '@/components/detail/ReviewsPullQuote';
 import { TrailerDialog } from '@/components/detail/TrailerDialog';
 import { CuratedRail } from '@/components/rails/CuratedRail';
 import { Skeleton } from '@/components/primitives';
@@ -18,7 +17,6 @@ import {
   fetchSimilarTvShows,
   fetchTvShow,
   fetchTvShowCredits,
-  fetchTvShowReviews,
 } from '@/lib/api/tv';
 import { useWatchlist } from '@/context/WatchlistContext';
 import { rankRecentRecommendations } from '@/lib/recommendations';
@@ -29,7 +27,6 @@ export function TVShowDetailView({ id }: { id: string }) {
   const [show, setShow] = useState<TVShowDetails | null>(null);
   const [casts, setCasts] = useState<Cast[]>([]);
   const [similar, setSimilar] = useState<TVShowType[]>([]);
-  const [reviews, setReviews] = useState<ReviewEntry[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [trailerOpen, setTrailerOpen] = useState(false);
@@ -43,18 +40,16 @@ export function TVShowDetailView({ id }: { id: string }) {
     const supportingData = Promise.all([
       fetchTvShowCredits(id).catch(() => ({ id: 0, cast: [], crew: [] })),
       fetchSimilarTvShows(id).catch(() => ({ page: 1, results: [], total_pages: 1, total_results: 0 })),
-      fetchTvShowReviews(id).catch(() => []),
     ]);
     try {
       const s = await fetchTvShow(id);
       if (sequence !== loadSequence.current) return;
       setShow(s);
       setLoading(false);
-      const [cred, sim, rev] = await supportingData;
+      const [cred, sim] = await supportingData;
       if (sequence !== loadSequence.current) return;
       setCasts(cred.cast ?? []);
       setSimilar(rankRecentRecommendations(sim.results ?? []).slice(0, 12));
-      setReviews(rev.slice(0, 4));
     } catch {
       if (sequence === loadSequence.current) setError(true);
     } finally {
@@ -140,7 +135,6 @@ export function TVShowDetailView({ id }: { id: string }) {
 
               <SeasonTabs showId={show.id} seasons={show.seasons} />
               <CastGrid casts={casts} />
-              <ReviewsPullQuote reviews={reviews} />
             </div>
 
             {similar.length > 0 && (

@@ -134,21 +134,23 @@ export function HomeView({ initialFeatured }: { initialFeatured: Movie[] }) {
               )}
 
               {popular.length > 0 && (
-                <CuratedRail
-                  title="Popular Films"
-                  eyebrow="Box Office"
-                  items={popular.map((m) => ({
-                    id: m.id,
-                    title: m.title,
-                    posterPath: m.poster_path,
-                    rating: m.vote_average,
-                    releaseDate: m.release_date,
-                    genreIds: m.genre_ids,
-                    adult: m.adult,
-                    type: 'movie',
-                  }))}
-                  moreTo="/movies"
-                />
+                <div className="home-popular-desktop-only">
+                  <CuratedRail
+                    title="Popular Films"
+                    eyebrow="Box Office"
+                    items={popular.map((m) => ({
+                      id: m.id,
+                      title: m.title,
+                      posterPath: m.poster_path,
+                      rating: m.vote_average,
+                      releaseDate: m.release_date,
+                      genreIds: m.genre_ids,
+                      adult: m.adult,
+                      type: 'movie',
+                    }))}
+                    moreTo="/movies"
+                  />
+                </div>
               )}
 
               {spotlight && (

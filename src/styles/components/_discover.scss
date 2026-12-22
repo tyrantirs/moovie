@@ -70,6 +70,7 @@
   &__eyebrow { width: 100%; color: var(--ember); margin: 0; }
   &__title { font-size: var(--fs-2xl); margin: 0; }
   &__reset { font-family: var(--font-mono); font-size: 0.7rem; text-transform: uppercase; color: var(--ember); &:hover { text-decoration: underline; } }
+  &__mobile-toggle { display: none; }
   &__body { display: grid; gap: var(--s-6); }
   &__section { display: grid; gap: var(--s-3); }
   &__row-head { display: flex; align-items: center; justify-content: space-between; }
@@ -101,5 +102,31 @@
     color: var(--bone-50);
     font-family: var(--font-ui);
     font-size: var(--fs-sm);
+  }
+}
+
+@media (max-width: 960px) {
+  .filter-panel {
+    position: static;
+    max-height: none;
+    overflow: visible;
+    padding: var(--s-4);
+
+    &__head { align-items: center; margin-bottom: 0; padding-bottom: 0; border-bottom: 0; }
+    &__eyebrow { flex-basis: 100%; }
+    &__mobile-toggle {
+      display: inline-flex;
+      min-height: 40px;
+      align-items: center;
+      justify-content: center;
+      padding: 0 var(--s-3);
+      border: 1px solid var(--rule-strong);
+      border-radius: var(--r-pill);
+      background: var(--surface-tint);
+      color: var(--bone-100);
+      font: 600 var(--fs-xs)/1.2 var(--font-ui);
+    }
+    &__body { display: none; padding-top: var(--s-5); }
+    &__body.is-open { display: grid; }
   }
 }

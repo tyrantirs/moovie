@@ -3,16 +3,16 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { SiteHeader } from '@/components/navigation/SiteHeader';
-import { SiteFooter } from '@/components/navigation/SiteFooter';
 import { StreamFrame } from '@/components/player/StreamFrame';
 import { WatchSuggestions, type WatchSuggestionItem } from '@/components/player/WatchSuggestions';
 import { PlayerSourceControls, type EmbedPlayerProvider } from '@/components/player/PlayerSourceControls';
 import { EpisodeNavigator } from '@/components/player/EpisodeNavigator';
 import { CommentsSection } from '@/components/player/CommentsSection';
 import { ArrowLeftLongIcon } from '@/components/svg/Icons';
-import { Button, Skeleton } from '@/components/primitives';
+import { Skeleton } from '@/components/primitives';
 import { ErrorState } from '@/components/feedback/ErrorState';
 import { fetchSimilarTvShows, fetchTvShow, fetchTvShowBySeason } from '@/lib/api/tv';
+import { rankRecentRecommendations } from '@/lib/recommendations';
 import {
   buildStreamUrl,
   buildVidgoldEmbedUrl,
@@ -23,7 +23,6 @@ import {
   tvServers,
 } from '@/lib/stream';
 import { getResumeTimestamp } from '@/lib/progress';
-import { rankRecentRecommendations } from '@/lib/recommendations';
 import { addViewedItem } from '@/lib/history';
 import { useMiniPlayer } from '@/context/MiniPlayerContext';
 import type { Episode, TVShowDetails } from '@/types/tmdb';
@@ -50,9 +49,9 @@ export function StreamTVShowView({
   const [loadingEps, setLoadingEps] = useState(false);
   const [error, setError] = useState(false);
   const [suggestions, setSuggestions] = useState<WatchSuggestionItem[]>([]);
-  const [suggestionPage, setSuggestionPage] = useState(1);
   const [suggestionsHasMore, setSuggestionsHasMore] = useState(false);
   const [suggestionsLoading, setSuggestionsLoading] = useState(false);
+  const suggestionPage = useRef(1);
   const suggestionRequest = useRef(0);
 
   useEffect(() => {
@@ -66,24 +65,15 @@ export function StreamTVShowView({
     const request = ++suggestionRequest.current;
     setSuggestions([]);
     setSuggestionsHasMore(false);
-    setSuggestionPage(1);
+    suggestionPage.current = 1;
     try {
       const data = await fetchTvShow(id);
       setShow(data);
       void fetchSimilarTvShows(id).then(({ results, total_pages }) => {
         if (request !== suggestionRequest.current) return;
-        setSuggestionPage(1);
         setSuggestionsHasMore(total_pages > 1);
-        setSuggestions(rankRecentRecommendations(results || []).map((item) => ({
-          id: item.id,
-          title: item.name,
-          posterPath: item.poster_path,
-          year: item.first_air_date?.slice(0, 4),
-          href: `/stream/tv-show/${item.id}/season/1/episode/1`,
-        })));
-      }).catch(() => {
-        if (request === suggestionRequest.current) setSuggestions([]);
-      });
+        setSuggestions(rankRecentRecommendations(results).filter((item) => item.id !== Number(id)).map((item) => ({ id: item.id, title: item.name, posterPath: item.poster_path, year: item.first_air_date?.slice(0, 4), href: `/stream/tv-show/${item.id}/season/1/episode/1`, section: 'Similar series' })));
+      }).catch(() => { if (request === suggestionRequest.current) setSuggestions([]); });
       const saved = getPreferredStreamData(id, 'tv');
       const idx = saved?.serverIndex ?? 0;
       setServerIndex(idx >= 0 && idx < tvServers.length ? idx : 0);
@@ -106,26 +96,19 @@ export function StreamTVShowView({
   const loadMoreSuggestions = useCallback(async () => {
     if (suggestionsLoading || !suggestionsHasMore) return;
     const request = suggestionRequest.current;
+    const nextPage = suggestionPage.current + 1;
     setSuggestionsLoading(true);
     try {
-      const nextPage = suggestionPage + 1;
-      const { results, total_pages } = await fetchSimilarTvShows(id, nextPage);
+      const result = await fetchSimilarTvShows(id, nextPage);
       if (request !== suggestionRequest.current) return;
-      setSuggestions((current) => [...current, ...rankRecentRecommendations(results || []).map((item) => ({
-        id: item.id,
-        title: item.name,
-        posterPath: item.poster_path,
-        year: item.first_air_date?.slice(0, 4),
-        href: `/stream/tv-show/${item.id}/season/1/episode/1`,
-      }))]);
-      setSuggestionPage(nextPage);
-      setSuggestionsHasMore(nextPage < total_pages);
-    } catch {
-      if (request === suggestionRequest.current) setSuggestionsHasMore(false);
-    } finally {
-      if (request === suggestionRequest.current) setSuggestionsLoading(false);
-    }
-  }, [id, suggestionPage, suggestionsHasMore, suggestionsLoading]);
+      setSuggestions((current) => {
+        const seen = new Set(current.map((item) => item.id));
+        return [...current, ...rankRecentRecommendations(result.results).filter((item) => item.id !== Number(id) && !seen.has(item.id)).map((item) => ({ id: item.id, title: item.name, posterPath: item.poster_path, year: item.first_air_date?.slice(0, 4), href: `/stream/tv-show/${item.id}/season/1/episode/1`, section: 'Similar series' }))];
+      });
+      suggestionPage.current = nextPage;
+      setSuggestionsHasMore(nextPage < result.total_pages);
+    } catch { /* Keep current suggestions available. */ } finally { setSuggestionsLoading(false); }
+  }, [id, suggestionsHasMore, suggestionsLoading]);
 
   const loadSeason = useCallback(async () => {
     setLoadingEps(true);
@@ -193,13 +176,6 @@ export function StreamTVShowView({
             <ArrowLeftLongIcon size={16} />
             <span>Back to series</span>
           </Link>
-          <Button
-            variant="outline"
-            size="sm"
-            to={`/watch-together?type=tv&id=${id}&season=${activeSeason}&episode=${activeEpisode}`}
-          >
-            Watch Together
-          </Button>
         </div>
 
         {loading ? (
@@ -277,7 +253,6 @@ export function StreamTVShowView({
           </>
         )}
       </main>
-      <SiteFooter />
     </>
   );
 }

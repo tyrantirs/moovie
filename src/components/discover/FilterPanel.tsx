@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import { Chip } from '@/components/primitives';
 import { GenreChips } from './GenreChips';
 import { YearRangeSlider } from './YearRangeSlider';
@@ -55,6 +55,7 @@ export function FilterPanel({
   onChange,
   onReset,
 }: FilterPanelProps) {
+  const [mobileOpen, setMobileOpen] = useState(false);
   const runtimeBands =
     kind === 'tv'
       ? [
@@ -113,9 +114,17 @@ export function FilterPanel({
             Reset all
           </button>
         )}
+        <button
+          type="button"
+          className="filter-panel__mobile-toggle"
+          aria-expanded={mobileOpen}
+          onClick={() => setMobileOpen((open) => !open)}
+        >
+          {mobileOpen ? 'Hide filters' : 'Show filters'}
+        </button>
       </header>
 
-      <div className="filter-panel__body">
+      <div className={`filter-panel__body ${mobileOpen ? 'is-open' : ''}`}>
         <section className="filter-panel__section">
           <GenreChips
             genres={genres}

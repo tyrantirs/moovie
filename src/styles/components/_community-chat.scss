@@ -69,5 +69,7 @@
 }
 
 @media (max-width: 700px) {
-  .community-chat__panel { right: -48px; width: min(390px, calc(100vw - 24px)); height: min(530px, calc(100dvh - 105px)); }
+  .community-chat__panel { right: 0; width: min(390px, calc(100vw - 32px)); height: min(530px, calc(100dvh - 140px)); min-height: 0; }
+  .community-chat__message { grid-template-columns: 46px minmax(0, 1fr); }
+  .community-chat__tabs button { min-height: 40px; padding-inline: 0.8rem; }
 }

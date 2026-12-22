@@ -46,7 +46,7 @@ export function WatchlistView() {
           </div>
 
           {watchlist.length > 0 && (
-            <div style={{ display: 'flex', gap: 'var(--s-2)' }}>
+            <div className="watchlist-actions">
               <Button variant="outline" size="sm" onClick={exportList}>
                 Export JSON
               </Button>
@@ -65,7 +65,7 @@ export function WatchlistView() {
         </header>
 
         {watchlist.length > 0 && (
-          <div style={{ marginBottom: 'var(--s-6)' }}>
+          <div className="watchlist-tabs">
             <Tabs
               value={filter}
               onChange={setFilter}

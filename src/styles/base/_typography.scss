@@ -4,17 +4,6 @@
 // Fraunces is variable — we request weight range and opsz.
 // ============================================================================
 
-// Fraunces — Fontshare carries Fraunces; fall back to Google Fonts CDN which
-// supports variable Fraunces with opsz axis.
-@import url('https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,300..900;1,9..144,300..900&display=swap');
-
-// General Sans — Fontshare (free).
-@import url('https://api.fontshare.com/v2/css?f[]=general-sans@200,300,400,500,600,700&display=swap');
-
-// JetBrains Mono — Google Fonts.
-@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&display=swap');
-
-
 // ── Base typography ─────────────────────────────────────────────────────────
 html {
   font-family: var(--font-ui);

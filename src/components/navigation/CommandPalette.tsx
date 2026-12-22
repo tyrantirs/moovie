@@ -249,7 +249,7 @@ export function CommandPalette() {
 
           {totalCount === 0 && (
             <div className="lm-palette__empty">
-              No matches. Press <kbd>↵</kbd> to search TMDB for <em>&ldquo;{trimmed}&rdquo;</em>
+              No matches. Search TMDB for <em>&ldquo;{trimmed}&rdquo;</em>
             </div>
           )}
         </div>

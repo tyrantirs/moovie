@@ -78,6 +78,16 @@
   > .stream-page__player-column > .stream-frame .stream-frame__stage { max-width: none; padding: 0; }
 }
 
+@media (max-width: 900px) {
+  .stream-page__watch-layout { grid-template-columns: minmax(0, 1fr) 230px; gap: var(--s-3); }
+  .watch-suggestions { height: calc((100cqw - 230px - var(--s-3)) * 9 / 16); }
+}
+
+@media (max-width: 768px) {
+  .stream-page__watch-layout { grid-template-columns: minmax(0, 1fr); }
+  .watch-suggestions { display: none; }
+}
+
 .stream-frame__external-iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
 
 .player-source-controls {
@@ -178,16 +188,6 @@
   &__copy > span { color: var(--bone-400); font-size: 0.7rem; }
   &__arrow { color: var(--bone-500); }
   &__empty, &__status { margin: 0.6rem 0 0; color: var(--bone-400); font-size: var(--fs-sm); }
-}
-
-@media (max-width: 900px) {
-  .stream-page__watch-layout { grid-template-columns: minmax(0, 1fr) 230px; gap: var(--s-3); }
-  .watch-suggestions { height: calc((100cqw - 230px - var(--s-3)) * 9 / 16); }
-}
-
-@media (max-width: 680px) {
-  .stream-page__watch-layout { grid-template-columns: minmax(0, 1fr); }
-  .watch-suggestions { height: min(70vh, 600px); max-height: min(70vh, 600px); }
 }
 
 .server-accordion {
@@ -777,6 +777,7 @@
     font-size: var(--fs-sm);
     line-height: 1.45;
   }
+  &__buffering-text--mobile { display: none; }
 
   &__seek-badge {
     padding: 0.45rem 0.95rem;
@@ -923,6 +924,18 @@
       color: var(--ember);
     }
   }
+
+  &__cast-btn {
+    flex: 0 0 auto;
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+    background: rgba(11, 10, 8, 0.62);
+    border: 1px solid var(--rule-strong);
+    backdrop-filter: blur(8px);
+  }
+
+  &__top > &__cast-btn--mobile { display: none !important; }
 
   &__bar {
     display: flex;

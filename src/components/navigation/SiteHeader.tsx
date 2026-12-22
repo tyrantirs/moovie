@@ -2,7 +2,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { Drawer } from '@/components/primitives';
 import { useCommandPalette } from '@/context/CommandPaletteContext';
 import { useAuth } from '@/context/AuthContext';
@@ -47,12 +47,16 @@ const primaryNav: NavItem[] = [
 
 export function SiteHeader() {
   const pathname = usePathname() || '/';
+  const router = useRouter();
   const { openPalette } = useCommandPalette();
   const { user, ready, signOut } = useAuth();
   const { addToast } = useToast();
   const [scrolled, setScrolled] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
+  const [mobileSearchQuery, setMobileSearchQuery] = useState('');
+  const mobileSearchRef = useRef<HTMLInputElement>(null);
   const profileRef = useRef<HTMLDivElement>(null);
   const [modKey, setModKey] = useState('Ctrl+');
 
@@ -68,7 +72,21 @@ export function SiteHeader() {
 
   useEffect(() => {
     setProfileOpen(false);
+    setMobileSearchOpen(false);
   }, [pathname]);
+
+  useEffect(() => {
+    if (!mobileSearchOpen) return;
+    const focusTimer = window.setTimeout(() => mobileSearchRef.current?.focus(), 80);
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMobileSearchOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.clearTimeout(focusTimer);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [mobileSearchOpen]);
 
   useEffect(() => {
     if (!profileOpen) return;
@@ -102,7 +120,16 @@ export function SiteHeader() {
     addToast('Signed out.', 'info');
   };
 
+  const submitMobileSearch = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const term = mobileSearchQuery.trim();
+    if (!term) return;
+    setMobileSearchOpen(false);
+    router.push(`/search?q=${encodeURIComponent(term)}`);
+  };
+
   return (
+    <>
     <header className={`site-header ${scrolled ? 'is-scrolled' : ''}`}>
       <div className="container-lm site-header__inner">
         <Link href="/" className="site-header__logo" aria-label="moovie home">
@@ -172,7 +199,7 @@ export function SiteHeader() {
                   <Link
                     href="/settings"
                     role="menuitem"
-                    className={`site-header__profile-item ${pathname === '/settings' ? 'is-active' : ''}`}
+                    className={`site-header__profile-item site-header__profile-item--settings ${pathname === '/settings' ? 'is-active' : ''}`}
                     onClick={() => setProfileOpen(false)}
                   >
                     Settings
@@ -302,5 +329,49 @@ export function SiteHeader() {
         </nav>
       </Drawer>
     </header>
+
+    <nav className="mobile-bottom-nav" aria-label="Main navigation">
+      {primaryNav.slice(0, 3).map((item, index) => (
+        <Link
+          key={item.path}
+          href={item.path}
+          className={`mobile-bottom-nav__link ${item.match(pathname) ? 'is-active' : ''}`}
+          aria-current={item.match(pathname) ? 'page' : undefined}
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            {index === 0 ? <><path d="m3 10 9-7 9 7" /><path d="M5 9v11h14V9M9 20v-6h6v6" /></> : index === 1 ? <><rect x="3" y="4" width="18" height="16" rx="3" /><path d="m10 9 5 3-5 3z" /></> : <><rect x="3" y="4" width="18" height="16" rx="3" /><path d="M8 4v16M16 4v16M3 9h5m-5 6h5m8-6h5m-5 6h5" /></>}
+          </svg>
+          <span>{item.label}</span>
+        </Link>
+      ))}
+      <button type="button" className={`mobile-bottom-nav__link ${mobileSearchOpen ? 'is-active' : ''}`} onClick={() => setMobileSearchOpen(true)} onMouseEnter={() => setMobileSearchOpen(true)} onFocus={() => setMobileSearchOpen(true)} aria-label="Search" aria-expanded={mobileSearchOpen}>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <circle cx="10.8" cy="10.8" r="6.8" />
+          <path d="m16 16 4.5 4.5" />
+        </svg>
+        <span>Search</span>
+      </button>
+    </nav>
+    {mobileSearchOpen && (
+      <>
+      <button type="button" className="mobile-search-backdrop" aria-label="Close search" onClick={() => setMobileSearchOpen(false)} />
+      <form className="mobile-search" role="search" aria-label="Search titles" onSubmit={submitMobileSearch}>
+        <svg className="mobile-search__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <circle cx="10.8" cy="10.8" r="6.8" />
+          <path d="m16 16 4.5 4.5" />
+        </svg>
+        <input
+          ref={mobileSearchRef}
+          type="search"
+          value={mobileSearchQuery}
+          onChange={(event) => setMobileSearchQuery(event.target.value)}
+          placeholder="Find your next watch…"
+          aria-label="Search movies and shows"
+        />
+        <button type="button" className="mobile-search__close" aria-label="Close search" onClick={() => setMobileSearchOpen(false)}>×</button>
+      </form>
+      </>
+    )}
+    </>
   );
 }
