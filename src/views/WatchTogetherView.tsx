@@ -543,7 +543,7 @@ export function WatchTogetherView() {
     : '';
 
   return (
-    <>
+    <div className={`wt-layout ${activeRoom ? 'wt-layout--room' : ''}`}>
       <SiteHeader />
       <main id="main" className={`wt-page ${theatreMode ? 'wt-page--theatre' : ''}`}>
         {activeRoom ? (
@@ -973,6 +973,6 @@ export function WatchTogetherView() {
         )}
       </main>
       <SiteFooter />
-    </>
+    </div>
   );
 }
