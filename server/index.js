@@ -327,6 +327,28 @@ function broadcastRoomEvent(roomId, payload) {
   }
 }
 
+const voicePeersByRoom = new Map();
+function broadcastVoiceEvent(roomId, payload, excludedSocket = null) {
+  const room = voicePeersByRoom.get(roomId);
+  if (!room) return;
+  const data = JSON.stringify(payload);
+  for (const peer of room.values()) {
+    if (peer.ws !== excludedSocket && peer.ws.readyState === 1) peer.ws.send(data);
+  }
+}
+
+function removeVoicePeer(ws) {
+  const roomId = ws.voiceRoomId;
+  const peerId = ws.voicePeerId;
+  if (!roomId || !peerId) return;
+  const room = voicePeersByRoom.get(roomId);
+  room?.delete(peerId);
+  if (room?.size === 0) voicePeersByRoom.delete(roomId);
+  ws.voiceRoomId = null;
+  ws.voicePeerId = null;
+  broadcastVoiceEvent(roomId, { type: 'voice_peer_left', peerId });
+}
+
 wss.on('connection', (ws, req) => {
   try {
     const url = new URL(req.url || '/ws', 'http://localhost');
@@ -340,11 +362,31 @@ wss.on('connection', (ws, req) => {
       const msg = JSON.parse(raw.toString());
       if (msg?.type === 'subscribe' && msg.roomId) {
         ws.roomId = String(msg.roomId).toUpperCase();
+      } else if (msg?.type === 'voice_join' && msg.roomId && msg.peerId) {
+        removeVoicePeer(ws);
+        const roomId = String(msg.roomId).trim().toUpperCase().slice(0, 64);
+        const peerId = String(msg.peerId).trim().slice(0, 120);
+        if (!roomId || !peerId) return;
+        ws.roomId = roomId;
+        ws.voiceRoomId = roomId;
+        ws.voicePeerId = peerId;
+        let room = voicePeersByRoom.get(roomId);
+        if (!room) {
+          room = new Map();
+          voicePeersByRoom.set(roomId, room);
+        }
+        const peers = [...room.values()].map(({ peerId: id, displayName }) => ({ peerId: id, displayName }));
+        ws.send(JSON.stringify({ type: 'voice_peers', peers }));
+        room.set(peerId, { ws, peerId, displayName: String(msg.displayName || 'Guest').slice(0, 60) });
+        broadcastVoiceEvent(roomId, { type: 'voice_peer_joined', peerId, displayName: String(msg.displayName || 'Guest').slice(0, 60) }, ws);
+      } else if (msg?.type === 'voice_leave') {
+        removeVoicePeer(ws);
       }
     } catch {
       // ignore malformed messages
     }
   });
+  ws.on('close', () => removeVoicePeer(ws));
 });
 
 app.get('/api/health', (_req, res) => {

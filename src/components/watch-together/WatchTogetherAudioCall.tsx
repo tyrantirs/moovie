@@ -1,0 +1,216 @@
+'use client';
+
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { getWsUrl } from '@/lib/apiClient';
+
+type VoiceState = 'idle' | 'connecting' | 'joined';
+type PeerClient = import('peerjs').Peer;
+type MediaCall = import('peerjs').MediaConnection;
+
+export function WatchTogetherAudioCall({ roomId, displayName }: { roomId: string; displayName: string }) {
+  const [state, setState] = useState<VoiceState>('idle');
+  const [muted, setMuted] = useState(false);
+  const [participants, setParticipants] = useState<string[]>([]);
+  const [error, setError] = useState('');
+  const peerRef = useRef<PeerClient | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const socketRef = useRef<WebSocket | null>(null);
+  const callsRef = useRef<Map<string, MediaCall>>(new Map());
+  const audioRefs = useRef<Map<string, HTMLAudioElement>>(new Map());
+  const remoteStreamsRef = useRef<Map<string, MediaStream>>(new Map());
+  const localPeerIdRef = useRef('');
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      const id = localPeerIdRef.current;
+      const socket = socketRef.current;
+      if (id && socket?.readyState === WebSocket.OPEN) {
+        socket.send(JSON.stringify({ type: 'voice_leave', roomId, peerId: id }));
+      }
+      socket?.close();
+      callsRef.current.forEach((call) => call.close());
+      callsRef.current.clear();
+      peerRef.current?.destroy();
+      streamRef.current?.getTracks().forEach((track) => track.stop());
+      socketRef.current = null;
+      peerRef.current = null;
+      streamRef.current = null;
+      remoteStreamsRef.current.clear();
+    };
+  }, [roomId]);
+
+  const playRemote = useCallback((peerId: string, stream: MediaStream) => {
+    remoteStreamsRef.current.set(peerId, stream);
+    const audio = audioRefs.current.get(peerId);
+    if (audio) {
+      audio.srcObject = stream;
+      void audio.play().catch(() => undefined);
+    }
+  }, []);
+
+  const connectToPeer = useCallback((remoteId: string) => {
+    const localId = localPeerIdRef.current;
+    const peer = peerRef.current;
+    const stream = streamRef.current;
+    if (!localId || !peer || !stream || remoteId === localId || localId.localeCompare(remoteId) >= 0 || callsRef.current.has(remoteId)) return;
+    const call = peer.call(remoteId, stream, { metadata: { roomId } });
+    if (!call) return;
+    callsRef.current.set(remoteId, call);
+    call.on('stream', (remoteStream) => playRemote(remoteId, remoteStream));
+    call.on('close', () => {
+      callsRef.current.delete(remoteId);
+      remoteStreamsRef.current.delete(remoteId);
+      setParticipants((current) => current.filter((id) => id !== remoteId));
+    });
+    call.on('error', () => {
+      callsRef.current.delete(remoteId);
+      remoteStreamsRef.current.delete(remoteId);
+      setParticipants((current) => current.filter((id) => id !== remoteId));
+    });
+  }, [playRemote, roomId]);
+
+  const stopCall = useCallback(() => {
+    const peerId = localPeerIdRef.current;
+    if (peerId && socketRef.current?.readyState === WebSocket.OPEN) {
+      socketRef.current.send(JSON.stringify({ type: 'voice_leave', roomId, peerId }));
+    }
+    socketRef.current?.close();
+    callsRef.current.forEach((call) => call.close());
+    callsRef.current.clear();
+    peerRef.current?.destroy();
+    streamRef.current?.getTracks().forEach((track) => track.stop());
+    remoteStreamsRef.current.clear();
+    audioRefs.current.forEach((audio) => { audio.srcObject = null; });
+    peerRef.current = null;
+    streamRef.current = null;
+    socketRef.current = null;
+    localPeerIdRef.current = '';
+    setParticipants([]);
+    setMuted(false);
+    setState('idle');
+  }, [roomId]);
+
+  const joinCall = async () => {
+    if (state !== 'idle') return;
+    setState('connecting');
+    setError('');
+    try {
+      if (!navigator.mediaDevices?.getUserMedia) throw new Error('Microphone access is not supported in this browser.');
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false });
+      if (!mountedRef.current) { stream.getTracks().forEach((track) => track.stop()); return; }
+      streamRef.current = stream;
+
+      const { Peer } = await import('peerjs');
+      const peer = new Peer();
+      peerRef.current = peer;
+      const socket = new WebSocket(getWsUrl(roomId));
+      socketRef.current = socket;
+
+      peer.on('call', (call) => {
+        const localStream = streamRef.current;
+        if (!localStream || (call.metadata?.roomId && call.metadata.roomId !== roomId)) { call.close(); return; }
+        call.answer(localStream);
+        callsRef.current.set(call.peer, call);
+        setParticipants((current) => current.includes(call.peer) ? current : [...current, call.peer]);
+        call.on('stream', (remoteStream) => playRemote(call.peer, remoteStream));
+        call.on('close', () => {
+          callsRef.current.delete(call.peer);
+          remoteStreamsRef.current.delete(call.peer);
+          setParticipants((current) => current.filter((id) => id !== call.peer));
+        });
+        call.on('error', () => {
+          callsRef.current.delete(call.peer);
+          remoteStreamsRef.current.delete(call.peer);
+          setParticipants((current) => current.filter((id) => id !== call.peer));
+        });
+      });
+
+      peer.on('open', (peerId) => {
+        localPeerIdRef.current = peerId;
+        if (!mountedRef.current) return;
+        setState('joined');
+        const announce = () => socket.send(JSON.stringify({ type: 'voice_join', roomId, peerId, displayName: displayName.slice(0, 60) }));
+        if (socket.readyState === WebSocket.OPEN) announce();
+        else socket.addEventListener('open', announce, { once: true });
+      });
+      peer.on('error', (peerError) => {
+        if (!mountedRef.current) return;
+        stopCall();
+        setError(peerError.type === 'unavailable-id' ? 'Could not start voice chat. Try again.' : 'Voice connection was interrupted.');
+      });
+
+      socket.onmessage = (event) => {
+        try {
+          const payload = JSON.parse(String(event.data));
+          if (payload.type === 'voice_peers' && Array.isArray(payload.peers)) {
+            const peers = payload.peers.map((item: { peerId?: string }) => item.peerId).filter((id: unknown): id is string => typeof id === 'string');
+            setParticipants(peers.filter((id: string) => id !== localPeerIdRef.current));
+            peers.forEach((id: string) => connectToPeer(id));
+          } else if (payload.type === 'voice_peer_joined' && typeof payload.peerId === 'string') {
+            setParticipants((current) => current.includes(payload.peerId) ? current : [...current, payload.peerId]);
+            connectToPeer(payload.peerId);
+          } else if (payload.type === 'voice_peer_left' && typeof payload.peerId === 'string') {
+            callsRef.current.get(payload.peerId)?.close();
+            callsRef.current.delete(payload.peerId);
+            remoteStreamsRef.current.delete(payload.peerId);
+            setParticipants((current) => current.filter((id) => id !== payload.peerId));
+          }
+        } catch { /* Ignore unrelated room events. */ }
+      };
+      socket.onerror = () => {
+        if (mountedRef.current) setError('Voice chat signaling is unavailable.');
+      };
+    } catch (joinError) {
+      streamRef.current?.getTracks().forEach((track) => track.stop());
+      streamRef.current = null;
+      peerRef.current?.destroy();
+      peerRef.current = null;
+      socketRef.current?.close();
+      socketRef.current = null;
+      if (mountedRef.current) {
+        setState('idle');
+        setError(joinError instanceof Error ? joinError.message : 'Could not join voice chat.');
+      }
+    }
+  };
+
+  const toggleMute = () => {
+    const nextMuted = !muted;
+    streamRef.current?.getAudioTracks().forEach((track) => { track.enabled = !nextMuted; });
+    setMuted(nextMuted);
+  };
+
+  return (
+    <div className="wt-audio-call" aria-label="Room audio call">
+      {state === 'idle' ? (
+        <button type="button" className="wt-audio-call__join" onClick={() => void joinCall()}>Join audio</button>
+      ) : (
+        <>
+          <span className="wt-audio-call__status" role="status">{state === 'connecting' ? 'Connecting…' : `${participants.length + 1} in audio`}</span>
+          <button type="button" className="wt-audio-call__control" onClick={toggleMute} disabled={state !== 'joined'} aria-pressed={muted}>{muted ? 'Unmute' : 'Mute'}</button>
+          <button type="button" className="wt-audio-call__leave" onClick={stopCall}>Leave</button>
+        </>
+      )}
+      {error && <span className="wt-audio-call__error" role="alert">{error}</span>}
+      {participants.map((peerId) => (
+        <audio
+          key={peerId}
+          autoPlay
+          playsInline
+          ref={(element) => {
+            if (!element) { audioRefs.current.delete(peerId); return; }
+            audioRefs.current.set(peerId, element);
+            const stream = remoteStreamsRef.current.get(peerId);
+            if (stream && element.srcObject !== stream) {
+              element.srcObject = stream;
+              void element.play().catch(() => undefined);
+            }
+          }}
+        />
+      ))}
+    </div>
+  );
+}
