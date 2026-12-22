@@ -227,40 +227,6 @@ const usersMissingCode = db.prepare('SELECT id FROM users WHERE user_code IS NUL
 const assignUserCode = db.prepare('UPDATE users SET user_code = ? WHERE id = ? AND user_code IS NULL');
 for (const user of usersMissingCode) assignUserCode.run(generateUniqueUserCode(), user.id);
 
-const WATCH_PARTY_TTL_MS = 6 * 60 * 60 * 1000;
-
-function cleanupExpiredWatchParties() {
-  const cutoff = new Date(Date.now() - WATCH_PARTY_TTL_MS).toISOString();
-  const expired = db.prepare('SELECT id FROM wt_rooms WHERE created_at <= ?').all(cutoff);
-  if (expired.length === 0) return 0;
-
-  const deleteMessages = db.prepare('DELETE FROM wt_messages WHERE UPPER(room_id) = ?');
-  const deleteRoom = db.prepare('DELETE FROM wt_rooms WHERE id = ?');
-  const cleanup = db.transaction(() => {
-    for (const row of expired) {
-      deleteMessages.run(String(row.id).toUpperCase());
-      deleteRoom.run(row.id);
-    }
-  });
-  cleanup();
-  return expired.length;
-}
-
-// Clear expired watch parties before deciding whether to seed the default room.
-cleanupExpiredWatchParties();
-
-// Seed default Watch Together room if empty
-const roomCount = db.prepare('SELECT COUNT(*) as c FROM wt_rooms').get().c;
-if (roomCount === 0) {
-  const now = new Date().toISOString();
-  db.prepare(`
-    INSERT INTO wt_rooms (
-      id, title, host_name, is_public, media_type, media_id, media_title,
-      season, episode, server_index, playback_state, updated_at, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `).run('MV-2026', 'Fight Club', 'moovie', 1, 'movie', '550', 'Fight Club', 1, 1, 0, 'playing', now, now);
-}
-
 // ── Helpers ──────────────────────────────────────────────────────────────────
 function signToken(user) {
   return jwt.sign({ id: user.id, name: user.name }, JWT_SECRET, {
@@ -403,6 +369,45 @@ function broadcastVoiceEvent(roomId, payload, excludedSocket = null) {
     if (peer.ws !== excludedSocket && peer.ws.readyState === 1) peer.ws.send(data);
   }
 }
+
+const WATCH_PARTY_TTL_MS = 6 * 60 * 60 * 1000;
+
+function hasActiveParticipants(roomId) {
+  const target = roomId.toUpperCase();
+  const hasVoicePeer = (voicePeersByRoom.get(target)?.size || 0) > 0;
+  if (hasVoicePeer) return true;
+  for (const client of wss.clients) {
+    if (client.readyState === 1 && client.roomId === target) return true;
+  }
+  return false;
+}
+
+function cleanupExpiredWatchParties() {
+  const cutoff = new Date(Date.now() - WATCH_PARTY_TTL_MS).toISOString();
+  const candidates = db.prepare(`
+    SELECT r.id
+    FROM wt_rooms r
+    WHERE r.created_at <= ?
+      AND NOT EXISTS (
+        SELECT 1 FROM wt_messages m WHERE UPPER(m.room_id) = UPPER(r.id)
+      )
+  `).all(cutoff);
+  const expired = candidates.filter((row) => !hasActiveParticipants(row.id));
+  if (expired.length === 0) return 0;
+
+  const deleteMessages = db.prepare('DELETE FROM wt_messages WHERE UPPER(room_id) = ?');
+  const deleteRoom = db.prepare('DELETE FROM wt_rooms WHERE id = ?');
+  const cleanup = db.transaction(() => {
+    for (const row of expired) {
+      deleteMessages.run(String(row.id).toUpperCase());
+      deleteRoom.run(row.id);
+    }
+  });
+  cleanup();
+  return expired.length;
+}
+
+cleanupExpiredWatchParties();
 
 function socketCanAccessRoom(ws, roomId) {
   const room = db.prepare('SELECT is_public, host_user_id FROM wt_rooms WHERE UPPER(id) = UPPER(?)').get(roomId);
