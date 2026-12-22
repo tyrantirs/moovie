@@ -878,6 +878,28 @@
   &__control:disabled { opacity: 0.5; }
   &__leave { border-color: rgba(201, 78, 61, 0.28); color: #dba29a; }
   &__status { color: var(--bone-400); font: 500 .68rem/1.2 var(--font-mono); white-space: nowrap; }
+  &__meter {
+    display: inline-flex;
+    width: 30px;
+    height: 22px;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    color: #8dbb88;
+
+    i {
+      display: block;
+      width: 2px;
+      min-height: 3px;
+      border-radius: var(--r-pill);
+      background: currentColor;
+      box-shadow: 0 0 7px rgba(141, 187, 136, 0.25);
+      transition: height 70ms linear;
+    }
+
+    &.is-muted { color: var(--bone-500); }
+    &.is-muted i { height: 3px !important; box-shadow: none; }
+  }
   &__error { flex-basis: 100%; color: #dba29a; font-size: .68rem; line-height: 1.35; text-align: right; }
 }
 

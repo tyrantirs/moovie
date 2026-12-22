@@ -11,6 +11,7 @@ export function WatchTogetherAudioCall({ roomId, displayName }: { roomId: string
   const [state, setState] = useState<VoiceState>('idle');
   const [muted, setMuted] = useState(false);
   const [participants, setParticipants] = useState<string[]>([]);
+  const [micLevel, setMicLevel] = useState(0);
   const [error, setError] = useState('');
   const peerRef = useRef<PeerClient | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
@@ -20,11 +21,56 @@ export function WatchTogetherAudioCall({ roomId, displayName }: { roomId: string
   const remoteStreamsRef = useRef<Map<string, MediaStream>>(new Map());
   const localPeerIdRef = useRef('');
   const mountedRef = useRef(true);
+  const audioContextRef = useRef<AudioContext | null>(null);
+  const meterFrameRef = useRef<number | null>(null);
+
+  const stopAudioMeter = useCallback(() => {
+    if (meterFrameRef.current !== null) cancelAnimationFrame(meterFrameRef.current);
+    meterFrameRef.current = null;
+    const context = audioContextRef.current;
+    audioContextRef.current = null;
+    if (context && context.state !== 'closed') void context.close().catch(() => undefined);
+    setMicLevel(0);
+  }, []);
+
+  const startAudioMeter = useCallback((stream: MediaStream) => {
+    try {
+      const context = new AudioContext();
+      const analyser = context.createAnalyser();
+      analyser.fftSize = 256;
+      analyser.smoothingTimeConstant = 0.72;
+      context.createMediaStreamSource(stream).connect(analyser);
+      audioContextRef.current = context;
+      const samples = new Uint8Array(analyser.fftSize);
+      let lastUpdate = 0;
+      const update = (now: number) => {
+        if (audioContextRef.current !== context) return;
+        analyser.getByteTimeDomainData(samples);
+        let sum = 0;
+        for (const sample of samples) {
+          const normalized = (sample - 128) / 128;
+          sum += normalized * normalized;
+        }
+        const rms = Math.sqrt(sum / samples.length);
+        if (now - lastUpdate >= 70) {
+          const level = Math.max(0, Math.min(1, (rms - 0.012) * 7));
+          if (mountedRef.current) setMicLevel(level);
+          lastUpdate = now;
+        }
+        meterFrameRef.current = requestAnimationFrame(update);
+      };
+      meterFrameRef.current = requestAnimationFrame(update);
+    } catch {
+      // Audio metering is optional; voice calls should still work if Web Audio is unavailable.
+    }
+  }, []);
 
   useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
+      if (meterFrameRef.current !== null) cancelAnimationFrame(meterFrameRef.current);
+      if (audioContextRef.current && audioContextRef.current.state !== 'closed') void audioContextRef.current.close().catch(() => undefined);
       const id = localPeerIdRef.current;
       const socket = socketRef.current;
       if (id && socket?.readyState === WebSocket.OPEN) {
@@ -73,6 +119,7 @@ export function WatchTogetherAudioCall({ roomId, displayName }: { roomId: string
   }, [playRemote, roomId]);
 
   const stopCall = useCallback(() => {
+    stopAudioMeter();
     const peerId = localPeerIdRef.current;
     if (peerId && socketRef.current?.readyState === WebSocket.OPEN) {
       socketRef.current.send(JSON.stringify({ type: 'voice_leave', roomId, peerId }));
@@ -91,7 +138,7 @@ export function WatchTogetherAudioCall({ roomId, displayName }: { roomId: string
     setParticipants([]);
     setMuted(false);
     setState('idle');
-  }, [roomId]);
+  }, [roomId, stopAudioMeter]);
 
   const joinCall = async () => {
     if (state !== 'idle') return;
@@ -102,6 +149,7 @@ export function WatchTogetherAudioCall({ roomId, displayName }: { roomId: string
       const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false });
       if (!mountedRef.current) { stream.getTracks().forEach((track) => track.stop()); return; }
       streamRef.current = stream;
+      startAudioMeter(stream);
 
       const { Peer } = await import('peerjs');
       const peer = new Peer();
@@ -164,6 +212,7 @@ export function WatchTogetherAudioCall({ roomId, displayName }: { roomId: string
         if (mountedRef.current) setError('Voice chat signaling is unavailable.');
       };
     } catch (joinError) {
+      stopAudioMeter();
       streamRef.current?.getTracks().forEach((track) => track.stop());
       streamRef.current = null;
       peerRef.current?.destroy();
@@ -172,7 +221,14 @@ export function WatchTogetherAudioCall({ roomId, displayName }: { roomId: string
       socketRef.current = null;
       if (mountedRef.current) {
         setState('idle');
-        setError(joinError instanceof Error ? joinError.message : 'Could not join voice chat.');
+        const errorName = joinError instanceof DOMException ? joinError.name : '';
+        if (errorName === 'NotAllowedError' || errorName === 'PermissionDeniedError') {
+          setError('Microphone access is blocked. Allow microphone access for this site in your browser settings, then click Join audio again.');
+        } else if (errorName === 'NotFoundError' || errorName === 'DevicesNotFoundError') {
+          setError('No microphone was found. Connect or enable a microphone, then try again.');
+        } else {
+          setError(joinError instanceof Error ? joinError.message : 'Could not join voice chat.');
+        }
       }
     }
   };
@@ -180,6 +236,7 @@ export function WatchTogetherAudioCall({ roomId, displayName }: { roomId: string
   const toggleMute = () => {
     const nextMuted = !muted;
     streamRef.current?.getAudioTracks().forEach((track) => { track.enabled = !nextMuted; });
+    if (nextMuted) setMicLevel(0);
     setMuted(nextMuted);
   };
 
@@ -190,6 +247,11 @@ export function WatchTogetherAudioCall({ roomId, displayName }: { roomId: string
       ) : (
         <>
           <span className="wt-audio-call__status" role="status">{state === 'connecting' ? 'Connecting…' : `${participants.length + 1} in audio`}</span>
+          <span className={`wt-audio-call__meter${muted ? ' is-muted' : ''}`} role="img" aria-label={muted ? 'Microphone muted' : 'Microphone audio activity'}>
+            {[0.58, 0.82, 0.68, 1, 0.72, 0.9, 0.6].map((bar, index) => (
+              <i key={index} style={{ height: `${3 + micLevel * 20 * bar}px` }} />
+            ))}
+          </span>
           <button type="button" className="wt-audio-call__control" onClick={toggleMute} disabled={state !== 'joined'} aria-pressed={muted}>{muted ? 'Unmute' : 'Mute'}</button>
           <button type="button" className="wt-audio-call__leave" onClick={stopCall}>Leave</button>
         </>
