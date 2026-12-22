@@ -823,11 +823,7 @@ export function WatchTogetherView() {
                 <h1 className="wt-lobby__title display">Watch Together</h1>
                 <p className="wt-lobby__sub">Find a room, bring your friends, and watch in sync.</p>
               </div>
-              {user ? (
-                <Button variant="primary" size="md" onClick={() => { setShowMediaPicker((open) => !open); setSearchQuery(''); setSearchResults([]); }}>
-                  {showMediaPicker ? 'Close' : '+ Host a party'}
-                </Button>
-              ) : (
+              {!user && (
                 <Button variant="primary" size="md" to="/sign-in?redirect=%2Fwatch-together">Sign in to join</Button>
               )}
             </header>
