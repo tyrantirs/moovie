@@ -121,7 +121,7 @@
     position: fixed;
     z-index: calc(var(--z-header) + 3);
     left: 50%;
-    bottom: calc(5.25rem + env(safe-area-inset-bottom));
+    top: max(0.75rem, env(safe-area-inset-top));
     display: flex;
     align-items: center;
     gap: var(--s-3);
@@ -151,7 +151,7 @@
     position: fixed;
     z-index: calc(var(--z-header) + 2);
     left: 50%;
-    bottom: calc(5.25rem + env(safe-area-inset-bottom) + 66px);
+    top: calc(max(0.75rem, env(safe-area-inset-top)) + 66px);
     display: grid;
     gap: 0.35rem;
     width: min(520px, calc(100vw - 2rem));
