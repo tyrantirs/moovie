@@ -325,7 +325,7 @@
 
   .wt-stage {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: repeat(2, minmax(0, 1fr));
+    grid-template-rows: minmax(0, 0.72fr) minmax(0, 1.28fr);
     gap: 0;
     height: 100%;
     max-height: 100%;
@@ -368,14 +368,18 @@
   .wt-chat { display: flex; height: 100%; min-height: 0; border-radius: 0; overflow: hidden; }
   .wt-chat__header { flex: 0 0 auto; padding: var(--s-2) var(--s-3); }
   .wt-chat__messages { min-height: 0; padding: var(--s-3); overscroll-behavior: contain; }
-  .wt-chat__form { flex: 0 0 auto; padding: var(--s-2) var(--s-3); }
-  .wt-chat__form .wt-input { min-width: 0; min-height: 44px; font-size: 16px; }
-  .wt-chat__form button { min-height: 44px; }
+  .wt-chat__form {
+    flex: 0 0 auto;
+    min-height: 60px;
+    padding: var(--s-2) var(--s-3);
+  }
+  .wt-chat__form .wt-input { flex: 1 1 auto; width: 0; min-width: 0; min-height: 44px; font-size: 16px; }
+  .wt-chat__form button { flex: 0 0 auto; min-height: 44px; }
 }
 
 @media (max-width: 900px) and (max-height: 600px) and (orientation: landscape) {
   .wt-stage {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: minmax(0, 0.72fr) minmax(0, 1.28fr);
     grid-template-rows: minmax(0, 1fr);
   }
 
