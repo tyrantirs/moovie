@@ -59,6 +59,7 @@ export interface MooviePlayerProps {
   onSeasonChange?: (season: number) => void;
   onSelectEpisode?: (episode: number) => void;
   onReady?: () => void;
+  onUnavailable?: () => void;
 }
 
 const SUBTITLE_FONT_MAP: Record<string, string> = {
@@ -279,6 +280,7 @@ export function MooviePlayer({
   onSeasonChange,
   onSelectEpisode,
   onReady,
+  onUnavailable,
 }: MooviePlayerProps) {
   const router = useRouter();
   const { settings, updateSettings } = useSettings();
@@ -487,6 +489,18 @@ export function MooviePlayer({
     onReadyRef.current = onReady;
   }, [onReady]);
 
+  const onUnavailableRef = useRef(onUnavailable);
+  const unavailableNotifiedRef = useRef(false);
+  useEffect(() => {
+    onUnavailableRef.current = onUnavailable;
+  }, [onUnavailable]);
+
+  useEffect(() => {
+    if (!videoError || resolving || unavailableNotifiedRef.current) return;
+    unavailableNotifiedRef.current = true;
+    onUnavailableRef.current?.();
+  }, [resolving, videoError]);
+
   useEffect(() => {
     let cancelled = false;
     const playbackKey = `${mediaType}:${mediaId}:${season}:${episode}`;
@@ -496,6 +510,7 @@ export function MooviePlayer({
     }
     selectedQualityRef.current = null;
     pendingResumeRef.current = null;
+    unavailableNotifiedRef.current = false;
     lastTimeRef.current = 0;
     setResolving(true);
     setVideoError(false);

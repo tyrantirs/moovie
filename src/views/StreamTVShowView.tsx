@@ -25,6 +25,7 @@ import {
 import { getResumeTimestamp } from '@/lib/progress';
 import { addViewedItem } from '@/lib/history';
 import { useMiniPlayer } from '@/context/MiniPlayerContext';
+import { useToast } from '@/context/ToastContext';
 import type { Episode, TVShowDetails } from '@/types/tmdb';
 
 export function StreamTVShowView({
@@ -37,6 +38,7 @@ export function StreamTVShowView({
   episode: number;
 }) {
   const { setStream } = useMiniPlayer();
+  const { addToast } = useToast();
   const [activeSeason, setActiveSeason] = useState(season);
   const [episodeListSeason, setEpisodeListSeason] = useState(season);
   const [activeEpisode, setActiveEpisode] = useState(episode);
@@ -278,6 +280,11 @@ export function StreamTVShowView({
                     episodesLoading={loadingEps}
                     onSeasonChange={setEpisodeListSeason}
                     onSelectEpisode={(nextEpisode) => goTo(episodeListSeason, nextEpisode)}
+                    onUnavailable={() => {
+                      setEmbedProvider('vidgold');
+                      setSourceMode('embed');
+                      addToast('Direct servers unavailable — switched to Vidgold.', 'info');
+                    }}
                   />
                 ) : (
                   <div className="stream-page__external-frame">

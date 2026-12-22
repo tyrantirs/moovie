@@ -670,6 +670,11 @@ export function WatchTogetherView() {
                         preferredServer={activeRoom.serverIndex === 1 ? 'giratina' : 'arceus'}
                         season={activeRoom.season}
                         episode={activeRoom.episode}
+                        onUnavailable={() => {
+                          if (activeRoom.serverIndex >= 2) return;
+                          addToast('Direct servers unavailable — switched to Vidgold.', 'info');
+                          void updateActiveRoom({ serverIndex: 2 });
+                        }}
                       />
                     ) : (
                       <iframe

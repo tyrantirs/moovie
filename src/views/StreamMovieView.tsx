@@ -23,10 +23,12 @@ import {
 import { getResumeTimestamp } from '@/lib/progress';
 import { addViewedItem } from '@/lib/history';
 import { useMiniPlayer } from '@/context/MiniPlayerContext';
+import { useToast } from '@/context/ToastContext';
 import type { Movie, MovieDetails } from '@/types/tmdb';
 
 export function StreamMovieView({ id }: { id: string }) {
   const { setStream } = useMiniPlayer();
+  const { addToast } = useToast();
   const [movie, setMovie] = useState<MovieDetails | null>(null);
   const [serverIndex, setServerIndex] = useState(0);
   const [sourceMode, setSourceMode] = useState<'direct' | 'embed'>('direct');
@@ -167,6 +169,11 @@ export function StreamMovieView({ id }: { id: string }) {
                     preferredServer={directServer}
                     releaseYear={movie.release_date?.slice(0, 4)}
                     backHref={`/movie/${id}`}
+                    onUnavailable={() => {
+                      setEmbedProvider('vidgold');
+                      setSourceMode('embed');
+                      addToast('Direct servers unavailable — switched to Vidgold.', 'info');
+                    }}
                   />
                 ) : (
                   <div className="stream-page__external-frame">

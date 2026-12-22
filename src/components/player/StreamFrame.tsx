@@ -28,6 +28,7 @@ interface StreamFrameProps {
   episodesLoading?: boolean;
   onSeasonChange?: (season: number) => void;
   onSelectEpisode?: (episode: number) => void;
+  onUnavailable?: () => void;
 }
 
 const LOADING_MESSAGES = [
@@ -57,6 +58,7 @@ export function StreamFrame({
   episodesLoading,
   onSeasonChange,
   onSelectEpisode,
+  onUnavailable,
 }: StreamFrameProps) {
   const useMooviePlayer = isMoovieServerUrl(embedUrl);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -127,6 +129,7 @@ export function StreamFrame({
               onSeasonChange={onSeasonChange}
               onSelectEpisode={onSelectEpisode}
               onReady={() => setIsLoading(false)}
+              onUnavailable={onUnavailable}
             />
           ) : (
             embedUrl &&
