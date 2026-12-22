@@ -50,6 +50,7 @@ export function WatchSuggestions({ items, hasMore = false, loadingMore = false, 
         </div>
       ) : <p className="watch-suggestions__empty">{loadingMore ? 'Loading suggestions…' : 'No suggestions available right now.'}</p>}
       {loadingMore && items.length > 0 && <p className="watch-suggestions__status" role="status">Loading more…</p>}
+      {hasMore && <button type="button" className="watch-suggestions__more" onClick={onLoadMore} disabled={loadingMore}>{loadingMore ? 'Loading…' : 'More suggestions'}</button>}
     </aside>
   );
 }

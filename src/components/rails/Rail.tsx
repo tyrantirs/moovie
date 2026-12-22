@@ -39,7 +39,7 @@ export function Rail({
   eyebrow = '',
   description = '',
   moreTo,
-  moreLabel = 'See all',
+  moreLabel = 'More',
   density = 'poster',
   peekRoom = true,
   columns = {},

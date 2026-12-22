@@ -14,12 +14,7 @@ import { Skeleton } from '@/components/primitives';
 import { ErrorState } from '@/components/feedback/ErrorState';
 import {
   fetchMovie,
-  fetchMovieCollection,
   fetchMovieCredits,
-  fetchMovieKeywords,
-  fetchMoviesByKeywords,
-  fetchPersonMovieCredits,
-  fetchRecommendedMovies,
   fetchSimilarMovies,
 } from '@/lib/api/movies';
 import { useWatchlist } from '@/context/WatchlistContext';
@@ -32,7 +27,6 @@ export function MovieDetailView({ id }: { id: string }) {
   const [casts, setCasts] = useState<Cast[]>([]);
   const [crew, setCrew] = useState<Crew[]>([]);
   const [similar, setSimilar] = useState<Movie[]>([]);
-  const [mobileRelated, setMobileRelated] = useState<Array<{ title: string; items: Movie[] }>>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
   const [trailerOpen, setTrailerOpen] = useState(false);
@@ -43,48 +37,20 @@ export function MovieDetailView({ id }: { id: string }) {
     setLoading(true);
     setError(false);
     setMovie(null);
-    setMobileRelated([]);
     const supportingData = Promise.all([
       fetchMovieCredits(id).catch(() => ({ id: 0, cast: [], crew: [] })),
       fetchSimilarMovies(id).catch(() => ({ page: 1, results: [], total_pages: 1, total_results: 0 })),
-      fetchRecommendedMovies(id).catch(() => ({ page: 1, results: [], total_pages: 1, total_results: 0 })),
-      fetchMovieKeywords(id).catch(() => ({ keywords: [] })),
     ]);
     try {
       const m = await fetchMovie(id);
       if (sequence !== loadSequence.current) return;
       setMovie(m);
       setLoading(false);
-      const [cred, sim, recommendations, keywords] = await supportingData;
+      const [cred, sim] = await supportingData;
       if (sequence !== loadSequence.current) return;
       setCasts(cred.cast ?? []);
       setCrew(cred.crew ?? []);
       setSimilar(rankRecentRecommendations(sim.results ?? []).slice(0, 12));
-      const director = cred.crew.find((person) => person.job === 'Director');
-      const [collection, directorCredits, keywordMovies] = await Promise.all([
-        m.belongs_to_collection ? fetchMovieCollection(m.belongs_to_collection.id).catch(() => ({ parts: [] })) : Promise.resolve({ parts: [] }),
-        director ? fetchPersonMovieCredits(director.id).then((result) => result.crew.filter((item) => item.job === 'Director')).catch(() => []) : Promise.resolve([]),
-        fetchMoviesByKeywords(keywords.keywords.slice(0, 12).map((item) => item.id)).catch(() => []),
-      ]);
-      if (sequence !== loadSequence.current) return;
-      const currentId = Number(id);
-      const newestFirst = (items: Movie[]) => [...items].filter((item) => item.id !== currentId).sort((a, b) => (b.release_date || '').localeCompare(a.release_date || ''));
-      const groups: Array<{ title: string; items: Movie[] }> = [
-        { title: 'From the same series', items: collection.parts },
-        { title: 'TMDB picks', items: recommendations.results },
-        { title: 'Same director', items: directorCredits },
-        { title: 'Shared themes', items: keywordMovies },
-        { title: 'Similar movies', items: rankRecentRecommendations(sim.results ?? []) },
-      ];
-      const seen = new Set<number>();
-      setMobileRelated(groups.map((group) => ({
-        title: group.title,
-        items: newestFirst(group.items).filter((item) => {
-          if (seen.has(item.id)) return false;
-          seen.add(item.id);
-          return true;
-        }).slice(0, 12),
-      })).filter((group) => group.items.length));
     } catch {
       if (sequence === loadSequence.current) setError(true);
     } finally {
@@ -196,27 +162,6 @@ export function MovieDetailView({ id }: { id: string }) {
                     type: 'movie',
                   }))}
                 />
-              </div>
-            )}
-            {mobileRelated.length > 0 && (
-              <div className="detail-related-mobile">
-                {mobileRelated.map((group) => (
-                  <CuratedRail
-                    key={group.title}
-                    title={group.title}
-                    eyebrow="Related"
-                    items={group.items.map((item) => ({
-                      id: item.id,
-                      title: item.title,
-                      posterPath: item.poster_path,
-                      rating: item.vote_average,
-                      releaseDate: item.release_date,
-                      genreIds: item.genre_ids,
-                      adult: item.adult,
-                      type: 'movie',
-                    }))}
-                  />
-                ))}
               </div>
             )}
 

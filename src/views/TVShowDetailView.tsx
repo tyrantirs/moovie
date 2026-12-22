@@ -138,7 +138,7 @@ export function TVShowDetailView({ id }: { id: string }) {
             </div>
 
             {similar.length > 0 && (
-              <div style={{ paddingBottom: 'var(--s-10)' }}>
+              <div className="detail-related-desktop" style={{ paddingBottom: 'var(--s-10)' }}>
                 <CuratedRail
                   title="Similar Series"
                   eyebrow="Related"

@@ -15,6 +15,8 @@ const YEAR_BOUNDS: [number, number] = [1950, new Date().getFullYear() + 2];
 const INITIAL_FILTERS: DiscoverFilters = { genres: [], yearRange: YEAR_BOUNDS, minRating: 0, runtimeBand: 'any', language: '', sortBy: 'popularity.desc' };
 
 export function MoviesView() {
+  const [listMode, setListMode] = useState<'catalogue' | 'trending' | 'top-ten'>('catalogue');
+  const [routeReady, setRouteReady] = useState(false);
   const [filters, setFilters] = useState<DiscoverFilters>(INITIAL_FILTERS);
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
@@ -25,10 +27,23 @@ export function MoviesView() {
 
   useEffect(() => { primeGenres(); getGenres('movie').then(setGenres).catch(() => {}); }, []);
 
+  useEffect(() => {
+    const requestedList = new URLSearchParams(window.location.search).get('list');
+    if (requestedList === 'trending' || requestedList === 'top-ten') setListMode(requestedList);
+    setRouteReady(true);
+  }, []);
+
   const load = useCallback(async () => {
+    if (!routeReady) return;
     setLoading(true);
     setError(false);
     try {
+      if (listMode === 'trending' || listMode === 'top-ten') {
+        const result = await fetchDiscoverMovies(`https://api.themoviedb.org/3/trending/movie/day?page=${page}`);
+        setMovies(listMode === 'top-ten' ? (result.results ?? []).slice(0, 10) : (result.results ?? []));
+        setTotalPages(listMode === 'top-ten' ? 1 : Math.min(result.total_pages ?? 1, 500));
+        return;
+      }
       const params = new URLSearchParams({
         page: String(page),
         sort_by: filters.sortBy,
@@ -54,7 +69,7 @@ export function MoviesView() {
     } finally {
       setLoading(false);
     }
-  }, [filters, page]);
+  }, [filters, listMode, page, routeReady]);
 
   useEffect(() => {
     const t = window.setTimeout(load, 220);
@@ -67,15 +82,15 @@ export function MoviesView() {
       <main id="main" className="container-lm catalog">
         <header className="catalog__head">
           <div>
-            <h1 className="catalog__title display">Movies</h1>
+            <h1 className="catalog__title display">{listMode === 'top-ten' ? 'Top 10 Today' : listMode === 'trending' ? 'Trending Movies' : 'Movies'}</h1>
             <p className="catalog__sub">
-              Browse feature films across decades, genres, and critical ratings.
+              {listMode === 'top-ten' ? 'Today’s ten trending films.' : listMode === 'trending' ? 'The films trending today.' : 'Browse feature films across decades, genres, and critical ratings.'}
             </p>
           </div>
         </header>
 
         <div className="catalog__layout">
-          <FilterPanel kind="movie" genres={genres} filters={filters} yearBounds={YEAR_BOUNDS} onChange={(next) => { setFilters(next); setPage(1); }} onReset={() => { setFilters(INITIAL_FILTERS); setPage(1); }} />
+          {listMode === 'catalogue' && <FilterPanel kind="movie" genres={genres} filters={filters} yearBounds={YEAR_BOUNDS} onChange={(next) => { setFilters(next); setPage(1); }} onReset={() => { setFilters(INITIAL_FILTERS); setPage(1); }} />}
           <div>
             {loading ? (
               <div className="catalog__grid">

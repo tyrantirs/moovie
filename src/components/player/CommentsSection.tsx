@@ -156,6 +156,7 @@ export function CommentsSection({
     const canDelete = Boolean(user?.id && c.authorId === user.id);
     const isReplying = replyingTo === c.id;
     const isCollapsed = collapsedIds.has(c.id);
+    const replyCount = c.replyCount ?? replies.length;
 
     return (
       <div
@@ -220,7 +221,7 @@ export function CommentsSection({
                   setReplyText('');
                 }}
               >
-                Reply
+                {replyCount > 0 ? `Reply · ${replyCount}` : 'Reply'}
               </button>}
               {canDelete && (
                 <button
@@ -278,7 +279,7 @@ export function CommentsSection({
                   return next;
                 })}
               >
-                Continue this thread · {replies.length} {replies.length === 1 ? 'reply' : 'replies'} hidden
+                Continue this thread · {replyCount} {replyCount === 1 ? 'reply' : 'replies'} hidden
               </button>
             )}
           </div>

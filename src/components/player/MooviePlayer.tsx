@@ -1591,6 +1591,18 @@ export function MooviePlayer({
           ← {title}
           {mediaType === 'tv' ? ` · S${season} E${String(episode).padStart(2, '0')}` : ''}
         </button>
+        {castControl && (
+          <button
+            type="button"
+            className={`moovie-player__btn moovie-player__cast-btn moovie-player__cast-btn--mobile ${isCasting ? 'is-active' : ''}`}
+            title={castControlLabel}
+            aria-label={castControlLabel}
+            disabled={!streamUrl || castBusy}
+            onClick={() => handleControlClick('cast')}
+          >
+            <PlayerControlIcon id="cast" isPlaying={isPlaying} isMuted={isMuted} isFullscreen={isFullscreen} />
+          </button>
+        )}
       </div>
 
       {/* Settings Popover */}
@@ -1616,13 +1628,20 @@ export function MooviePlayer({
             </button>
           </div>
 
-          {settingsView === 'main' && <nav className="moovie-player__settings-menu" aria-label="Player settings sections">
-            <button type="button" onClick={() => setSettingsView('server')}><span>Server</span><span>{activeServer === 'giratina' ? 'Giratina' : 'Arceus'} <b>›</b></span></button>
-            {qualityOptions.length > 0 && <button type="button" onClick={() => setSettingsView('quality')}><span>Quality</span><span>{activeQualityLabel || 'Auto'} <b>›</b></span></button>}
-            <button type="button" onClick={() => setSettingsView('subtitles')}><span>Subtitles</span><span>{subtitlesOn ? (allSubtitleTracks.find((sub) => sub.url === activeSubUrl)?.label || 'On') : 'Off'} <b>›</b></span></button>
-            <button type="button" onClick={() => setSettingsView('introdb')}><span>IntroDB</span><span>{introDbSegments.length ? `${introDbSegments.length} markers` : 'Skip markers'} <b>›</b></span></button>
-            <button type="button" onClick={() => setSettingsView('speed')}><span>Playback speed</span><span>{playbackRate}× <b>›</b></span></button>
-          </nav>}
+          {settingsView === 'main' && <>
+            <nav className="moovie-player__settings-menu" aria-label="Player settings sections">
+              <button type="button" onClick={() => setSettingsView('server')}><span>Server</span><span>{activeServer === 'giratina' ? 'Giratina' : 'Arceus'} <b>›</b></span></button>
+              {qualityOptions.length > 0 && <button type="button" onClick={() => setSettingsView('quality')}><span>Quality</span><span>{activeQualityLabel || 'Auto'} <b>›</b></span></button>}
+              <button type="button" onClick={() => setSettingsView('subtitles')}><span>Subtitles</span><span>{subtitlesOn ? (allSubtitleTracks.find((sub) => sub.url === activeSubUrl)?.label || 'On') : 'Off'} <b>›</b></span></button>
+              {mediaType === 'tv' && <button type="button" onClick={() => { setSettingsOpen(false); if (onOpenEpisodes) onOpenEpisodes(); else setEpisodesOpen(true); }}><span>Episodes</span><span>S{season} · E{episode} <b>›</b></span></button>}
+              <button type="button" onClick={() => setSettingsView('introdb')}><span>IntroDB</span><span>{introDbSegments.length ? `${introDbSegments.length} markers` : 'Skip markers'} <b>›</b></span></button>
+              <button type="button" onClick={() => setSettingsView('speed')}><span>Playback speed</span><span>{playbackRate}× <b>›</b></span></button>
+            </nav>
+            <div className="moovie-player__settings-volume">
+              <button type="button" onClick={toggleMute}>{isMuted ? 'Unmute' : 'Mute'}</button>
+              <input type="range" min={0} max={1} step={0.05} value={isMuted ? 0 : volume} onChange={(event) => handleVolumeChange(Number(event.target.value))} aria-label="Volume level" />
+            </div>
+          </>}
 
           {settingsView === 'server' && <div className="moovie-player__popover-group">
             <span className="moovie-player__popover-label">Server</span>
@@ -1967,7 +1986,7 @@ export function MooviePlayer({
                 <button
                   ref={ctrl.id === 'episodes' ? episodeTriggerRef : undefined}
                   type="button"
-                  className={`moovie-player__btn ${ctrl.id === 'episodes' ? 'moovie-player__episodes-btn' : ''} ${ctrl.id === 'next' ? 'moovie-player__next-episode-btn' : ''} ${isActive ? 'is-active' : ''}`}
+                  className={`moovie-player__btn moovie-player__btn--${ctrl.id} ${ctrl.id === 'episodes' ? 'moovie-player__episodes-btn' : ''} ${ctrl.id === 'next' ? 'moovie-player__next-episode-btn' : ''} ${isActive ? 'is-active' : ''}`}
                   title={ctrl.label}
                   aria-label={ctrl.label}
                   disabled={isDisabled}

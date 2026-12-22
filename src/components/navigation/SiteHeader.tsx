@@ -8,12 +8,21 @@ import { useCommandPalette } from '@/context/CommandPaletteContext';
 import { useAuth } from '@/context/AuthContext';
 import { useToast } from '@/context/ToastContext';
 import { CommunityChat } from '@/components/chat/CommunityChat';
+import { fetchMultiSearch } from '@/lib/api/search';
 
 interface NavItem {
   label: string;
   path: string;
   match: (p: string) => boolean;
   num: number;
+}
+
+interface MobileSearchResult {
+  id: number;
+  type: 'movie' | 'tv' | 'person';
+  title: string;
+  subtitle: string;
+  imagePath: string | null;
 }
 
 const primaryNav: NavItem[] = [
@@ -57,6 +66,8 @@ export function SiteHeader() {
   const [helpOpen, setHelpOpen] = useState(false);
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const [mobileSearchQuery, setMobileSearchQuery] = useState('');
+  const [mobileSearchResults, setMobileSearchResults] = useState<MobileSearchResult[]>([]);
+  const [mobileSearchLoading, setMobileSearchLoading] = useState(false);
   const mobileSearchRef = useRef<HTMLInputElement>(null);
   const ignoreSearchUntilRef = useRef(0);
   const profileRef = useRef<HTMLDivElement>(null);
@@ -103,6 +114,36 @@ export function SiteHeader() {
   }, [mobileSearchOpen]);
 
   useEffect(() => {
+    const term = mobileSearchQuery.trim();
+    let cancelled = false;
+    if (!mobileSearchOpen || term.length < 2) {
+      setMobileSearchResults([]);
+      setMobileSearchLoading(false);
+      return;
+    }
+    const timer = window.setTimeout(async () => {
+      setMobileSearchLoading(true);
+      try {
+        const result = await fetchMultiSearch(term);
+        if (cancelled) return;
+        setMobileSearchResults([
+          ...result.movies.slice(0, 4).map((item) => ({ id: item.id, type: 'movie' as const, title: item.title || item.original_title || 'Untitled', subtitle: 'Movie', imagePath: item.poster_path })),
+          ...result.tv.slice(0, 4).map((item) => ({ id: item.id, type: 'tv' as const, title: item.name || item.original_name || 'Untitled', subtitle: 'Series', imagePath: item.poster_path })),
+          ...result.people.slice(0, 2).map((item) => ({ id: item.id, type: 'person' as const, title: item.name, subtitle: item.known_for_department || 'Person', imagePath: item.profile_path })),
+        ]);
+      } catch {
+        if (!cancelled) setMobileSearchResults([]);
+      } finally {
+        if (!cancelled) setMobileSearchLoading(false);
+      }
+    }, 180);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [mobileSearchOpen, mobileSearchQuery]);
+
+  useEffect(() => {
     if (!profileOpen) return;
     const onPointerDown = (event: MouseEvent | TouchEvent) => {
       if (!profileRef.current?.contains(event.target as Node)) {
@@ -140,6 +181,12 @@ export function SiteHeader() {
     if (!term) return;
     setMobileSearchOpen(false);
     router.push(`/search?q=${encodeURIComponent(term)}`);
+  };
+
+  const openMobileSearchResult = (item: MobileSearchResult) => {
+    setMobileSearchOpen(false);
+    const route = item.type === 'movie' ? `/movie/${item.id}` : item.type === 'tv' ? `/tv-show/${item.id}` : `/actor/${item.id}`;
+    router.push(route);
   };
 
   const openMobileSearchSafely = () => {
@@ -403,6 +450,19 @@ export function SiteHeader() {
         />
         <button type="button" className="mobile-search__close" aria-label="Close search" onClick={() => setMobileSearchOpen(false)}>×</button>
       </form>
+      {(mobileSearchLoading || mobileSearchResults.length > 0) && (
+        <div className="mobile-search-results" role="listbox" aria-label="Live search results" aria-busy={mobileSearchLoading}>
+          {mobileSearchLoading && <p className="mobile-search-results__status">Searching…</p>}
+          {mobileSearchResults.map((item) => (
+            <button type="button" role="option" className="mobile-search-result" key={`${item.type}-${item.id}`} onClick={() => openMobileSearchResult(item)}>
+              <span className="mobile-search-result__poster">
+                {item.imagePath ? <img src={`https://image.tmdb.org/t/p/w92${item.imagePath}`} alt="" /> : <span aria-hidden="true">{item.title.slice(0, 1)}</span>}
+              </span>
+              <span className="mobile-search-result__copy"><strong>{item.title}</strong><small>{item.subtitle}</small></span>
+            </button>
+          ))}
+        </div>
+      )}
       </>
     )}
     </>

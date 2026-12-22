@@ -134,7 +134,7 @@ export function StreamMovieView({ id }: { id: string }) {
   }, [movie, id, embedUrl, setStream]);
 
   return (
-    <>
+    <div className="stream-page-shell">
       <SiteHeader />
       <main id="main" className="stream-page">
         <div className="container-lm stream-page__bar">
@@ -190,6 +190,6 @@ export function StreamMovieView({ id }: { id: string }) {
           </>
         )}
       </main>
-    </>
+    </div>
   );
 }

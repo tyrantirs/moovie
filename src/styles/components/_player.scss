@@ -78,6 +78,8 @@
   > .stream-page__player-column > .stream-frame .stream-frame__stage { max-width: none; padding: 0; }
 }
 
+.stream-page__episode-mobile { display: none; }
+
 @media (max-width: 900px) {
   .stream-page__watch-layout { grid-template-columns: minmax(0, 1fr) 230px; gap: var(--s-3); }
   .watch-suggestions { height: calc((100cqw - 230px - var(--s-3)) * 9 / 16); }
@@ -85,7 +87,6 @@
 
 @media (max-width: 768px) {
   .stream-page__watch-layout { grid-template-columns: minmax(0, 1fr); }
-  .watch-suggestions { display: none; }
 }
 
 .stream-frame__external-iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
@@ -188,6 +189,20 @@
   &__copy > span { color: var(--bone-400); font-size: 0.7rem; }
   &__arrow { color: var(--bone-500); }
   &__empty, &__status { margin: 0.6rem 0 0; color: var(--bone-400); font-size: var(--fs-sm); }
+  &__more {
+    display: block;
+    width: 100%;
+    min-height: 38px;
+    margin-top: var(--s-3);
+    border: 1px solid var(--rule-strong);
+    border-radius: var(--r-sm);
+    background: var(--surface-tint);
+    color: var(--bone-200);
+    font: 600 var(--fs-xs)/1.2 var(--font-ui);
+    cursor: pointer;
+    &:hover:not(:disabled) { border-color: var(--ember); color: var(--bone-50); }
+    &:disabled { opacity: 0.6; cursor: wait; }
+  }
 }
 
 .server-accordion {
@@ -1452,6 +1467,20 @@
       span:last-child { color: var(--bone-300); text-align: right; }
       b { padding-left: var(--s-1); color: var(--bone-400); font-size: 1.15em; font-weight: 400; }
     }
+  }
+
+  &__settings-volume {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: var(--s-3);
+    padding: 0.55rem 0.65rem;
+    border: 1px solid var(--rule);
+    border-radius: var(--r-sm);
+    background: rgba(255, 255, 255, 0.035);
+
+    button { border: 0; background: transparent; color: var(--bone-300); font: 550 var(--fs-xs)/1.2 var(--font-ui); cursor: pointer; }
+    input { width: 100%; min-width: 0; accent-color: var(--ember); }
   }
 
   &__episode-panel {

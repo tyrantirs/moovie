@@ -170,7 +170,7 @@ export function StreamTVShowView({
   const canNext = activeEpisode < episodes.length;
 
   return (
-    <>
+    <div className="stream-page-shell">
       <SiteHeader />
       <main id="main" className="stream-page">
         <div className="container-lm stream-page__bar">
@@ -218,6 +218,21 @@ export function StreamTVShowView({
                   </div>
                 )}
                 <PlayerSourceControls mode={sourceMode} directServer={directServer} embedProvider={embedProvider} onModeChange={setSourceMode} onDirectServerChange={setDirectServer} onEmbedProviderChange={setEmbedProvider} />
+                <div className="stream-page__episode-mobile">
+                  <EpisodeNavigator
+                    seasons={show.seasons}
+                    currentSeason={activeSeason}
+                    currentEpisode={activeEpisode}
+                    episodes={episodes}
+                    loading={loadingEps}
+                    onSeasonChange={setEpisodeListSeason}
+                    onSelectEpisode={(e) => goTo(episodeListSeason, e)}
+                    onPrevious={() => canPrev && goTo(activeSeason, activeEpisode - 1)}
+                    onNext={() => canNext && goTo(activeSeason, activeEpisode + 1)}
+                    canGoPrevious={canPrev}
+                    canGoNext={canNext}
+                  />
+                </div>
               </div>
               <WatchSuggestions items={suggestions} hasMore={suggestionsHasMore} loadingMore={suggestionsLoading} onLoadMore={loadMoreSuggestions} />
             </div>
@@ -231,19 +246,21 @@ export function StreamTVShowView({
                 {currentEp && <p>{currentEp.name}</p>}
               </header>
 
-              <EpisodeNavigator
-                seasons={show.seasons}
-                currentSeason={activeSeason}
-                currentEpisode={activeEpisode}
-                episodes={episodes}
-                loading={loadingEps}
-                onSeasonChange={setEpisodeListSeason}
-                onSelectEpisode={(e) => goTo(episodeListSeason, e)}
-                onPrevious={() => canPrev && goTo(activeSeason, activeEpisode - 1)}
-                onNext={() => canNext && goTo(activeSeason, activeEpisode + 1)}
-                canGoPrevious={canPrev}
-                canGoNext={canNext}
-              />
+              <div className="stream-page__episode-desktop">
+                <EpisodeNavigator
+                  seasons={show.seasons}
+                  currentSeason={activeSeason}
+                  currentEpisode={activeEpisode}
+                  episodes={episodes}
+                  loading={loadingEps}
+                  onSeasonChange={setEpisodeListSeason}
+                  onSelectEpisode={(e) => goTo(episodeListSeason, e)}
+                  onPrevious={() => canPrev && goTo(activeSeason, activeEpisode - 1)}
+                  onNext={() => canNext && goTo(activeSeason, activeEpisode + 1)}
+                  canGoPrevious={canPrev}
+                  canGoNext={canNext}
+                />
+              </div>
 
               <CommentsSection
                 mediaId={show.id}
@@ -256,6 +273,6 @@ export function StreamTVShowView({
           </>
         )}
       </main>
-    </>
+    </div>
   );
 }

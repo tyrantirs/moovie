@@ -8,6 +8,7 @@ export interface MediaComment {
   text: string;
   episodeTag?: string;
   likes: number;
+  replyCount?: number;
   likedByMe?: boolean;
   createdAt: string;
 }
@@ -42,10 +43,13 @@ export function addComment(
     text: input.text.trim(),
     episodeTag: input.episodeTag,
     likes: 0,
+    replyCount: 0,
     likedByMe: false,
     createdAt: new Date().toISOString(),
   };
-  const next = input.parentId ? [...existing, nextItem] : [nextItem, ...existing];
+  const next = input.parentId
+    ? [...existing.map((comment) => comment.id === input.parentId ? { ...comment, replyCount: (comment.replyCount || 0) + 1 } : comment), nextItem]
+    : [nextItem, ...existing];
   writeStorage(storageKey(mediaType, mediaId), next);
   return next;
 }
@@ -86,7 +90,10 @@ export function deleteComment(
       }
     }
   }
-  const next = existing.filter((c) => !toRemove.has(c.id));
+  const removedRoot = existing.find((comment) => comment.id === commentId);
+  const next = existing
+    .filter((comment) => !toRemove.has(comment.id))
+    .map((comment) => comment.id === removedRoot?.parentId ? { ...comment, replyCount: Math.max(0, (comment.replyCount || 0) - 1) } : comment);
   writeStorage(storageKey(mediaType, mediaId), next);
   return next;
 }

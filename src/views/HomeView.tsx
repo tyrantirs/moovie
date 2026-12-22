@@ -129,7 +129,7 @@ export function HomeView({ initialFeatured }: { initialFeatured: Movie[] }) {
                     posterPath: m.poster_path,
                     type: 'movie',
                   }))}
-                  moreTo="/movies"
+                  moreTo="/movies?list=top-ten"
                 />
               )}
 
@@ -184,7 +184,7 @@ export function HomeView({ initialFeatured }: { initialFeatured: Movie[] }) {
                     adult: s.adult,
                     type: 'tv',
                   }))}
-                  moreTo="/tv-shows"
+                  moreTo="/tv-shows?list=trending"
                 />
               )}
 
@@ -199,7 +199,7 @@ export function HomeView({ initialFeatured }: { initialFeatured: Movie[] }) {
                     releaseDate: s.first_air_date,
                     type: 'tv',
                   }))}
-                  moreTo="/tv-shows"
+                  moreTo="/tv-shows?list=airing-week"
                 />
               )}
 
