@@ -42,6 +42,7 @@ export function StreamTVShowView({
   const [activeEpisode, setActiveEpisode] = useState(episode);
   const [show, setShow] = useState<TVShowDetails | null>(null);
   const [episodes, setEpisodes] = useState<Episode[]>([]);
+  const [episodesSeason, setEpisodesSeason] = useState(season);
   const [serverIndex, setServerIndex] = useState(0);
   const [sourceMode, setSourceMode] = useState<'direct' | 'embed'>('direct');
   const [directServer, setDirectServer] = useState<'arceus' | 'giratina'>('arceus');
@@ -54,6 +55,8 @@ export function StreamTVShowView({
   const [suggestionsLoading, setSuggestionsLoading] = useState(false);
   const suggestionPage = useRef(1);
   const suggestionRequest = useRef(0);
+  const seasonRequest = useRef(0);
+  const advancingNextRef = useRef(false);
 
   useEffect(() => {
     setActiveSeason(season);
@@ -113,14 +116,20 @@ export function StreamTVShowView({
   }, [id, suggestionsHasMore, suggestionsLoading]);
 
   const loadSeason = useCallback(async () => {
+    const request = ++seasonRequest.current;
+    const requestedSeason = episodeListSeason;
+    setEpisodesSeason(requestedSeason);
+    setEpisodes([]);
     setLoadingEps(true);
     try {
-      const res = await fetchTvShowBySeason(id, episodeListSeason);
+      const res = await fetchTvShowBySeason(id, requestedSeason);
+      if (request !== seasonRequest.current) return;
       setEpisodes(res.episodes ?? []);
     } catch {
+      if (request !== seasonRequest.current) return;
       setEpisodes([]);
     } finally {
-      setLoadingEps(false);
+      if (request === seasonRequest.current) setLoadingEps(false);
     }
   }, [id, episodeListSeason]);
 
@@ -159,15 +168,73 @@ export function StreamTVShowView({
     });
   }, [show, id, activeSeason, activeEpisode, embedUrl, setStream]);
 
-  const goTo = (s: number, e: number) => {
+  const goTo = useCallback((s: number, e: number) => {
     setActiveSeason(s);
     setActiveEpisode(e);
     window.history.replaceState(null, '', `/stream/tv-show/${id}/season/${s}/episode/${e}`);
-  };
+  }, [id]);
 
-  const currentEp = episodes.find((e) => e.episode_number === activeEpisode);
+  const episodesForActiveSeason = episodesSeason === activeSeason
+    ? [...episodes].sort((a, b) => a.episode_number - b.episode_number)
+    : null;
+  const currentSeasonMeta = show?.seasons.find((item) => item.season_number === activeSeason);
+  const nextSeasons = (show?.seasons ?? [])
+    .filter((item) => item.season_number > activeSeason && item.season_number > 0 && item.episode_count > 0)
+    .sort((a, b) => a.season_number - b.season_number);
+
+  const goToNextEpisode = useCallback(async () => {
+    if (advancingNextRef.current) return;
+    advancingNextRef.current = true;
+    try {
+      let seasonEpisodes = episodesSeason === activeSeason
+        ? [...episodes].sort((a, b) => a.episode_number - b.episode_number)
+        : [];
+      if (seasonEpisodes.length === 0) {
+        try {
+          const res = await fetchTvShowBySeason(id, activeSeason);
+          seasonEpisodes = [...(res.episodes ?? [])].sort((a, b) => a.episode_number - b.episode_number);
+        } catch {
+          seasonEpisodes = [];
+        }
+      }
+
+      const nextInSeason = seasonEpisodes.find((ep) => ep.episode_number > activeEpisode);
+      if (nextInSeason) {
+        goTo(activeSeason, nextInSeason.episode_number);
+        return;
+      }
+
+      if (seasonEpisodes.length === 0 && currentSeasonMeta && activeEpisode < currentSeasonMeta.episode_count) {
+        goTo(activeSeason, activeEpisode + 1);
+        return;
+      }
+
+      const nextSeason = nextSeasons[0];
+      if (!nextSeason) return;
+
+      let firstEpisodeNumber = 1;
+      try {
+        const res = await fetchTvShowBySeason(id, nextSeason.season_number);
+        const firstEpisode = [...(res.episodes ?? [])].sort((a, b) => a.episode_number - b.episode_number)[0];
+        if (firstEpisode && Number.isFinite(firstEpisode.episode_number)) {
+          firstEpisodeNumber = firstEpisode.episode_number;
+        }
+      } catch {
+        // Fall back to episode 1 if season details cannot be loaded.
+      }
+      setEpisodeListSeason(nextSeason.season_number);
+      goTo(nextSeason.season_number, firstEpisodeNumber);
+    } finally {
+      advancingNextRef.current = false;
+    }
+  }, [activeEpisode, activeSeason, currentSeasonMeta, episodes, episodesSeason, goTo, id, nextSeasons]);
+
+  const currentEp = episodesForActiveSeason?.find((e) => e.episode_number === activeEpisode);
   const canPrev = activeEpisode > 1;
-  const canNext = activeEpisode < episodes.length;
+  const hasNextInSeason = episodesForActiveSeason && episodesForActiveSeason.length > 0
+    ? episodesForActiveSeason.some((ep) => ep.episode_number > activeEpisode)
+    : Boolean(currentSeasonMeta && currentSeasonMeta.episode_count > activeEpisode);
+  const canNext = hasNextInSeason || nextSeasons.length > 0;
 
   return (
     <div className="stream-page-shell">
@@ -205,7 +272,7 @@ export function StreamTVShowView({
                     episode={activeEpisode}
                     backHref={`/tv-show/${id}`}
                     canNextEpisode={canNext}
-                    onNextEpisode={() => canNext && goTo(activeSeason, activeEpisode + 1)}
+                    onNextEpisode={() => { if (canNext) void goToNextEpisode(); }}
                     seasons={show.seasons}
                     episodes={episodes}
                     episodesLoading={loadingEps}
@@ -228,7 +295,7 @@ export function StreamTVShowView({
                     onSeasonChange={setEpisodeListSeason}
                     onSelectEpisode={(e) => goTo(episodeListSeason, e)}
                     onPrevious={() => canPrev && goTo(activeSeason, activeEpisode - 1)}
-                    onNext={() => canNext && goTo(activeSeason, activeEpisode + 1)}
+                    onNext={() => { if (canNext) void goToNextEpisode(); }}
                     canGoPrevious={canPrev}
                     canGoNext={canNext}
                   />
@@ -256,7 +323,7 @@ export function StreamTVShowView({
                   onSeasonChange={setEpisodeListSeason}
                   onSelectEpisode={(e) => goTo(episodeListSeason, e)}
                   onPrevious={() => canPrev && goTo(activeSeason, activeEpisode - 1)}
-                  onNext={() => canNext && goTo(activeSeason, activeEpisode + 1)}
+                  onNext={() => { if (canNext) void goToNextEpisode(); }}
                   canGoPrevious={canPrev}
                   canGoNext={canNext}
                 />

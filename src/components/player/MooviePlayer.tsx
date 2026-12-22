@@ -348,6 +348,7 @@ export function MooviePlayer({
   const [activeServer, setActiveServer] = useState<'arceus' | 'giratina'>('arceus');
   const giratinaTriedRef = useRef(false);
   const [isBuffering, setIsBuffering] = useState(false);
+  const [autoplayBlocked, setAutoplayBlocked] = useState(false);
   const [bufferingMsgIndex, setBufferingMsgIndex] = useState(0);
   const [castSessionActive, setCastSessionActive] = useState(false);
   const [wirelessPlaybackActive, setWirelessPlaybackActive] = useState(false);
@@ -360,6 +361,17 @@ export function MooviePlayer({
     lastProgressSaveAtRef.current = Date.now();
     window.dispatchEvent(new Event('moovie:progress-updated'));
   }, [episode, mediaId, mediaType, season]);
+
+  const requestPlayback = useCallback((video: HTMLVideoElement) => {
+    const attempt = video.play();
+    if (!attempt) return;
+    attempt
+      .then(() => setAutoplayBlocked(false))
+      .catch((error: unknown) => {
+        if (error instanceof DOMException && error.name === 'AbortError') return;
+        if (video.paused) setAutoplayBlocked(true);
+      });
+  }, []);
 
   useEffect(() => {
     const saveWhenLeaving = () => persistPlaybackProgress();
@@ -491,6 +503,7 @@ export function MooviePlayer({
     giratinaTriedRef.current = false;
     setIsBuffering(false);
     setIsPlaying(false);
+    setAutoplayBlocked(false);
     setStreamUrl(null);
     setAssetBaseUrls([]);
     setCurrentTime(0);
@@ -843,12 +856,12 @@ export function MooviePlayer({
           }
           setCurrentTime(pending.time);
           if (pending.shouldPlay) {
-            video.play().catch(() => {});
+            requestPlayback(video);
           } else {
             setIsBuffering(false);
           }
         } else if (!settings.playback.lowDataMode) {
-          video.play().catch(() => {});
+          requestPlayback(video);
         }
       });
       let fatalErrorHandled = false;
@@ -889,7 +902,7 @@ export function MooviePlayer({
       hlsRef.current = null;
       video.src = streamUrl;
       if (!pendingResumeRef.current && !settings.playback.lowDataMode) {
-        video.play().catch(() => {});
+        requestPlayback(video);
       }
     }
 
@@ -901,7 +914,7 @@ export function MooviePlayer({
       video.removeAttribute('src');
       video.load();
     };
-  }, [streamUrl, streamKey, settings.playback.lowDataMode, handlePlaybackError]);
+  }, [streamUrl, streamKey, settings.playback.lowDataMode, handlePlaybackError, requestPlayback]);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -1082,11 +1095,11 @@ export function MooviePlayer({
       return;
     }
     if (video.paused) {
-      video.play().catch(() => {});
+      requestPlayback(video);
     } else {
       video.pause();
     }
-  }, [streamUrl]);
+  }, [streamUrl, requestPlayback]);
 
   const seekBy = useCallback(
     (delta: number) => {
@@ -1409,7 +1422,10 @@ export function MooviePlayer({
           crossOrigin="anonymous"
           playsInline
           autoPlay={!settings.playback.lowDataMode}
-          onPlay={() => setIsPlaying(true)}
+          onPlay={() => {
+            setIsPlaying(true);
+            setAutoplayBlocked(false);
+          }}
           onPlaying={() => {
             setIsPlaying(true);
             setIsBuffering(false);
@@ -1473,7 +1489,7 @@ export function MooviePlayer({
               }
               setCurrentTime(resumeTime);
               if (pending.shouldPlay) {
-                v.play().catch(() => {});
+                requestPlayback(v);
               } else {
                 setIsBuffering(false);
               }
@@ -1522,6 +1538,19 @@ export function MooviePlayer({
           <div className="moovie-player__seek-badge" aria-live="polite">
             {seekFeedback}
           </div>
+        )}
+        {autoplayBlocked && streamUrl && !isPlaying && !showBufferingLoader && (
+          <button
+            type="button"
+            className="moovie-player__autoplay"
+            onClick={(event) => {
+              event.stopPropagation();
+              const video = videoRef.current;
+              if (video) requestPlayback(video);
+            }}
+          >
+            Tap to play
+          </button>
         )}
 
         {!resolving && (!streamUrl || videoError) && (
