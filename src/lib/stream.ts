@@ -207,6 +207,7 @@ interface PartnerStreamCacheEntry {
 
 const PARTNER_STREAM_CACHE_MS = 30_000;
 const partnerStreamCache = new Map<string, PartnerStreamCacheEntry>();
+const prefetchedMasterUrls = new Set<string>();
 
 function partnerStreamCacheKey(
   mediaId: string | number,
@@ -228,7 +229,19 @@ export function prefetchPartnerStream(
   season = 1,
   episode = 1
 ): void {
-  void fetchPartnerStream(mediaId, type, season, episode).catch(() => undefined);
+  void fetchPartnerStream(mediaId, type, season, episode)
+    .then((result) => {
+      const streamUrl = result.data?.streamUrl;
+      if (!streamUrl || typeof window === 'undefined') return;
+      if (prefetchedMasterUrls.has(streamUrl)) return;
+      prefetchedMasterUrls.add(streamUrl);
+      // Warm the browser/CDN cache for the master playlist too, so hls.js can
+      // start from cache the moment the player mounts.
+      void fetch(streamUrl, {
+        headers: { Accept: 'application/vnd.apple.mpegurl' },
+      }).catch(() => undefined);
+    })
+    .catch(() => undefined);
 }
 
 export async function fetchPartnerStream(
