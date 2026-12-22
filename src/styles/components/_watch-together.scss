@@ -86,6 +86,10 @@
   }
 
   &__empty {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 40vh;
     padding: var(--s-7) var(--s-4);
     text-align: center;
     border-radius: var(--r-lg);
@@ -93,6 +97,7 @@
     background: var(--ink-800);
     color: var(--bone-300);
     font-size: var(--fs-base);
+    p { margin: 0; }
   }
 }
 
