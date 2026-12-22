@@ -77,7 +77,7 @@
     left: 50%;
     bottom: max(0.65rem, env(safe-area-inset-bottom));
     display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     width: min(360px, calc(100vw - 2rem));
     min-height: 60px;
     padding: 0.35rem;
@@ -114,6 +114,9 @@
     }
     &:focus-visible { outline: 2px solid var(--ember); outline-offset: 1px; }
   }
+  .mobile-bottom-nav__link--watch-together,
+  .site-header__drawer-link--watch-together,
+  .wt-layout { display: none !important; }
   .mobile-search {
     position: fixed;
     z-index: calc(var(--z-header) + 3);

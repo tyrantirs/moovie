@@ -340,7 +340,7 @@ export function SiteHeader() {
             <Link
               key={item.path}
               href={item.path}
-              className={`site-header__drawer-link ${item.match(pathname) ? 'is-active' : ''}`}
+              className={`site-header__drawer-link ${item.label === 'Watch Together' ? 'site-header__drawer-link--watch-together' : ''} ${item.match(pathname) ? 'is-active' : ''}`}
               onClick={() => setDrawerOpen(false)}
             >
               <span className="eyebrow site-header__drawer-num">0{item.num}</span>
@@ -427,7 +427,7 @@ export function SiteHeader() {
       ))}
       <Link
         href="/watch-together"
-        className={`mobile-bottom-nav__link ${pathname.startsWith('/watch-together') ? 'is-active' : ''}`}
+        className={`mobile-bottom-nav__link mobile-bottom-nav__link--watch-together ${pathname.startsWith('/watch-together') ? 'is-active' : ''}`}
         aria-current={pathname.startsWith('/watch-together') ? 'page' : undefined}
         aria-label="Watch Together"
       >
