@@ -305,6 +305,7 @@
 
   .wt-layout--room > .wt-page {
     flex: 1;
+    height: 100%;
     min-height: 0;
     padding: 0;
     overflow: hidden;
@@ -324,20 +325,24 @@
 
   .wt-stage {
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: repeat(2, minmax(0, 1fr));
     gap: 0;
     height: 100%;
+    max-height: 100%;
     min-height: 0;
+    overflow: hidden;
   }
 
   .wt-stage__player-col {
     display: flex;
     min-height: 0;
+    height: 100%;
     flex-direction: column;
     gap: 0;
+    overflow: hidden;
   }
 
-  .wt-player-wrap { flex: 1; min-height: 0; }
+  .wt-player-wrap { flex: 1 1 0; min-height: 0; height: 0; }
   .wt-player-frame { width: 100%; height: 100%; aspect-ratio: auto; border-radius: 0; }
   .wt-source-controls-desktop { display: none; }
   .wt-source-controls-mobile { display: block; flex: 0 0 auto; }
@@ -360,7 +365,7 @@
   .wt-source-controls-mobile .player-source-controls__servers { display: none; }
   .wt-source-controls-mobile .player-source-controls__group button { min-height: 38px; }
 
-  .wt-chat { display: flex; height: auto; min-height: 0; border-radius: 0; }
+  .wt-chat { display: flex; height: 100%; min-height: 0; border-radius: 0; overflow: hidden; }
   .wt-chat__header { flex: 0 0 auto; padding: var(--s-2) var(--s-3); }
   .wt-chat__messages { min-height: 0; padding: var(--s-3); overscroll-behavior: contain; }
   .wt-chat__form { flex: 0 0 auto; padding: var(--s-2) var(--s-3); }
@@ -373,6 +378,9 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
     grid-template-rows: minmax(0, 1fr);
   }
+
+  .wt-stage__player-col,
+  .wt-chat { height: 100%; }
 }
 
 .wt-field {
