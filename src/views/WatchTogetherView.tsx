@@ -306,6 +306,11 @@ export function WatchTogetherView() {
 
   const enterRoom = useCallback(
     async (room: WatchTogetherRoom) => {
+      if (!user) {
+        const redirect = `/watch-together?room=${room.id}`;
+        router.push(`/sign-in?redirect=${encodeURIComponent(redirect)}`);
+        return;
+      }
       setActiveRoom(room);
       setShowMediaPicker(false);
       router.push(`/watch-together?room=${room.id}`);
@@ -318,7 +323,7 @@ export function WatchTogetherView() {
         setMessages(getRoomMessages(room.id));
       }
     },
-    [router]
+    [router, user]
   );
 
   useEffect(() => {
@@ -823,15 +828,9 @@ export function WatchTogetherView() {
                   {showMediaPicker ? 'Close' : '+ Host a party'}
                 </Button>
               ) : (
-                <Button variant="primary" size="md" to="/sign-in?redirect=%2Fwatch-together">Sign in to watch</Button>
+                <Button variant="primary" size="md" to="/sign-in?redirect=%2Fwatch-together">Sign in to join</Button>
               )}
             </header>
-
-            {!user && <section className="wt-auth-gate">
-              <h2>Sign in to use Watch Together</h2>
-              <p>Sign in or create a Moovie account to host a party, join a screening, chat, and join audio sessions with other viewers.</p>
-              <Link href="/sign-in?redirect=%2Fwatch-together">Sign in or create an account</Link>
-            </section>}
 
             {showMediaPicker && (
               <section className="wt-lobby-picker" aria-label="Choose a movie or show for your party">

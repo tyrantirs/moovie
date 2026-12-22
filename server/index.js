@@ -1123,7 +1123,7 @@ app.use('/api/rooms', (_req, _res, next) => {
   next();
 });
 
-app.get('/api/rooms', requireAuth, (req, res) => {
+app.get('/api/rooms', (req, res) => {
   const user = getAuthUser(req);
   const rows = user
     ? db.prepare('SELECT * FROM wt_rooms WHERE is_public = 1 OR host_user_id = ? ORDER BY updated_at DESC').all(user.id)
@@ -1131,7 +1131,7 @@ app.get('/api/rooms', requireAuth, (req, res) => {
   res.json({ rooms: rows.map(mapRoom) });
 });
 
-app.get('/api/rooms/:id', requireAuth, (req, res) => {
+app.get('/api/rooms/:id', (req, res) => {
   const row = db.prepare('SELECT * FROM wt_rooms WHERE UPPER(id) = UPPER(?)').get(req.params.id);
   if (!row) return res.status(404).json({ error: 'Room not found.' });
   if (!canAccessRoom(row, req)) return res.status(404).json({ error: 'Room not found.' });
