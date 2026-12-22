@@ -19,6 +19,7 @@ import {
   buildVidmarioEmbedUrl,
   buildVidriftEmbedUrl,
   getPreferredStreamData,
+  prefetchPartnerStream,
   saveLastWatchedMetaData,
   tvServers,
 } from '@/lib/stream';
@@ -138,6 +139,11 @@ export function StreamTVShowView({
   useEffect(() => {
     loadShow();
   }, [loadShow]);
+
+  // Warm the stream API while the show details and episode list load.
+  useEffect(() => {
+    prefetchPartnerStream(id, 'tv', season, episode);
+  }, [id, season, episode]);
 
   useEffect(() => {
     loadSeason();

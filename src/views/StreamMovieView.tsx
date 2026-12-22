@@ -19,6 +19,7 @@ import {
   buildVidriftEmbedUrl,
   getPreferredStreamData,
   movieServers,
+  prefetchPartnerStream,
 } from '@/lib/stream';
 import { getResumeTimestamp } from '@/lib/progress';
 import { addViewedItem } from '@/lib/history';
@@ -113,6 +114,12 @@ export function StreamMovieView({ id }: { id: string }) {
   useEffect(() => {
     load();
   }, [load]);
+
+  // Fetch the stream in parallel with the title details so the player does
+  // not wait for a second round trip before it can start.
+  useEffect(() => {
+    prefetchPartnerStream(id, 'movie');
+  }, [id]);
 
   const resume = getResumeTimestamp(id, 'movie');
   const embedUrl = buildStreamUrl(id, 'movie', serverIndex, 1, 1, resume || undefined);
