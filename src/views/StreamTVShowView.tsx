@@ -38,6 +38,7 @@ export function StreamTVShowView({
 }) {
   const { setStream } = useMiniPlayer();
   const [activeSeason, setActiveSeason] = useState(season);
+  const [episodeListSeason, setEpisodeListSeason] = useState(season);
   const [activeEpisode, setActiveEpisode] = useState(episode);
   const [show, setShow] = useState<TVShowDetails | null>(null);
   const [episodes, setEpisodes] = useState<Episode[]>([]);
@@ -57,6 +58,7 @@ export function StreamTVShowView({
   useEffect(() => {
     setActiveSeason(season);
     setActiveEpisode(episode);
+    setEpisodeListSeason(season);
   }, [id, season, episode]);
 
   const loadShow = useCallback(async () => {
@@ -113,14 +115,14 @@ export function StreamTVShowView({
   const loadSeason = useCallback(async () => {
     setLoadingEps(true);
     try {
-      const res = await fetchTvShowBySeason(id, activeSeason);
+      const res = await fetchTvShowBySeason(id, episodeListSeason);
       setEpisodes(res.episodes ?? []);
     } catch {
       setEpisodes([]);
     } finally {
       setLoadingEps(false);
     }
-  }, [id, activeSeason]);
+  }, [id, episodeListSeason]);
 
   useEffect(() => {
     loadShow();
@@ -196,6 +198,7 @@ export function StreamTVShowView({
                     backdropPath={show.backdrop_path}
                     posterPath={show.poster_path}
                     mediaId={show.id}
+                    imdbId={show.external_ids?.imdb_id || undefined}
                     mediaType="tv"
                     preferredServer={directServer}
                     season={activeSeason}
@@ -206,8 +209,8 @@ export function StreamTVShowView({
                     seasons={show.seasons}
                     episodes={episodes}
                     episodesLoading={loadingEps}
-                    onSeasonChange={(nextSeason) => goTo(nextSeason, 1)}
-                    onSelectEpisode={(nextEpisode) => goTo(activeSeason, nextEpisode)}
+                    onSeasonChange={setEpisodeListSeason}
+                    onSelectEpisode={(nextEpisode) => goTo(episodeListSeason, nextEpisode)}
                   />
                 ) : (
                   <div className="stream-page__external-frame">
@@ -234,8 +237,8 @@ export function StreamTVShowView({
                 currentEpisode={activeEpisode}
                 episodes={episodes}
                 loading={loadingEps}
-                onSeasonChange={(s) => goTo(s, 1)}
-                onSelectEpisode={(e) => goTo(activeSeason, e)}
+                onSeasonChange={setEpisodeListSeason}
+                onSelectEpisode={(e) => goTo(episodeListSeason, e)}
                 onPrevious={() => canPrev && goTo(activeSeason, activeEpisode - 1)}
                 onNext={() => canNext && goTo(activeSeason, activeEpisode + 1)}
                 canGoPrevious={canPrev}

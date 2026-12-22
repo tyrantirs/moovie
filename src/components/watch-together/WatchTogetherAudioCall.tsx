@@ -146,13 +146,29 @@ export function WatchTogetherAudioCall({ roomId, displayName }: { roomId: string
     setError('');
     try {
       if (!navigator.mediaDevices?.getUserMedia) throw new Error('Microphone access is not supported in this browser.');
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true }, video: false });
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: { ideal: true },
+          noiseSuppression: { ideal: false },
+          autoGainControl: { ideal: false },
+          channelCount: { ideal: 2 },
+          sampleRate: { ideal: 48_000 },
+        },
+        video: false,
+      });
       if (!mountedRef.current) { stream.getTracks().forEach((track) => track.stop()); return; }
       streamRef.current = stream;
       startAudioMeter(stream);
 
       const { Peer } = await import('peerjs');
-      const peer = new Peer();
+      const peer = new Peer({
+        config: {
+          iceServers: [
+            { urls: 'stun:stun.cloudflare.com:3478' },
+            { urls: 'stun:stun.l.google.com:19302' },
+          ],
+        },
+      });
       peerRef.current = peer;
       const socket = new WebSocket(getWsUrl(roomId));
       socketRef.current = socket;

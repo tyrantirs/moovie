@@ -15,7 +15,11 @@ export function getWsUrl(roomId?: string): string {
     const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     origin = `${proto}//${window.location.host}`;
   }
-  const query = roomId ? `?room=${encodeURIComponent(roomId)}` : '';
+  const params = new URLSearchParams();
+  if (roomId) params.set('room', roomId);
+  const token = getAuthToken();
+  if (token) params.set('token', token);
+  const query = params.size ? `?${params.toString()}` : '';
   return `${origin}/ws${query}`;
 }
 

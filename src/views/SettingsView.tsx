@@ -12,7 +12,6 @@ import {
   DEFAULT_PLAYER_CONTROLS,
   DEFAULT_SOURCE_PRIORITY,
   THEMES,
-  type ConnectedServices,
   type PlayerControlId,
 } from '@/lib/settings';
 
@@ -126,7 +125,6 @@ export function SettingsView() {
   const [loginUsername, setLoginUsername] = useState('');
   const [loginPin, setLoginPin] = useState('');
   const [loginLoading, setLoginLoading] = useState(false);
-
   // Drag state for Source Priority
   const [dragSourceIdx, setDragSourceIdx] = useState<number | null>(null);
 
@@ -143,23 +141,6 @@ export function SettingsView() {
     } finally {
       setLoginLoading(false);
     }
-  };
-
-  const toggleService = (key: keyof ConnectedServices, title: string) => {
-    const currentlyConnected = settings.connections[key].connected;
-    updateSettings((prev) => ({
-      ...prev,
-      connections: {
-        ...prev.connections,
-        [key]: { connected: !currentlyConnected },
-      },
-    }));
-    addToast(
-      currentlyConnected
-        ? `${title} disconnected.`
-        : `${title} connected locally (ready for VPS sync).`,
-      currentlyConnected ? 'info' : 'success'
-    );
   };
 
   const moveSource = (from: number, to: number) => {
@@ -281,49 +262,6 @@ export function SettingsView() {
                 </form>
               )}
 
-              <div className="settings-connections">
-                <div className="settings-conn-row">
-                  <div>
-                    <h3>Connect Febbox</h3>
-                    <p>Connect your free Febbox account to get Extra streams with wide catalog &amp; 4K</p>
-                  </div>
-                  <Button
-                    variant={settings.connections.febbox.connected ? 'outline' : 'primary'}
-                    size="sm"
-                    onClick={() => toggleService('febbox', 'Febbox')}
-                  >
-                    {settings.connections.febbox.connected ? 'Disconnect' : 'Connect'}
-                  </Button>
-                </div>
-
-                <div className="settings-conn-row">
-                  <div>
-                    <h3>Trakt</h3>
-                    <p>Sync your watchlist, lists and continue watching.</p>
-                  </div>
-                  <Button
-                    variant={settings.connections.trakt.connected ? 'outline' : 'primary'}
-                    size="sm"
-                    onClick={() => toggleService('trakt', 'Trakt')}
-                  >
-                    {settings.connections.trakt.connected ? 'Disconnect' : 'Connect'}
-                  </Button>
-                </div>
-
-                <div className="settings-conn-row">
-                  <div>
-                    <h3>Simkl</h3>
-                    <p>Sync your watchlist, watch history and continue watching.</p>
-                  </div>
-                  <Button
-                    variant={settings.connections.simkl.connected ? 'outline' : 'primary'}
-                    size="sm"
-                    onClick={() => toggleService('simkl', 'Simkl')}
-                  >
-                    {settings.connections.simkl.connected ? 'Disconnect' : 'Connect'}
-                  </Button>
-                </div>
-              </div>
             </div>
           )}
 

@@ -54,9 +54,11 @@ export function SiteHeader() {
   const [scrolled, setScrolled] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const [mobileSearchQuery, setMobileSearchQuery] = useState('');
   const mobileSearchRef = useRef<HTMLInputElement>(null);
+  const ignoreSearchUntilRef = useRef(0);
   const profileRef = useRef<HTMLDivElement>(null);
   const [modKey, setModKey] = useState('Ctrl+');
 
@@ -71,7 +73,19 @@ export function SiteHeader() {
   }, []);
 
   useEffect(() => {
+    let wasFullscreen = Boolean(document.fullscreenElement);
+    const onFullscreenChange = () => {
+      const isFullscreen = Boolean(document.fullscreenElement);
+      if (wasFullscreen && !isFullscreen) ignoreSearchUntilRef.current = Date.now() + 450;
+      wasFullscreen = isFullscreen;
+    };
+    document.addEventListener('fullscreenchange', onFullscreenChange);
+    return () => document.removeEventListener('fullscreenchange', onFullscreenChange);
+  }, []);
+
+  useEffect(() => {
     setProfileOpen(false);
+    setHelpOpen(false);
     setMobileSearchOpen(false);
   }, [pathname]);
 
@@ -126,6 +140,11 @@ export function SiteHeader() {
     if (!term) return;
     setMobileSearchOpen(false);
     router.push(`/search?q=${encodeURIComponent(term)}`);
+  };
+
+  const openMobileSearchSafely = () => {
+    if (Date.now() < ignoreSearchUntilRef.current) return;
+    setMobileSearchOpen(true);
   };
 
   return (
@@ -204,6 +223,28 @@ export function SiteHeader() {
                   >
                     Settings
                   </Link>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="site-header__profile-item"
+                    aria-expanded={helpOpen}
+                    onClick={() => setHelpOpen((open) => !open)}
+                  >
+                    Help
+                  </button>
+                  {helpOpen && (
+                    <div className="site-header__help" role="region" aria-label="Help and support">
+                      {user?.userCode ? (
+                        <>
+                          <span className="site-header__help-label">Your unique user ID</span>
+                          <code>{user.userCode}</code>
+                          <p>Give this code to a moderator when asking for help with an issue.</p>
+                        </>
+                      ) : (
+                        <p>Sign in to view your unique user ID. Give it to a moderator when asking for help with an issue.</p>
+                      )}
+                    </div>
+                  )}
                   {user ? (
                     <button
                       type="button"
@@ -222,14 +263,6 @@ export function SiteHeader() {
                         onClick={() => setProfileOpen(false)}
                       >
                         Sign in
-                      </Link>
-                      <Link
-                        href="/sign-up"
-                        role="menuitem"
-                        className={`site-header__profile-item ${pathname === '/sign-up' ? 'is-active' : ''}`}
-                        onClick={() => setProfileOpen(false)}
-                      >
-                        Create account
                       </Link>
                     </>
                   )}
@@ -297,6 +330,13 @@ export function SiteHeader() {
                 >
                   Settings
                 </Link>
+                <div className="site-header__drawer-help">
+                  <strong>Help</strong>
+                  {user?.userCode ? <code>{user.userCode}</code> : null}
+                  <p>{user?.userCode
+                    ? 'Give this unique ID to a moderator when asking for help with an issue.'
+                    : 'Sign in to view your unique user ID. Give it to a moderator when asking for help with an issue.'}</p>
+                </div>
                 {user ? (
                   <button
                     type="button"
@@ -313,13 +353,6 @@ export function SiteHeader() {
                       onClick={() => setDrawerOpen(false)}
                     >
                       Sign in
-                    </Link>
-                    <Link
-                      href="/sign-up"
-                      className={`site-header__drawer-sublink ${pathname === '/sign-up' ? 'is-active' : ''}`}
-                      onClick={() => setDrawerOpen(false)}
-                    >
-                      Create account
                     </Link>
                   </>
                 )}
@@ -344,7 +377,7 @@ export function SiteHeader() {
           <span>{item.label}</span>
         </Link>
       ))}
-      <button type="button" className={`mobile-bottom-nav__link ${mobileSearchOpen ? 'is-active' : ''}`} onClick={() => setMobileSearchOpen(true)} onMouseEnter={() => setMobileSearchOpen(true)} onFocus={() => setMobileSearchOpen(true)} aria-label="Search" aria-expanded={mobileSearchOpen}>
+      <button type="button" className={`mobile-bottom-nav__link ${mobileSearchOpen ? 'is-active' : ''}`} onClick={openMobileSearchSafely} onMouseEnter={openMobileSearchSafely} onFocus={openMobileSearchSafely} aria-label="Search" aria-expanded={mobileSearchOpen}>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
           <circle cx="10.8" cy="10.8" r="6.8" />
           <path d="m16 16 4.5 4.5" />

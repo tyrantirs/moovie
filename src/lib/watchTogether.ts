@@ -70,8 +70,11 @@ function broadcast(event: BroadcastEvent): void {
 export function generateRoomCode(): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   let code = '';
-  for (let i = 0; i < 4; i += 1) {
-    code += chars[Math.floor(Math.random() * chars.length)];
+  for (let i = 0; i < 8; i += 1) {
+    const value = typeof crypto !== 'undefined' && crypto.getRandomValues
+      ? crypto.getRandomValues(new Uint32Array(1))[0] % chars.length
+      : Math.floor(Math.random() * chars.length);
+    code += chars[value];
   }
   return `MV-${code}`;
 }

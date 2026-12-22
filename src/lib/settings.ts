@@ -195,12 +195,6 @@ export function normalizePlayerControls(
   return DEFAULT_PLAYER_CONTROLS.map((control) => byId.get(control.id) || control);
 }
 
-export interface ConnectedServices {
-  febbox: { connected: boolean; label?: string };
-  trakt: { connected: boolean; label?: string };
-  simkl: { connected: boolean; label?: string };
-}
-
 export type StreamQuality = 'auto' | '360p' | '480p' | '720p' | '1080p';
 
 export interface PlaybackSettings {
@@ -227,6 +221,8 @@ export interface SubtitleSettings {
   backgroundBlur: number;
   /** Positive values delay subtitles; negative values show them earlier. */
   offsetSeconds: number;
+  /** Extra vertical lift from the player's default subtitle baseline, in percent. */
+  verticalPosition: number;
 }
 
 export interface ExperimentalSettings {
@@ -238,7 +234,6 @@ export interface ExperimentalSettings {
 
 export interface AppSettings {
   theme: ThemeId;
-  connections: ConnectedServices;
   playback: PlaybackSettings;
   subtitles: SubtitleSettings;
   experimental: ExperimentalSettings;
@@ -250,11 +245,6 @@ export const DEFAULT_SOURCE_PRIORITY = movieServers.map((s) => s.name);
 
 export const DEFAULT_SETTINGS: AppSettings = {
   theme: 'signature',
-  connections: {
-    febbox: { connected: false },
-    trakt: { connected: false },
-    simkl: { connected: false },
-  },
   playback: {
     lowDataMode: false,
     hoverPreviews: false,
@@ -277,6 +267,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     backgroundOpacity: 55,
     backgroundBlur: 4,
     offsetSeconds: 0,
+    verticalPosition: 0,
   },
   experimental: {
     ambientBloom: true,
@@ -291,11 +282,6 @@ export function loadSettings(): AppSettings {
   if (!saved) return DEFAULT_SETTINGS;
   return {
     theme: saved.theme || DEFAULT_SETTINGS.theme,
-    connections: {
-      febbox: saved.connections?.febbox || DEFAULT_SETTINGS.connections.febbox,
-      trakt: saved.connections?.trakt || DEFAULT_SETTINGS.connections.trakt,
-      simkl: saved.connections?.simkl || DEFAULT_SETTINGS.connections.simkl,
-    },
     playback: {
       ...DEFAULT_SETTINGS.playback,
       ...(saved.playback || {}),

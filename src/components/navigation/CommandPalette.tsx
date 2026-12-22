@@ -5,6 +5,9 @@ import { createPortal } from 'react-dom';
 import { useRouter } from 'next/navigation';
 import { useCommandPalette } from '@/context/CommandPaletteContext';
 import { addSearchTerm, getSearchHistory } from '@/lib/history';
+import { fetchMultiSearch } from '@/lib/api/search';
+
+type LiveResult = { id: number; type: 'movie' | 'tv' | 'person'; title: string; detail?: string };
 
 interface JumpItem {
   label: string;
@@ -76,6 +79,8 @@ export function CommandPalette() {
   const [query, setQuery] = useState('');
   const [activeIdx, setActiveIdx] = useState(0);
   const [recentTerms, setRecentTerms] = useState<string[]>([]);
+  const [liveResults, setLiveResults] = useState<LiveResult[]>([]);
+  const [searching, setSearching] = useState(false);
 
   useEffect(() => {
     if (open) {
@@ -85,6 +90,36 @@ export function CommandPalette() {
       setTimeout(() => inputRef.current?.focus(), 0);
     }
   }, [open]);
+
+  useEffect(() => {
+    const term = query.trim();
+    let cancelled = false;
+    if (!open || term.length < 2) {
+      setLiveResults([]);
+      setSearching(false);
+      return;
+    }
+    const timer = window.setTimeout(async () => {
+      setSearching(true);
+      try {
+        const result = await fetchMultiSearch(term);
+        if (cancelled) return;
+        setLiveResults([
+          ...result.movies.slice(0, 4).map((item) => ({ id: item.id, type: 'movie' as const, title: item.title || item.original_title || 'Untitled', detail: 'Movie' })),
+          ...result.tv.slice(0, 4).map((item) => ({ id: item.id, type: 'tv' as const, title: item.name || item.original_name || 'Untitled', detail: 'Series' })),
+          ...result.people.slice(0, 3).map((item) => ({ id: item.id, type: 'person' as const, title: item.name, detail: item.known_for_department || 'Person' })),
+        ]);
+      } catch {
+        if (!cancelled) setLiveResults([]);
+      } finally {
+        if (!cancelled) setSearching(false);
+      }
+    }, 220);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [open, query]);
 
   const trimmed = query.trim();
   const filteredJump = useMemo(() => {
@@ -198,6 +233,26 @@ export function CommandPalette() {
                 </span>
                 <span className="lm-palette__item-hint meta">↵</span>
               </button>
+            </div>
+          )}
+
+          {trimmed.length >= 2 && (searching || liveResults.length > 0) && (
+            <div className="lm-palette__group">
+              <div className="lm-palette__group-label eyebrow">Live results</div>
+              {searching && liveResults.length === 0 && <p className="lm-palette__empty">Searching…</p>}
+              {liveResults.map((item) => (
+                <button
+                  key={`${item.type}-${item.id}`}
+                  type="button"
+                  className="lm-palette__item"
+                  role="option"
+                  onClick={() => goTo(item.type === 'movie' ? `/movie/${item.id}` : item.type === 'tv' ? `/tv-show/${item.id}` : `/actor/${item.id}`)}
+                >
+                  <span className="lm-palette__item-icon" aria-hidden="true">{item.type === 'movie' ? '▣' : item.type === 'tv' ? '▤' : '◉'}</span>
+                  <span className="lm-palette__item-label">{item.title}</span>
+                  <span className="lm-palette__item-hint meta">{item.detail}</span>
+                </button>
+              ))}
             </div>
           )}
 

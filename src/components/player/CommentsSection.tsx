@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
 import { Button } from '@/components/primitives';
 import { useAuth } from '@/context/AuthContext';
 import {
@@ -46,7 +47,6 @@ export function CommentsSection({
   const [text, setText] = useState('');
   const [replyingTo, setReplyingTo] = useState<string | null>(null);
   const [replyText, setReplyText] = useState('');
-  const [sortMode, setSortMode] = useState<'top' | 'new'>('top');
   const [collapsedIds, setCollapsedIds] = useState<Set<string>>(() => new Set());
 
   useEffect(() => {
@@ -69,6 +69,7 @@ export function CommentsSection({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!user) return;
     const trimmed = text.trim();
     if (!trimmed) return;
     setText('');
@@ -100,6 +101,7 @@ export function CommentsSection({
 
   const handleReplySubmit = async (parentId: string, e: React.FormEvent) => {
     e.preventDefault();
+    if (!user) return;
     const trimmed = replyText.trim();
     if (!trimmed) return;
     setReplyText('');
@@ -144,13 +146,10 @@ export function CommentsSection({
         rootList.push(c);
       }
     }
-    const sortByMode = (items: MediaComment[]) => [...items].sort((a, b) => {
-      if (sortMode === 'top' && b.likes !== a.likes) return b.likes - a.likes;
-      return b.createdAt.localeCompare(a.createdAt);
-    });
+    const sortByMode = (items: MediaComment[]) => [...items].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
     for (const [id, replies] of map) map.set(id, sortByMode(replies));
     return { roots: sortByMode(rootList), childrenMap: map };
-  }, [comments, sortMode]);
+  }, [comments]);
 
   const renderNode = (c: MediaComment, depth: number) => {
     const replies = childrenMap.get(c.id) || [];
@@ -164,27 +163,8 @@ export function CommentsSection({
         className={`cmt-node ${depth > 0 ? 'cmt-node--reply' : ''}`}
       >
         <div className="cmt-row">
-          <div className="cmt-votes" aria-label={`${c.likes} upvotes`}>
-            <button
-              type="button"
-              className={`cmt-vote ${c.likedByMe ? 'is-upvoted' : ''}`}
-              aria-label={c.likedByMe ? 'Remove upvote' : 'Upvote comment'}
-              aria-pressed={Boolean(c.likedByMe)}
-              onClick={async () => {
-                try {
-                  const res = await apiRequest<{ comments: MediaComment[] }>(
-                    `/api/comments/${mediaType}/${mediaId}/${c.id}/like`,
-                    { method: 'POST' }
-                  );
-                  setComments(res.comments);
-                } catch {
-                  setComments(toggleCommentLike(mediaType, mediaId, c.id));
-                }
-              }}
-            >
-              ▲
-            </button>
-            <span className="cmt-vote__score">{c.likes}</span>
+          <div className={`cmt-avatar ${depth > 0 ? 'cmt-avatar--reply' : ''}`} aria-hidden="true">
+            {c.author.trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase() || '?'}
           </div>
 
           <div className="cmt-content">
@@ -214,6 +194,26 @@ export function CommentsSection({
             {!isCollapsed && <div className="cmt-actions">
               <button
                 type="button"
+                className={`cmt-like ${c.likedByMe ? 'is-liked' : ''}`}
+                aria-label={c.likedByMe ? 'Unlike comment' : 'Like comment'}
+                aria-pressed={Boolean(c.likedByMe)}
+                onClick={async () => {
+                  try {
+                    const res = await apiRequest<{ comments: MediaComment[] }>(
+                      `/api/comments/${mediaType}/${mediaId}/${c.id}/like`,
+                      { method: 'POST' }
+                    );
+                    setComments(res.comments);
+                  } catch {
+                    setComments(toggleCommentLike(mediaType, mediaId, c.id));
+                  }
+                }}
+              >
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.8 8.7c0 5.2-8.8 10.5-8.8 10.5S3.2 13.9 3.2 8.7A4.7 4.7 0 0 1 12 6.2a4.7 4.7 0 0 1 8.8 2.5Z" /></svg>
+                {c.likes > 0 && <span>{c.likes}</span>}
+              </button>
+              {user && <button
+                type="button"
                 className="cmt-action"
                 onClick={() => {
                   setReplyingTo(isReplying ? null : c.id);
@@ -221,7 +221,7 @@ export function CommentsSection({
                 }}
               >
                 Reply
-              </button>
+              </button>}
               {canDelete && (
                 <button
                   type="button"
@@ -293,25 +293,31 @@ export function CommentsSection({
         <h2 className="comments-section__title">
           Comments <span className="comments-section__count">{comments.length}</span>
         </h2>
-        <div className="cmt-sort" role="group" aria-label="Sort comments">
-          <button type="button" className={sortMode === 'top' ? 'is-active' : ''} onClick={() => setSortMode('top')}>Top</button>
-          <button type="button" className={sortMode === 'new' ? 'is-active' : ''} onClick={() => setSortMode('new')}>New</button>
-        </div>
       </div>
 
-      <form className="cmt-composer" onSubmit={handleSubmit}>
-        <input
-          type="text"
-          className="cmt-input"
-          placeholder={`Write a comment as ${user?.name || 'Guest'}…`}
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          maxLength={600}
-        />
-        <Button type="submit" variant="primary" size="sm" disabled={!text.trim()}>
-          Post
-        </Button>
-      </form>
+      {user ? (
+        <form className="cmt-composer" onSubmit={handleSubmit}>
+          <div className="cmt-avatar cmt-avatar--composer" aria-hidden="true">
+            {user.name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase() || '?'}
+          </div>
+          <input
+            type="text"
+            className="cmt-input"
+            placeholder="Add a comment…"
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+            maxLength={600}
+          />
+          <Button type="submit" variant="primary" size="sm" disabled={!text.trim()}>
+            Post
+          </Button>
+        </form>
+      ) : (
+        <div className="comments-section__signin">
+          <span>Join the conversation</span>
+          <Link href="/sign-in">Sign in to comment</Link>
+        </div>
+      )}
 
       {roots.length === 0 ? (
         <p className="comments-section__empty">No comments yet.</p>

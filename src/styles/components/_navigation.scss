@@ -247,6 +247,41 @@
     }
   }
 
+  &__help,
+  &__drawer-help {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    margin: 0.25rem 0.35rem;
+    padding: 0.7rem;
+    border: 1px solid var(--rule);
+    border-radius: var(--r-sm);
+    background: var(--surface-tint);
+
+    code {
+      color: var(--ember);
+      font-family: var(--font-mono);
+      font-size: var(--fs-sm);
+      font-weight: 700;
+      letter-spacing: 0.06em;
+    }
+
+    p {
+      margin: 0;
+      color: var(--bone-400);
+      font-size: var(--fs-xs);
+      line-height: var(--lh-base);
+      white-space: normal;
+    }
+  }
+
+  &__help-label,
+  &__drawer-help strong {
+    color: var(--bone-200);
+    font-size: var(--fs-xs);
+    font-weight: 600;
+  }
+
   &__profile-item {
     display: flex;
     align-items: center;

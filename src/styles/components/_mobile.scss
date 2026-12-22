@@ -6,6 +6,8 @@
 
 @media (max-width: 768px) {
   .home-popular-desktop-only { display: none; }
+  .home-feature-desktop-only { display: none; }
+  .home-in-focus-desktop-only { display: none; }
   .filter-panel { display: none; }
   .rail__track { padding-inline: 1.25rem; }
   :root {
@@ -101,6 +103,8 @@
     font: 500 var(--fs-base)/1.3 var(--font-ui);
   }
   .mobile-search input::placeholder { color: var(--bone-400); }
+  .mobile-search input::-webkit-search-cancel-button,
+  .mobile-search input::-webkit-search-decoration { -webkit-appearance: none; appearance: none; display: none; }
   .mobile-search__close {
     display: grid;
     width: 38px;
@@ -251,8 +255,8 @@
   .stream-frame__stage { padding-inline: 0; }
   .stream-frame__player, .stream-page__external-frame { aspect-ratio: 7 / 5; border-radius: var(--r-md); border-inline: 1px solid var(--rule); box-shadow: none; }
   .moovie-player__top, .moovie-player__bar { padding: var(--s-2) var(--s-3); }
-  .moovie-player__top > .moovie-player__cast-btn--mobile { display: inline-flex !important; }
-  .moovie-player__controls > .moovie-player__cast-btn:not(.moovie-player__cast-btn--mobile) { display: none; }
+  .moovie-player__controls > .moovie-player__cast-btn { width: 36px; height: 36px; flex: 0 0 36px; }
+  .moovie-player__controls > .moovie-player__cast-btn svg { width: 17px; height: 17px; }
   .moovie-player__back { min-width: 0; max-width: calc(100% - 48px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .moovie-player__buffering-card { max-width: calc(100% - 2rem); gap: var(--s-2); padding: var(--s-3) var(--s-4); }
   .moovie-player__buffering-spinner { width: 28px; height: 28px; }
@@ -265,20 +269,26 @@
   .moovie-player__btn { width: 40px; height: 40px; flex: 0 0 40px; border-radius: var(--r-sm); }
   .moovie-player__btn svg { width: 18px; height: 18px; }
   .moovie-player__popover {
-    position: fixed;
-    z-index: var(--z-dialog);
+    position: absolute;
+    z-index: 5;
     top: auto;
-    right: auto;
-    bottom: calc(5.25rem + env(safe-area-inset-bottom));
-    left: 50%;
-    width: min(420px, calc(100vw - 1.5rem));
-    max-height: min(76dvh, 560px);
-    padding: var(--s-3);
-    transform: translateX(-50%);
+    right: 8px;
+    bottom: 56px;
+    left: auto;
+    width: min(320px, calc(100% - 16px));
+    max-height: calc(100% - 64px);
+    padding: 0.65rem;
+    gap: 0.65rem;
+    transform: none;
     overscroll-behavior: contain;
     -webkit-overflow-scrolling: touch;
   }
+  .moovie-player__popover--settings { height: calc(100% - 64px); max-height: calc(100% - 64px); }
   .moovie-player__popover-head { gap: var(--s-2); padding-bottom: var(--s-2); }
+  .moovie-player__subtitle-track-list { max-height: 132px; }
+  .moovie-player__subtitle-track { min-height: 40px; gap: var(--s-2); padding: 0.35rem 0.45rem; }
+  .moovie-player__subtitle-sources { gap: var(--s-1); padding-bottom: var(--s-2); }
+  .moovie-player__subtitle-source-actions .moovie-player__pill { min-height: 34px; }
   .moovie-player__popover-close { width: 40px; height: 40px; flex: 0 0 40px; }
   .moovie-player__settings-menu { gap: var(--s-2); }
   .moovie-player__settings-menu button { min-height: 48px; padding: var(--s-3); }
@@ -384,6 +394,11 @@
 }
 
 @media (max-width: 480px) {
+  .moovie-player__controls { gap: 3px; }
+  .moovie-player__controls > .moovie-player__btn { width: 34px; height: 34px; flex: 0 0 34px; }
+  .moovie-player__controls > .moovie-player__btn svg { width: 15px; height: 15px; }
+  .moovie-player__controls > .moovie-player__cast-btn { width: 34px; height: 34px; flex-basis: 34px; }
+  .moovie-player__controls > .moovie-player__cast-btn svg { width: 15px; height: 15px; }
   .billboard { min-height: clamp(390px, 60svh, 490px); }
   .billboard__actions { display: flex; flex-wrap: wrap; gap: var(--s-2); }
   .billboard__actions > .lm-btn { width: auto; min-height: 40px; padding: 0.6rem 1rem; font-size: var(--fs-sm); }

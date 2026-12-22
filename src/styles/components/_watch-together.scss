@@ -1000,6 +1000,38 @@
   }
 }
 
+.wt-party-visibility {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.7rem;
+  width: fit-content;
+  padding: 0.8rem 0.95rem;
+  border: 1px solid var(--rule);
+  border-radius: var(--r-md);
+  background: var(--surface-tint);
+  cursor: pointer;
+
+  input { margin-top: 0.2rem; accent-color: var(--ember); }
+  span { display: flex; flex-direction: column; gap: 0.2rem; }
+  strong { color: var(--bone-100); font-size: var(--fs-sm); }
+  small { color: var(--bone-400); font-size: var(--fs-xs); }
+}
+
+.wt-auth-gate {
+  display: grid;
+  gap: 0.65rem;
+  max-width: 38rem;
+  margin: 1.5rem auto 2rem;
+  padding: 1.25rem;
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--r-lg);
+  background: var(--surface-tint);
+
+  h2 { color: var(--bone-50); font-size: var(--fs-lg); }
+  p { color: var(--bone-300); line-height: var(--lh-base); }
+  a { width: fit-content; color: var(--ember); font-weight: 600; }
+}
+
 .wt-info-block {
   display: flex;
   flex-direction: column;

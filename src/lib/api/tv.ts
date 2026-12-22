@@ -31,7 +31,7 @@ export async function fetchDiscoverShows(
 export async function fetchTvShow(id: string): Promise<TVShowDetails> {
   const cached = tvDetailCache.get(id);
   if (cached && cached.expiresAt > Date.now()) return cached.promise;
-  const promise = tmdbClient.get<TVShowDetails>(`3/tv/${id}`).then((res) => res.data);
+  const promise = tmdbClient.get<TVShowDetails>(`3/tv/${id}?append_to_response=external_ids`).then((res) => res.data);
   const entry = { expiresAt: Date.now() + 120_000, promise };
   tvDetailCache.set(id, entry);
   void promise.catch(() => {

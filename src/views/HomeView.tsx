@@ -154,17 +154,19 @@ export function HomeView({ initialFeatured }: { initialFeatured: Movie[] }) {
               )}
 
               {spotlight && (
-                <SpotlightModule
-                  id={spotlight.id}
-                  type="movie"
-                  title={spotlight.title}
-                  eyebrow="The Feature"
-                  overview={spotlight.overview}
-                  backdropPath={spotlight.backdrop_path}
-                  posterPath={spotlight.poster_path}
-                  rating={spotlight.vote_average}
-                  releaseDate={spotlight.release_date}
-                />
+                <div className="home-feature-desktop-only">
+                  <SpotlightModule
+                    id={spotlight.id}
+                    type="movie"
+                    title={spotlight.title}
+                    eyebrow="The Feature"
+                    overview={spotlight.overview}
+                    backdropPath={spotlight.backdrop_path}
+                    posterPath={spotlight.poster_path}
+                    rating={spotlight.vote_average}
+                    releaseDate={spotlight.release_date}
+                  />
+                </div>
               )}
 
               {shows.length > 0 && (
@@ -202,12 +204,14 @@ export function HomeView({ initialFeatured }: { initialFeatured: Movie[] }) {
               )}
 
               {mixedItems.length > 0 && (
-                <MixedRail
-                  title="Faces & New Releases"
-                  eyebrow="In Focus"
-                  items={mixedItems}
-                  moreTo="/actors"
-                />
+                <div className="home-in-focus-desktop-only">
+                  <MixedRail
+                    title="Faces & New Releases"
+                    eyebrow="In Focus"
+                    items={mixedItems}
+                    moreTo="/actors"
+                  />
+                </div>
               )}
 
               <Rail title="Curated Hubs" eyebrow="Departments" density="collection">

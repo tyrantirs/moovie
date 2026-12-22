@@ -2,7 +2,7 @@
 
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import {
-  getSessionUser,
+  refreshSessionUser,
   signInUser,
   signOutUser,
   signUpUser,
@@ -25,8 +25,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
-    setUser(getSessionUser());
-    setReady(true);
+    let mounted = true;
+    void refreshSessionUser().then((nextUser) => {
+      if (!mounted) return;
+      setUser(nextUser);
+      setReady(true);
+    });
+    return () => { mounted = false; };
   }, []);
 
   const signIn = useCallback(async (input: { username: string; pin: string }) => {

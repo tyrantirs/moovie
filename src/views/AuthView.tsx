@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useState } from 'react';
-import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { SiteHeader } from '@/components/navigation/SiteHeader';
 import { SiteFooter } from '@/components/navigation/SiteFooter';
@@ -14,7 +13,7 @@ interface AuthViewProps {
 }
 
 export function AuthView({ mode }: AuthViewProps) {
-  const isSignUp = mode === 'sign-up';
+  const [isSignUp, setIsSignUp] = useState(mode === 'sign-up');
   const router = useRouter();
   const { user, ready, signIn, signUp, signOut } = useAuth();
   const { addToast } = useToast();
@@ -22,6 +21,7 @@ export function AuthView({ mode }: AuthViewProps) {
   const [username, setUsername] = useState('');
   const [pin, setPin] = useState('');
   const [createdPin, setCreatedPin] = useState<string | null>(null);
+  const [createdUserCode, setCreatedUserCode] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -44,8 +44,9 @@ export function AuthView({ mode }: AuthViewProps) {
     setSubmitting(true);
     try {
       if (isSignUp) {
-        const { user: authed, pin: generatedPin } = await signUp({ username: username.trim() });
+        const { user: authed, pin: generatedPin, userCode } = await signUp({ username: username.trim() });
         setCreatedPin(generatedPin);
+        setCreatedUserCode(userCode);
         addToast(`Welcome to moovie, ${authed.name}.`, 'success');
       } else {
         const authed = await signIn({ username: username.trim(), pin });
@@ -78,13 +79,30 @@ export function AuthView({ mode }: AuthViewProps) {
             </h1>
             <p className="auth-card__sub">
               {isSignUp
-                ? "Pick a lowercase username. We'll give you a 4-digit PIN to remember."
+                ? "Pick a lowercase username. We'll give you a 4-digit PIN and a unique 10-digit user code."
                 : 'Enter your username and PIN to return to your screening room.'}
             </p>
           </div>
 
+          {!createdPin && !(ready && user) && (
+            <div className="auth-mode-switch" role="tablist" aria-label="Account access">
+              <button type="button" role="tab" aria-selected={!isSignUp} className={!isSignUp ? 'is-active' : ''} onClick={() => { setIsSignUp(false); setError(null); }}>Sign in</button>
+              <button type="button" role="tab" aria-selected={isSignUp} className={isSignUp ? 'is-active' : ''} onClick={() => { setIsSignUp(true); setError(null); }}>Create account</button>
+            </div>
+          )}
+
           {createdPin ? (
             <div className="auth-pin">
+              {createdUserCode && (
+                <>
+                  <p className="auth-pin__label">Your unique user code</p>
+                  <div className="auth-pin__code auth-pin__code--user" aria-label={`Your unique user code is ${createdUserCode}`}>
+                    {createdUserCode.split('').map((digit, index) => (
+                      <span key={`user-code-${index}`}>{digit}</span>
+                    ))}
+                  </div>
+                </>
+              )}
               <p className="auth-pin__label">Your 4-digit PIN</p>
               <div className="auth-pin__code" aria-label={`Your PIN is ${createdPin}`}>
                 {createdPin.split('').map((digit, index) => (
@@ -176,23 +194,6 @@ export function AuthView({ mode }: AuthViewProps) {
             </form>
           )}
 
-          <p className="auth-card__switch">
-            {isSignUp ? (
-              <>
-                Already have an account?{' '}
-                <Link href="/sign-in" className="auth-card__link">
-                  Sign in
-                </Link>
-              </>
-            ) : (
-              <>
-                New to moovie?{' '}
-                <Link href="/sign-up" className="auth-card__link">
-                  Create an account
-                </Link>
-              </>
-            )}
-          </p>
         </div>
       </main>
       <SiteFooter />

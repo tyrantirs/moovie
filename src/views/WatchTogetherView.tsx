@@ -18,10 +18,8 @@ import { PlayerSourceControls, type EmbedPlayerProvider } from '@/components/pla
 import { WatchTogetherAudioCall } from '@/components/watch-together/WatchTogetherAudioCall';
 import {
   addRoomMessage,
-  createRoom,
   getRoomById,
   getRoomMessages,
-  getRooms,
   saveRoom,
   subscribeWatchTogether,
   type WatchTogetherMessage,
@@ -38,7 +36,6 @@ interface PickerItem {
 }
 
 const PAGE_SIZE = 20;
-type LobbyFilter = 'all' | 'movie' | 'tv' | 'public';
 
 function formatTime(iso: string): string {
   try {
@@ -50,25 +47,39 @@ function formatTime(iso: string): string {
 
 export function WatchTogetherView() {
   const router = useRouter();
-  const { user } = useAuth();
+  const { user, ready } = useAuth();
   const { addToast } = useToast();
 
   const [rooms, setRooms] = useState<WatchTogetherRoom[]>([]);
   const [activeRoom, setActiveRoom] = useState<WatchTogetherRoom | null>(null);
+  const [activeRoomImdbId, setActiveRoomImdbId] = useState<string | undefined>();
   const [messages, setMessages] = useState<WatchTogetherMessage[]>([]);
+
+  useEffect(() => {
+    if (!activeRoom) {
+      setActiveRoomImdbId(undefined);
+      return;
+    }
+    let cancelled = false;
+    setActiveRoomImdbId(undefined);
+    const details = activeRoom.mediaType === 'movie'
+      ? fetchMovie(String(activeRoom.mediaId)).then((movie) => movie.imdb_id)
+      : fetchTvShow(String(activeRoom.mediaId)).then((show) => show.external_ids?.imdb_id || undefined);
+    void details.then((imdbId) => { if (!cancelled) setActiveRoomImdbId(imdbId || undefined); }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [activeRoom?.mediaId, activeRoom?.mediaType]);
 
   const [chatInput, setChatInput] = useState('');
   const chatMessagesRef = useRef<HTMLDivElement>(null);
 
   const [reloadKey, setReloadKey] = useState(0);
   const [showMediaPicker, setShowMediaPicker] = useState(false);
+  const [isPartyPublic, setIsPartyPublic] = useState(true);
   const [theatreMode, setTheatreMode] = useState(false);
 
   const [lobbySearchInput, setLobbySearchInput] = useState('');
   const [lobbySearchQuery, setLobbySearchQuery] = useState('');
   const [page, setPage] = useState(1);
-  const [lobbyFilter, setLobbyFilter] = useState<LobbyFilter>('all');
-  const [lobbySort, setLobbySort] = useState<'recent' | 'title'>('recent');
 
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<PickerItem[]>([]);
@@ -77,9 +88,7 @@ export function WatchTogetherView() {
   const displayName = user?.name || 'Guest';
 
   useEffect(() => {
-    const localRooms = getRooms();
-    setRooms(localRooms);
-
+    if (!ready) return;
     const hydrateRoomArtwork = async (items: WatchTogetherRoom[]) => {
       const missingArt = items.filter((room) => !room.backdropPath && !room.posterPath);
       if (!missingArt.length) return;
@@ -102,21 +111,14 @@ export function WatchTogetherView() {
       }
     };
 
-    void hydrateRoomArtwork(localRooms);
     apiRequest<{ rooms: WatchTogetherRoom[] }>('/api/rooms')
       .then((res) => {
         if (Array.isArray(res.rooms)) {
-          const merged = new Map(localRooms.map((room) => [room.id.toUpperCase(), room]));
-          res.rooms.forEach((room) => {
-            const key = room.id.toUpperCase();
-            merged.set(key, { ...(merged.get(key) || {}), ...room });
-          });
-          const nextRooms = [...merged.values()];
-          setRooms(nextRooms);
-          void hydrateRoomArtwork(nextRooms);
+          setRooms(res.rooms);
+          void hydrateRoomArtwork(res.rooms);
         }
       })
-      .catch(() => {});
+      .catch(() => setRooms([]));
 
     if (typeof window === 'undefined') return;
     const params = new URLSearchParams(window.location.search);
@@ -125,6 +127,12 @@ export function WatchTogetherView() {
     const idParam = params.get('id');
     const seasonParam = Number(params.get('season') || '1') || 1;
     const episodeParam = Number(params.get('episode') || '1') || 1;
+
+    if ((roomParam || (idParam && (typeParam === 'movie' || typeParam === 'tv'))) && !user) {
+      const redirect = `${window.location.pathname}${window.location.search}`;
+      router.replace(`/sign-in?redirect=${encodeURIComponent(redirect)}`);
+      return;
+    }
 
     if (roomParam) {
       (async () => {
@@ -185,7 +193,8 @@ export function WatchTogetherView() {
             });
             created = res.room;
           } catch {
-            created = createRoom(payload);
+            if (!payload.isPublic) throw new Error('Private parties must be saved to the server.');
+            throw new Error('Party could not be saved to the server.');
           }
           setRooms((prev) => [created, ...prev.filter((r) => r.id !== created.id)]);
           setActiveRoom(created);
@@ -196,12 +205,11 @@ export function WatchTogetherView() {
         }
       })();
     }
-  }, [addToast, router, user?.name]);
+  }, [addToast, ready, router, user?.name]);
 
   useEffect(() => {
     const unsubLocal = subscribeWatchTogether((event) => {
       if (event.type === 'room_updated') {
-        setRooms(getRooms());
         setActiveRoom((prev) =>
           prev && prev.id.toUpperCase() === event.room.id.toUpperCase() ? event.room : prev
         );
@@ -331,7 +339,7 @@ export function WatchTogetherView() {
       .then((res) => {
         if (Array.isArray(res.rooms)) setRooms(res.rooms);
       })
-      .catch(() => setRooms(getRooms()));
+      .catch(() => setRooms([]));
     router.push('/watch-together');
   };
 
@@ -350,16 +358,12 @@ export function WatchTogetherView() {
   const filteredRooms = useMemo(() => {
     const q = lobbySearchQuery.toLowerCase();
     const matches = rooms.filter((room) => {
+      if (!room.isPublic) return false;
       if (q && !`${room.mediaTitle} ${room.hostName}`.toLowerCase().includes(q)) return false;
-      if (lobbyFilter === 'movie' && room.mediaType !== 'movie') return false;
-      if (lobbyFilter === 'tv' && room.mediaType !== 'tv') return false;
-      if (lobbyFilter === 'public' && !room.isPublic) return false;
       return true;
     });
-    return matches.sort((a, b) => lobbySort === 'title'
-      ? a.mediaTitle.localeCompare(b.mediaTitle)
-      : new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
-  }, [rooms, lobbySearchQuery, lobbyFilter, lobbySort]);
+    return matches.sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+  }, [rooms, lobbySearchQuery]);
 
   const featuredRoom = filteredRooms.find((room) => room.isPublic) || rooms.find((room) => room.isPublic) || null;
 
@@ -445,7 +449,7 @@ export function WatchTogetherView() {
         const payload = {
           title: `${item.title} screening`,
           hostName: displayName,
-          isPublic: true,
+          isPublic: isPartyPublic,
           mediaType: item.type,
           mediaId: String(item.id),
           mediaTitle: item.title,
@@ -462,14 +466,15 @@ export function WatchTogetherView() {
           });
           created = res.room;
         } catch {
-          created = createRoom(payload);
+          if (!isPartyPublic) throw new Error('Private parties must be saved to the server.');
+          throw new Error('Party could not be saved to the server.');
         }
         setRooms((previous) => [created, ...previous.filter((room) => room.id !== created.id)]);
         setActiveRoom(created);
         setMessages(getRoomMessages(created.id));
         router.replace(`/watch-together?room=${created.id}`);
       } catch {
-        addToast('Could not start a screening for that title.', 'error');
+        addToast(!isPartyPublic && !user ? 'Sign in to host a private party.' : 'Could not start a screening for that title.', 'error');
       }
     }
     setShowMediaPicker(false);
@@ -648,6 +653,7 @@ export function WatchTogetherView() {
                         backdropPath={activeRoom.backdropPath}
                         posterPath={activeRoom.posterPath}
                         mediaId={activeRoom.mediaId}
+                        imdbId={activeRoomImdbId}
                         mediaType={activeRoom.mediaType}
                         preferredServer={activeRoom.serverIndex === 1 ? 'giratina' : 'arceus'}
                         season={activeRoom.season}
@@ -812,10 +818,20 @@ export function WatchTogetherView() {
                 <h1 className="wt-lobby__title display">Watch Together</h1>
                 <p className="wt-lobby__sub">Find a room, bring your friends, and watch in sync.</p>
               </div>
-              <Button variant="primary" size="md" onClick={() => { setShowMediaPicker((open) => !open); setSearchQuery(''); setSearchResults([]); }}>
-                {showMediaPicker ? 'Close' : '+ Host a party'}
-              </Button>
+              {user ? (
+                <Button variant="primary" size="md" onClick={() => { setShowMediaPicker((open) => !open); setSearchQuery(''); setSearchResults([]); }}>
+                  {showMediaPicker ? 'Close' : '+ Host a party'}
+                </Button>
+              ) : (
+                <Button variant="primary" size="md" to="/sign-in?redirect=%2Fwatch-together">Sign in to watch</Button>
+              )}
             </header>
+
+            {!user && <section className="wt-auth-gate">
+              <h2>Sign in to use Watch Together</h2>
+              <p>Sign in or create a Moovie account to host a party, join a screening, chat, and join audio sessions with other viewers.</p>
+              <Link href="/sign-in?redirect=%2Fwatch-together">Sign in or create an account</Link>
+            </section>}
 
             {showMediaPicker && (
               <section className="wt-lobby-picker" aria-label="Choose a movie or show for your party">
@@ -823,6 +839,10 @@ export function WatchTogetherView() {
                   <p className="eyebrow">Choose the screening</p>
                   <p className="wt-lobby-picker__hint">Search for a movie or series to open a room.</p>
                 </div>
+                <label className="wt-party-visibility">
+                  <input type="checkbox" checked={!isPartyPublic} onChange={(event) => setIsPartyPublic(!event.target.checked)} />
+                  <span><strong>Make this party private</strong><small>{user ? 'Only your account can open it; it will not appear for other users.' : 'Sign in is required to host a private party.'}</small></span>
+                </label>
                 <input type="search" className="wt-input" placeholder="Search movies and series…" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} autoFocus />
                 {searching && <span className="meta">Searching…</span>}
                 {searchResults.length > 0 && <div className="wt-picker__results">
@@ -850,25 +870,19 @@ export function WatchTogetherView() {
                 className="wt-input"
                 placeholder="Search movies, series, or hosts…"
                 value={lobbySearchInput}
-                onChange={(e) => setLobbySearchInput(e.target.value)}
+                onChange={(e) => {
+                  const value = e.target.value;
+                  setLobbySearchInput(value);
+                  setLobbySearchQuery(value.trim());
+                  setPage(1);
+                }}
               />
-              <label className="wt-sort">Sort by
-                <select value={lobbySort} onChange={(e) => { setLobbySort(e.target.value as 'recent' | 'title'); setPage(1); }}>
-                  <option value="recent">Recently active</option>
-                  <option value="title">Title A–Z</option>
-                </select>
-              </label>
-              <Button type="submit" variant="outline" size="md">Search</Button>
               {lobbySearchQuery && (
                 <Button type="button" variant="outline" size="md" onClick={handleClearLobbySearch}>
                   Clear
                 </Button>
               )}
             </form>
-
-            <nav className="wt-lobby__filters" aria-label="Filter screening rooms">
-              {([{ value: 'all', label: `All rooms (${rooms.length})` }, { value: 'movie', label: 'Movies' }, { value: 'tv', label: 'Series' }, { value: 'public', label: 'Public rooms' }] as const).map((filter) => <button key={filter.value} type="button" className={`wt-filter ${lobbyFilter === filter.value ? 'is-active' : ''}`} aria-pressed={lobbyFilter === filter.value} onClick={() => { setLobbyFilter(filter.value); setPage(1); }}>{filter.label}</button>)}
-            </nav>
 
             {pagedRooms.length === 0 ? (
               <div className="wt-lobby__empty">

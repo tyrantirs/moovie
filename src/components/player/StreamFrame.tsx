@@ -14,6 +14,7 @@ interface StreamFrameProps {
   backdropPath?: string;
   posterPath?: string;
   mediaId: string | number;
+  imdbId?: string;
   mediaType?: 'movie' | 'tv';
   preferredServer?: 'arceus' | 'giratina';
   season?: number;
@@ -42,6 +43,7 @@ export function StreamFrame({
   backdropPath = '',
   posterPath = '',
   mediaId,
+  imdbId,
   mediaType = 'movie',
   preferredServer = 'arceus',
   season = 0,
@@ -110,6 +112,7 @@ export function StreamFrame({
               backdropPath={backdropPath}
               posterPath={posterPath}
               mediaId={mediaId}
+              imdbId={imdbId}
               mediaType={mediaType}
               preferredServer={preferredServer}
               season={season || 1}

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { SiteHeader } from '@/components/navigation/SiteHeader';
 import { SiteFooter } from '@/components/navigation/SiteFooter';
@@ -26,6 +26,7 @@ export function SearchView() {
   const [totalPages, setTotalPages] = useState(1);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(false);
+  const searchRequest = useRef(0);
 
   useEffect(() => {
     primeGenres();
@@ -37,29 +38,37 @@ export function SearchView() {
   }, [searchParams]);
 
   const run = useCallback(async (q: string, p: number) => {
+    const request = ++searchRequest.current;
     if (!q.trim()) {
       setMovies([]);
       setTv([]);
       setPeople([]);
+      setLoading(false);
+      setError(false);
       return;
     }
     setLoading(true);
     setError(false);
     try {
       const res = await fetchMultiSearch(q.trim(), p);
+      if (request !== searchRequest.current) return;
       setMovies((prev) => (p === 1 ? res.movies : [...prev, ...res.movies]));
       setTv((prev) => (p === 1 ? res.tv : [...prev, ...res.tv]));
       setPeople((prev) => (p === 1 ? res.people : [...prev, ...res.people]));
       setTotalPages(res.total_pages);
     } catch {
-      setError(true);
+      if (request === searchRequest.current) setError(true);
     } finally {
-      setLoading(false);
+      if (request === searchRequest.current) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    run(query, page);
+    const timer = window.setTimeout(() => void run(query, page), query.trim() ? 250 : 0);
+    return () => {
+      window.clearTimeout(timer);
+      searchRequest.current += 1;
+    };
   }, [query, page, run]);
 
   const onSubmit = (e: React.FormEvent) => {
@@ -89,7 +98,10 @@ export function SearchView() {
             <input
               type="search"
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setPage(1);
+              }}
               placeholder="Search movies, shows, people…"
             />
           </form>

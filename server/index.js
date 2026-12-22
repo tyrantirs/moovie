@@ -17,7 +17,7 @@ try {
   const localEnv = fs.readFileSync(path.join(__dirname, '.env'), 'utf8');
   for (const line of localEnv.split(/\r?\n/)) {
     const match = line.match(/^\s*([A-Z_][A-Z0-9_]*)\s*=\s*(.*?)\s*$/);
-    if (!match || !['JWT_SECRET', 'ADMIN_CODE', 'DEPLOY_SECRET', 'CORS_ORIGINS', 'KLIPY_API_KEY', 'HOST', 'PORT', 'DB_DIR'].includes(match[1]) || process.env[match[1]]) continue;
+    if (!match || !['JWT_SECRET', 'ADMIN_CODE', 'DEPLOY_SECRET', 'CORS_ORIGINS', 'KLIPY_API_KEY', 'OPENSUBTITLES_API_KEY', 'HOST', 'PORT', 'DB_DIR'].includes(match[1]) || process.env[match[1]]) continue;
     process.env[match[1]] = match[2].replace(/^(?:"([\s\S]*)"|'([\s\S]*)')$/, (_whole, doubleQuoted, singleQuoted) => doubleQuoted ?? singleQuoted);
   }
 } catch { /* A local env file is optional. */ }
@@ -51,6 +51,7 @@ db.exec(`
     id TEXT PRIMARY KEY,
     username TEXT NOT NULL,
     pin TEXT NOT NULL,
+    user_code TEXT,
     created_at TEXT NOT NULL,
     is_moderator INTEGER NOT NULL DEFAULT 0
   );
@@ -133,6 +134,24 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_wt_messages_room ON wt_messages(room_id);
 `);
 
+// Trakt and Simkl connections were removed; discard any saved grants and pending auth states.
+db.exec('DROP TABLE IF EXISTS user_integrations; DROP TABLE IF EXISTS integration_oauth_states;');
+
+const accountColumns = db.prepare('PRAGMA table_info(users)').all().map((column) => column.name);
+if (!accountColumns.includes('user_code')) db.exec('ALTER TABLE users ADD COLUMN user_code TEXT');
+db.exec('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_user_code ON users(user_code)');
+
+const roomColumns = db.prepare('PRAGMA table_info(wt_rooms)').all().map((column) => column.name);
+if (!roomColumns.includes('host_user_id')) {
+  db.exec('ALTER TABLE wt_rooms ADD COLUMN host_user_id TEXT');
+}
+// Preserve ownership for older private rooms where the host name matches an account.
+db.exec(`
+  UPDATE wt_rooms
+  SET host_user_id = (SELECT id FROM users WHERE username = wt_rooms.host_name COLLATE NOCASE LIMIT 1)
+  WHERE is_public = 0 AND host_user_id IS NULL
+`);
+
 const userColumns = db.prepare('PRAGMA table_info(users)').all().map((column) => column.name);
 if (!userColumns.includes('is_moderator')) {
   db.exec('ALTER TABLE users ADD COLUMN is_moderator INTEGER NOT NULL DEFAULT 0');
@@ -185,6 +204,18 @@ if (legacyUsers.length > 0) {
     );
   }
 }
+
+function generateUniqueUserCode() {
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    const code = String(crypto.randomInt(0, 10_000_000_000)).padStart(10, '0');
+    if (!db.prepare('SELECT 1 FROM users WHERE user_code = ?').get(code)) return code;
+  }
+  throw new Error('Could not allocate a unique user code.');
+}
+
+const usersMissingCode = db.prepare('SELECT id FROM users WHERE user_code IS NULL').all();
+const assignUserCode = db.prepare('UPDATE users SET user_code = ? WHERE id = ? AND user_code IS NULL');
+for (const user of usersMissingCode) assignUserCode.run(generateUniqueUserCode(), user.id);
 
 // Seed default Watch Together room if empty
 const roomCount = db.prepare('SELECT COUNT(*) as c FROM wt_rooms').get().c;
@@ -258,11 +289,15 @@ function mapRoom(row) {
   };
 }
 
+function canAccessRoom(row, req) {
+  return Boolean(row?.is_public) || Boolean(row?.host_user_id && getAuthUser(req)?.id === row.host_user_id);
+}
+
 function generateRoomCode() {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   let code = '';
-  for (let i = 0; i < 4; i += 1) {
-    code += chars[Math.floor(Math.random() * chars.length)];
+  for (let i = 0; i < 8; i += 1) {
+    code += chars[crypto.randomInt(chars.length)];
   }
   return `MV-${code}`;
 }
@@ -321,7 +356,7 @@ function broadcastRoomEvent(roomId, payload) {
   const target = roomId.toUpperCase();
   const data = JSON.stringify(payload);
   for (const client of wss.clients) {
-    if (client.readyState === 1 && (!client.roomId || client.roomId === target)) {
+    if (client.readyState === 1 && client.roomId === target) {
       client.send(data);
     }
   }
@@ -335,6 +370,11 @@ function broadcastVoiceEvent(roomId, payload, excludedSocket = null) {
   for (const peer of room.values()) {
     if (peer.ws !== excludedSocket && peer.ws.readyState === 1) peer.ws.send(data);
   }
+}
+
+function socketCanAccessRoom(ws, roomId) {
+  const room = db.prepare('SELECT is_public, host_user_id FROM wt_rooms WHERE UPPER(id) = UPPER(?)').get(roomId);
+  return Boolean(ws.userId && room && (room.is_public || room.host_user_id === ws.userId));
 }
 
 function removeVoicePeer(ws) {
@@ -353,6 +393,14 @@ wss.on('connection', (ws, req) => {
   try {
     const url = new URL(req.url || '/ws', 'http://localhost');
     const room = url.searchParams.get('room');
+    const token = url.searchParams.get('token');
+    if (token) {
+      try { ws.userId = jwt.verify(token, JWT_SECRET).id || null; } catch { ws.userId = null; }
+    }
+    if (room && !socketCanAccessRoom(ws, room)) {
+      ws.close(1008, 'Room is private');
+      return;
+    }
     ws.roomId = room ? room.toUpperCase() : null;
   } catch {
     ws.roomId = null;
@@ -361,12 +409,14 @@ wss.on('connection', (ws, req) => {
     try {
       const msg = JSON.parse(raw.toString());
       if (msg?.type === 'subscribe' && msg.roomId) {
-        ws.roomId = String(msg.roomId).toUpperCase();
+        const roomId = String(msg.roomId).toUpperCase();
+        if (!socketCanAccessRoom(ws, roomId)) return;
+        ws.roomId = roomId;
       } else if (msg?.type === 'voice_join' && msg.roomId && msg.peerId) {
         removeVoicePeer(ws);
         const roomId = String(msg.roomId).trim().toUpperCase().slice(0, 64);
         const peerId = String(msg.peerId).trim().slice(0, 120);
-        if (!roomId || !peerId) return;
+        if (!roomId || !peerId || !socketCanAccessRoom(ws, roomId)) return;
         ws.roomId = roomId;
         ws.voiceRoomId = roomId;
         ws.voicePeerId = peerId;
@@ -527,21 +577,24 @@ app.post('/api/auth/signup', rateLimit({ windowMs: 60 * 60_000, max: 5 }), async
 
   const pin = String(crypto.randomInt(1000, 10000));
   const pinHash = await bcrypt.hash(pin, 10);
+  const userCode = generateUniqueUserCode();
   const user = {
     id: crypto.randomUUID(),
     name: username,
+    userCode,
     createdAt: new Date().toISOString(),
   };
 
-  db.prepare('INSERT INTO users (id, username, pin, created_at) VALUES (?, ?, ?, ?)').run(
+  db.prepare('INSERT INTO users (id, username, pin, user_code, created_at) VALUES (?, ?, ?, ?, ?)').run(
     user.id,
     user.name,
     pinHash,
+    userCode,
     user.createdAt
   );
 
   const token = signToken(user);
-  res.status(201).json({ user, token, pin });
+  res.status(201).json({ user, token, pin, userCode });
 });
 
 app.post('/api/auth/signin', rateLimit({ windowMs: 15 * 60_000, max: 10 }), async (req, res) => {
@@ -563,15 +616,15 @@ app.post('/api/auth/signin', rateLimit({ windowMs: 15 * 60_000, max: 10 }), asyn
     return res.status(401).json({ error: 'Invalid username or PIN.' });
   }
 
-  const user = { id: row.id, name: row.username, createdAt: row.created_at };
+  const user = { id: row.id, name: row.username, userCode: row.user_code, createdAt: row.created_at };
   const token = signToken(user);
   res.json({ user, token });
 });
 
 app.get('/api/auth/me', requireAuth, (req, res) => {
-  const row = db.prepare('SELECT id, username, created_at FROM users WHERE id = ?').get(req.user.id);
+  const row = db.prepare('SELECT id, username, user_code, created_at FROM users WHERE id = ?').get(req.user.id);
   if (!row) return res.status(404).json({ error: 'User not found.' });
-  res.json({ user: { id: row.id, name: row.username, createdAt: row.created_at } });
+  res.json({ user: { id: row.id, name: row.username, userCode: row.user_code, createdAt: row.created_at } });
 });
 
 // ── Personal writing board ──────────────────────────────────────────────────
@@ -670,15 +723,14 @@ app.get('/api/comments/:type/:id', (req, res) => {
   res.json({ comments: listCommentsForMedia(type, id, getVoterKey(req)) });
 });
 
-app.post('/api/comments/:type/:id', rateLimit({ windowMs: 60_000, max: 10 }), (req, res) => {
+app.post('/api/comments/:type/:id', requireAuth, rateLimit({ windowMs: 60_000, max: 10 }), (req, res) => {
   const { type, id } = req.params;
   if (type !== 'movie' && type !== 'tv') return res.status(400).json({ error: 'Invalid media type.' });
   const text = String(req.body?.text || '').trim();
   if (!text) return res.status(400).json({ error: 'Comment text is required.' });
 
-  const user = getAuthUser(req);
-  const author = user?.name || String(req.body?.author || '').trim() || 'Guest';
-  const authorId = user?.id || (req.body?.authorId ? String(req.body.authorId) : null);
+  const author = req.user.name;
+  const authorId = req.user.id;
   const parentId = req.body?.parentId ? String(req.body.parentId) : null;
   const episodeTag = req.body?.episodeTag ? String(req.body.episodeTag) : null;
 
@@ -746,6 +798,83 @@ app.delete('/api/comments/:type/:id/:commentId', requireAuth, (req, res) => {
   for (const cid of toDelete) delStmt.run(cid);
 
   res.json({ comments: listCommentsForMedia(type, id, getVoterKey(req)) });
+});
+
+app.get('/api/subtitles/opensubtitles', rateLimit({ windowMs: 60_000, max: 20 }), async (req, res) => {
+  const apiKey = process.env.OPENSUBTITLES_API_KEY;
+  if (!apiKey) return res.status(503).json({ error: 'OpenSubtitles is not configured on this server.' });
+  const tmdbId = String(req.query.tmdb_id || '');
+  const type = req.query.type === 'episode' ? 'episode' : 'movie';
+  const languages = String(req.query.languages || 'en').replace(/[^a-z,]/gi, '').slice(0, 40) || 'en';
+  if (!/^\d{1,12}$/.test(tmdbId)) return res.status(400).json({ error: 'Invalid media id.' });
+  const url = new URL('https://api.opensubtitles.com/api/v1/subtitles');
+  url.searchParams.set('tmdb_id', tmdbId);
+  url.searchParams.set('type', type);
+  url.searchParams.set('languages', languages);
+  if (type === 'episode') {
+    const season = Number(req.query.season_number);
+    const episode = Number(req.query.episode_number);
+    if (!Number.isSafeInteger(season) || season < 1 || !Number.isSafeInteger(episode) || episode < 1) return res.status(400).json({ error: 'Invalid episode.' });
+    url.searchParams.set('season_number', String(season));
+    url.searchParams.set('episode_number', String(episode));
+  }
+  try {
+    const response = await fetch(url, { headers: { 'Api-Key': apiKey, 'User-Agent': 'Moovie v1.0', Accept: 'application/json' }, signal: AbortSignal.timeout(12000) });
+    if (!response.ok) return res.status(502).json({ error: 'OpenSubtitles search failed.' });
+    const payload = await response.json();
+    const results = (Array.isArray(payload?.data) ? payload.data : []).slice(0, 30).flatMap((item) => {
+      const a = item?.attributes;
+      const file = Array.isArray(a?.files) ? a.files[0] : null;
+      if (!file || !Number.isSafeInteger(Number(file.file_id))) return [];
+      return [{ fileId: Number(file.file_id), language: String(a.language || ''), release: String(a.release || file.file_name || 'Subtitle'), fileName: String(file.file_name || 'subtitle.srt'), hearingImpaired: Boolean(a.feature_details?.hearing_impaired) }];
+    });
+    return res.json({ results });
+  } catch { return res.status(502).json({ error: 'Unable to reach OpenSubtitles.' }); }
+});
+
+app.post('/api/subtitles/opensubtitles/download', rateLimit({ windowMs: 60_000, max: 20 }), async (req, res) => {
+  const apiKey = process.env.OPENSUBTITLES_API_KEY;
+  if (!apiKey) return res.status(503).json({ error: 'OpenSubtitles is not configured on this server.' });
+  const fileId = Number(req.body?.fileId);
+  if (!Number.isSafeInteger(fileId) || fileId < 1) return res.status(400).json({ error: 'Invalid subtitle file.' });
+  try {
+    const response = await fetch('https://api.opensubtitles.com/api/v1/download', { method: 'POST', headers: { 'Api-Key': apiKey, 'User-Agent': 'Moovie v1.0', 'Content-Type': 'application/json', Accept: 'application/json' }, body: JSON.stringify({ file_id: fileId, sub_format: 'srt' }), signal: AbortSignal.timeout(12000) });
+    if (!response.ok) return res.status(502).json({ error: 'OpenSubtitles could not prepare this file.' });
+    const payload = await response.json();
+    let downloadUrl;
+    try { downloadUrl = new URL(payload?.link); } catch { return res.status(502).json({ error: 'OpenSubtitles returned an invalid download.' }); }
+    if (downloadUrl.protocol !== 'https:' || !/(^|\.)opensubtitles\.com$/i.test(downloadUrl.hostname)) return res.status(502).json({ error: 'OpenSubtitles returned an untrusted download.' });
+    const fileResponse = await fetch(downloadUrl, { signal: AbortSignal.timeout(15000) });
+    if (!fileResponse.ok) return res.status(502).json({ error: 'Subtitle download failed.' });
+    const text = await fileResponse.text();
+    if (!text || text.length > 2_000_000) return res.status(502).json({ error: 'Subtitle file is empty or too large.' });
+    return res.json({ text });
+  } catch { return res.status(502).json({ error: 'Unable to download this subtitle.' }); }
+});
+
+app.get('/api/introdb/segments', rateLimit({ windowMs: 60_000, max: 30 }), async (req, res) => {
+  const imdbId = String(req.query.imdbId || '').trim();
+  const type = req.query.type === 'tv' ? 'tv' : req.query.type === 'movie' ? 'movie' : null;
+  if (!/^tt\d{7,8}$/.test(imdbId) || !type) return res.status(400).json({ error: 'Invalid IntroDB media identity.' });
+  const url = new URL('https://api.introdb.app/segments');
+  url.searchParams.set('imdb_id', imdbId);
+  if (type === 'movie') {
+    url.searchParams.set('is_movie', 'true');
+  } else {
+    const season = Number(req.query.season);
+    const episode = Number(req.query.episode);
+    if (!Number.isSafeInteger(season) || season < 1 || !Number.isSafeInteger(episode) || episode < 1) return res.status(400).json({ error: 'Invalid IntroDB episode identity.' });
+    url.searchParams.set('season', String(season));
+    url.searchParams.set('episode', String(episode));
+  }
+  try {
+    const response = await fetch(url, { headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(10000) });
+    if (response.status === 404) return res.json({ data: null });
+    if (!response.ok) return res.status(502).json({ error: 'IntroDB is temporarily unavailable.' });
+    const data = await response.json();
+    res.set('Cache-Control', 'public, max-age=300, stale-while-revalidate=1800');
+    return res.json({ data });
+  } catch { return res.status(502).json({ error: 'Unable to reach IntroDB.' }); }
 });
 
 app.get('/api/vumeto', rateLimit({ windowMs: 60_000, max: 12 }), async (req, res) => {
@@ -942,24 +1071,29 @@ app.get('/api/gifs/search', rateLimit({ windowMs: 60_000, max: 30 }), async (req
   }
 });
 
-app.get('/api/rooms', (_req, res) => {
-  const rows = db.prepare('SELECT * FROM wt_rooms ORDER BY updated_at DESC').all();
+app.get('/api/rooms', requireAuth, (req, res) => {
+  const user = getAuthUser(req);
+  const rows = user
+    ? db.prepare('SELECT * FROM wt_rooms WHERE is_public = 1 OR host_user_id = ? ORDER BY updated_at DESC').all(user.id)
+    : db.prepare('SELECT * FROM wt_rooms WHERE is_public = 1 ORDER BY updated_at DESC').all();
   res.json({ rooms: rows.map(mapRoom) });
 });
 
-app.get('/api/rooms/:id', (req, res) => {
+app.get('/api/rooms/:id', requireAuth, (req, res) => {
   const row = db.prepare('SELECT * FROM wt_rooms WHERE UPPER(id) = UPPER(?)').get(req.params.id);
   if (!row) return res.status(404).json({ error: 'Room not found.' });
+  if (!canAccessRoom(row, req)) return res.status(404).json({ error: 'Room not found.' });
   res.json({ room: mapRoom(row) });
 });
 
-app.post('/api/rooms', rateLimit({ windowMs: 60_000, max: 10 }), (req, res) => {
+app.post('/api/rooms', requireAuth, rateLimit({ windowMs: 60_000, max: 10 }), (req, res) => {
   const now = new Date().toISOString();
   const id = generateRoomCode();
   const mediaTitle = String(req.body?.mediaTitle || 'Screening');
   const title = String(req.body?.title || mediaTitle);
   const hostName = String(req.body?.hostName || 'Guest');
   const isPublic = req.body?.isPublic === false ? 0 : 1;
+  const user = req.user;
   const mediaType = req.body?.mediaType === 'tv' ? 'tv' : 'movie';
   const mediaId = String(req.body?.mediaId || '550');
   const posterPath = req.body?.posterPath ? String(req.body.posterPath) : null;
@@ -971,8 +1105,8 @@ app.post('/api/rooms', rateLimit({ windowMs: 60_000, max: 10 }), (req, res) => {
     INSERT INTO wt_rooms (
       id, title, host_name, is_public, media_type, media_id, media_title,
       poster_path, backdrop_path, season, episode, server_index, playback_state,
-      updated_at, created_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'playing', ?, ?)
+      updated_at, created_at, host_user_id
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'playing', ?, ?, ?)
   `).run(
     id,
     title,
@@ -986,7 +1120,8 @@ app.post('/api/rooms', rateLimit({ windowMs: 60_000, max: 10 }), (req, res) => {
     season,
     episode,
     now,
-    now
+    now,
+    user?.id || null
   );
 
   const room = mapRoom(db.prepare('SELECT * FROM wt_rooms WHERE id = ?').get(id));
@@ -994,9 +1129,10 @@ app.post('/api/rooms', rateLimit({ windowMs: 60_000, max: 10 }), (req, res) => {
   res.status(201).json({ room });
 });
 
-app.patch('/api/rooms/:id', rateLimit({ windowMs: 60_000, max: 30 }), (req, res) => {
+app.patch('/api/rooms/:id', requireAuth, rateLimit({ windowMs: 60_000, max: 30 }), (req, res) => {
   const existing = db.prepare('SELECT * FROM wt_rooms WHERE UPPER(id) = UPPER(?)').get(req.params.id);
   if (!existing) return res.status(404).json({ error: 'Room not found.' });
+  if (!canAccessRoom(existing, req)) return res.status(404).json({ error: 'Room not found.' });
 
   const next = {
     title: req.body?.title !== undefined ? String(req.body.title) : existing.title,
@@ -1037,7 +1173,9 @@ app.patch('/api/rooms/:id', rateLimit({ windowMs: 60_000, max: 30 }), (req, res)
   res.json({ room });
 });
 
-app.get('/api/rooms/:id/messages', (req, res) => {
+app.get('/api/rooms/:id/messages', requireAuth, (req, res) => {
+  const room = db.prepare('SELECT * FROM wt_rooms WHERE UPPER(id) = UPPER(?)').get(req.params.id);
+  if (!room || !canAccessRoom(room, req)) return res.status(404).json({ error: 'Room not found.' });
   const rows = db
     .prepare('SELECT * FROM wt_messages WHERE UPPER(room_id) = UPPER(?) ORDER BY timestamp ASC LIMIT 200')
     .all(req.params.id);
@@ -1053,8 +1191,10 @@ app.get('/api/rooms/:id/messages', (req, res) => {
   });
 });
 
-app.post('/api/rooms/:id/messages', rateLimit({ windowMs: 60_000, max: 20 }), (req, res) => {
+app.post('/api/rooms/:id/messages', requireAuth, rateLimit({ windowMs: 60_000, max: 20 }), (req, res) => {
   const roomId = req.params.id.toUpperCase();
+  const room = db.prepare('SELECT * FROM wt_rooms WHERE UPPER(id) = UPPER(?)').get(roomId);
+  if (!room || !canAccessRoom(room, req)) return res.status(404).json({ error: 'Room not found.' });
   const text = String(req.body?.text || '').trim();
   if (!text) return res.status(400).json({ error: 'Message text required.' });
 

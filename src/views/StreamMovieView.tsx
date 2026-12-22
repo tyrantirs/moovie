@@ -162,6 +162,7 @@ export function StreamMovieView({ id }: { id: string }) {
                     backdropPath={movie.backdrop_path}
                     posterPath={movie.poster_path}
                     mediaId={movie.id}
+                    imdbId={movie.imdb_id}
                     mediaType="movie"
                     preferredServer={directServer}
                     releaseYear={movie.release_date?.slice(0, 4)}

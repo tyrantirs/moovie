@@ -43,6 +43,7 @@ export interface MooviePlayerProps {
   backdropPath?: string;
   posterPath?: string;
   mediaId: string | number;
+  imdbId?: string;
   mediaType?: 'movie' | 'tv';
   preferredServer?: 'arceus' | 'giratina';
   season?: number;
@@ -76,10 +77,41 @@ const SUBTITLE_FONT_OPTIONS: Array<{ value: SubtitleSettings['font']; label: str
   { value: 'serif', label: 'Classic Serif' },
 ];
 
+const SUBTITLE_LANGUAGE_NAMES: Record<string, string> = {
+  en: 'English', es: 'Spanish', fr: 'French', de: 'German', it: 'Italian', pt: 'Portuguese',
+  ja: 'Japanese', ko: 'Korean', zh: 'Chinese', hi: 'Hindi', ar: 'Arabic', ru: 'Russian',
+  nl: 'Dutch', pl: 'Polish', tr: 'Turkish', sv: 'Swedish', uk: 'Ukrainian', custom: 'Local file',
+};
+const SUBTITLE_LANGUAGE_FLAGS: Record<string, string> = {
+  en: '🇬🇧', es: '🇪🇸', fr: '🇫🇷', de: '🇩🇪', it: '🇮🇹', pt: '🇵🇹', ja: '🇯🇵', ko: '🇰🇷',
+  zh: '🇨🇳', hi: '🇮🇳', ar: '🇸🇦', ru: '🇷🇺', nl: '🇳🇱', pl: '🇵🇱', tr: '🇹🇷', sv: '🇸🇪', uk: '🇺🇦',
+};
+
+function subtitleLanguageMeta(code: string): { name: string; flag: string } {
+  const normalized = code.toLowerCase().split(/[-_]/)[0];
+  return {
+    name: SUBTITLE_LANGUAGE_NAMES[normalized] || (code ? code.toUpperCase() : 'Unknown language'),
+    flag: SUBTITLE_LANGUAGE_FLAGS[normalized] || '🌐',
+  };
+}
+
 function formatSubtitleOffset(seconds: number): string {
   if (seconds === 0) return '0s';
   return `${seconds > 0 ? '+' : '−'}${Math.abs(seconds)}s`;
 }
+
+function subtitleFileToVtt(contents: string, fileName: string): string {
+  const normalized = contents.replace(/^\uFEFF/, '').replace(/\r/g, '');
+  if (/\.vtt$/i.test(fileName) || /^WEBVTT(?:\s|$)/i.test(normalized)) return normalized;
+  const body = normalized
+    .replace(/^\d+\s*\n(?=\d{2}:\d{2}:\d{2}[,.]\d{3})/gm, '')
+    .replace(/(\d{2}:\d{2}:\d{2}),(\d{3})/g, '$1.$2');
+  return `WEBVTT\n\n${body}`;
+}
+
+type IntroDbSegmentKind = 'intro' | 'recap' | 'outro' | 'post_credits';
+interface IntroDbSegment { kind: IntroDbSegmentKind; startMs: number; endMs: number | null; confidence?: number | null; submissionCount?: number | null; id: string; }
+const INTRO_DB_SEGMENT_LABELS: Record<IntroDbSegmentKind, string> = { intro: 'Intro', recap: 'Recap', outro: 'Outro / end credits', post_credits: 'Post-credits' };
 
 const SETTINGS_ICON = (
   <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" width="16" height="16">
@@ -210,7 +242,7 @@ function PlayerControlIcon({
     case 'cast':
       return (
         <svg viewBox="0 0 24 24" fill="currentColor" width="18" height="18" aria-hidden="true">
-          <path d="M21 3H3a2 2 0 0 0-2 2v3h2V5h18v14h-7v2h7a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2ZM1 12v2a8 8 0 0 1 8 8h2A10 10 0 0 0 1 12Zm0 5v5h5a5 5 0 0 0-5-5Zm0-10v2a13 13 0 0 1 13 13h2A15 15 0 0 0 1 7Z" />
+          <path d="M1 18v3h3c0-1.66-1.34-3-3-3zm0-4v2c2.76 0 5 2.24 5 5h2c0-3.87-3.13-7-7-7zm0-4v2c4.97 0 9 4.03 9 9h2c0-6.08-4.92-11-11-11zm20-7H3c-1.1 0-2 .9-2 2v3h2V5h18v14h-7v2h7c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2z" />
         </svg>
       );
     case 'fullscreen':
@@ -231,6 +263,7 @@ export function MooviePlayer({
   backdropPath = '',
   posterPath = '',
   mediaId,
+  imdbId,
   mediaType = 'movie',
   preferredServer = 'arceus',
   season = 1,
@@ -273,8 +306,21 @@ export function MooviePlayer({
   const [qualityOptions, setQualityOptions] = useState<StreamQualityOption[]>([]);
   const [activeQualityLabel, setActiveQualityLabel] = useState<string | null>(null);
   const [subtitleTracks, setSubtitleTracks] = useState<StreamSubtitleTrack[]>([]);
+  const [customSubtitleTracks, setCustomSubtitleTracks] = useState<StreamSubtitleTrack[]>([]);
+  const customSubtitleTracksRef = useRef<StreamSubtitleTrack[]>([]);
+  const [subtitleSearchResults, setSubtitleSearchResults] = useState<Array<{ fileId: number; language: string; release: string; fileName: string; hearingImpaired: boolean }>>([]);
+  const [subtitleSearchBusy, setSubtitleSearchBusy] = useState(false);
+  const [subtitleSearchError, setSubtitleSearchError] = useState('');
+  const [subtitleLanguage, setSubtitleLanguage] = useState('en');
+  const [subtitlePanelTab, setSubtitlePanelTab] = useState<'tracks' | 'appearance'>('tracks');
+  const [subtitleTrackFilter, setSubtitleTrackFilter] = useState('');
+  const subtitleFileInputRef = useRef<HTMLInputElement>(null);
+  const allSubtitleTracks = useMemo(() => [...subtitleTracks, ...customSubtitleTracks], [subtitleTracks, customSubtitleTracks]);
   const [activeSubLang, setActiveSubLang] = useState<string | null>(null);
+  const [activeSubUrl, setActiveSubUrl] = useState<string | null>(null);
   const [activeCueText, setActiveCueText] = useState<string>('');
+  const [introDbSegments, setIntroDbSegments] = useState<IntroDbSegment[]>([]);
+  const introDbSkippedRef = useRef<Set<string>>(new Set());
   const [storyboardCues, setStoryboardCues] = useState<ThumbnailCue[]>([]);
   const [previewRatio, setPreviewRatio] = useState<number | null>(null);
   const [previewSpriteReady, setPreviewSpriteReady] = useState(false);
@@ -290,9 +336,11 @@ export function MooviePlayer({
   const [subtitlesOn, setSubtitlesOn] = useState(settings.playback.autoEnableSubtitles);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [episodesOpen, setEpisodesOpen] = useState(false);
+  const [episodePickerSeason, setEpisodePickerSeason] = useState(season);
+  useEffect(() => setEpisodePickerSeason(season), [season]);
   const episodeTriggerRef = useRef<HTMLButtonElement>(null);
   const activeEpisodeRef = useRef<HTMLButtonElement>(null);
-  const [settingsView, setSettingsView] = useState<'main' | 'server' | 'quality' | 'subtitles' | 'speed'>('main');
+  const [settingsView, setSettingsView] = useState<'main' | 'server' | 'quality' | 'subtitles' | 'speed' | 'introdb'>('main');
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [controlsVisible, setControlsVisible] = useState(true);
   const [seekFeedback, setSeekFeedback] = useState<string | null>(null);
@@ -366,6 +414,51 @@ export function MooviePlayer({
     [updateSettings]
   );
 
+  const addSubtitleText = useCallback((text: string, name: string, language: string) => {
+    const url = URL.createObjectURL(new Blob([subtitleFileToVtt(text, name)], { type: 'text/vtt;charset=utf-8' }));
+    const track = { url, lang: language, label: name.replace(/\.(srt|vtt)$/i, '') || 'Custom subtitle' };
+    setCustomSubtitleTracks((current) => [...current.filter((item) => item.url !== url), track]);
+    setActiveSubLang(language);
+    setActiveSubUrl(url);
+    setSubtitlesOn(true);
+  }, []);
+
+  useEffect(() => { customSubtitleTracksRef.current = customSubtitleTracks; }, [customSubtitleTracks]);
+  useEffect(() => () => customSubtitleTracksRef.current.forEach((track) => URL.revokeObjectURL(track.url)), []);
+
+  const searchOpenSubtitles = async () => {
+    setSubtitleSearchBusy(true);
+    setSubtitleSearchError('');
+    setSubtitleSearchResults([]);
+    const params = new URLSearchParams({ tmdb_id: String(mediaId), type: mediaType === 'tv' ? 'episode' : 'movie', languages: subtitleLanguage });
+    if (mediaType === 'tv') {
+      params.set('season_number', String(season));
+      params.set('episode_number', String(episode));
+    }
+    try {
+      const response = await fetch(`/api/subtitles/opensubtitles?${params}`);
+      const payload = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(payload?.error || 'OpenSubtitles search failed.');
+      setSubtitleSearchResults(payload?.results || []);
+      if (!payload?.results?.length) setSubtitleSearchError('No subtitles found for this language.');
+    } catch (error) {
+      setSubtitleSearchError(error instanceof Error ? error.message : 'OpenSubtitles search failed.');
+    } finally { setSubtitleSearchBusy(false); }
+  };
+
+  const downloadOpenSubtitle = async (result: { fileId: number; language: string; fileName: string }) => {
+    setSubtitleSearchBusy(true);
+    setSubtitleSearchError('');
+    try {
+      const response = await fetch('/api/subtitles/opensubtitles/download', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fileId: result.fileId }) });
+      const payload = await response.json().catch(() => null);
+      if (!response.ok || typeof payload?.text !== 'string') throw new Error(payload?.error || 'Subtitle download failed.');
+      addSubtitleText(payload.text, result.fileName, result.language || 'en');
+      setSettingsOpen(false);
+    } catch (error) { setSubtitleSearchError(error instanceof Error ? error.message : 'Subtitle download failed.'); }
+    finally { setSubtitleSearchBusy(false); }
+  };
+
   const visibleControls = useMemo(
     () => settings.playback.playerControls.filter((c) => c.visible),
     [settings.playback.playerControls]
@@ -407,7 +500,10 @@ export function MooviePlayer({
     setActiveQualityLabel(null);
     setSubtitleTracks([]);
     setActiveSubLang(null);
+    setActiveSubUrl(null);
     setActiveCueText('');
+    setIntroDbSegments([]);
+    introDbSkippedRef.current.clear();
     setStoryboardCues([]);
     setPreviewRatio(null);
     setPreviewSpriteReady(false);
@@ -467,6 +563,7 @@ export function MooviePlayer({
           const defaultSub = subs.find((s) => s.default) || subs[0] || null;
           if (defaultSub && (settings.playback.autoEnableSubtitles || defaultSub.default)) {
             setActiveSubLang(defaultSub.lang);
+            setActiveSubUrl(defaultSub.url);
             if (settings.playback.autoEnableSubtitles) setSubtitlesOn(true);
           }
         }
@@ -527,6 +624,50 @@ export function MooviePlayer({
   }, [mediaId, mediaType, season, episode, preferredServer, settings.playback.autoEnableSubtitles]);
 
   useEffect(() => {
+    if (!streamUrl || !imdbId) {
+      setIntroDbSegments([]);
+      return;
+    }
+    const controller = new AbortController();
+    let cancelled = false;
+    const params = new URLSearchParams({ imdbId, type: mediaType });
+    if (mediaType === 'tv') {
+      params.set('season', String(season));
+      params.set('episode', String(episode));
+    }
+    fetch(`/api/introdb/segments?${params}`, { signal: controller.signal, cache: 'no-store' })
+      .then((response) => response.ok ? response.json() : null)
+      .then((payload) => {
+        if (cancelled) return;
+        const data = payload?.data;
+        const segments = (['intro', 'recap', 'outro', 'post_credits'] as const).flatMap((kind) => {
+          const segment = data?.[kind];
+          if (!segment || !Number.isFinite(segment.start_ms) || (segment.end_ms !== null && !Number.isFinite(segment.end_ms))) return [];
+          const normalized = { kind, startMs: Number(segment.start_ms), endMs: segment.end_ms === null ? null : Number(segment.end_ms), confidence: segment.confidence, submissionCount: segment.submission_count, id: kind };
+          return normalized.endMs === null || normalized.endMs > normalized.startMs ? [normalized] : [];
+        });
+        setIntroDbSegments(segments);
+      })
+      .catch(() => {});
+    return () => { cancelled = true; controller.abort(); };
+  }, [episode, imdbId, mediaType, season, streamUrl]);
+
+  useEffect(() => {
+    if (!settings.playback.autoSkipSegments || duration <= 0 || introDbSegments.length === 0) return;
+    const segment = introDbSegments.find((item) => {
+      const start = item.startMs / 1000;
+      const end = item.endMs === null ? duration : item.endMs / 1000;
+      return currentTime >= start && currentTime < end && !introDbSkippedRef.current.has(item.id);
+    });
+    if (!segment) return;
+    const end = segment.endMs === null ? duration : segment.endMs / 1000;
+    if (end <= currentTime + 0.25) return;
+    introDbSkippedRef.current.add(segment.id);
+    if (videoRef.current) videoRef.current.currentTime = Math.min(end + 0.15, duration);
+    setCurrentTime(Math.min(end + 0.15, duration));
+  }, [currentTime, duration, introDbSegments, settings.playback.autoSkipSegments]);
+
+  useEffect(() => {
     if (assetBaseUrls.length === 0) return;
     const controller = new AbortController();
     let cancelled = false;
@@ -550,6 +691,10 @@ export function MooviePlayer({
           if (prev && tracks.some((track) => track.lang === prev)) return prev;
           const preferred = tracks.find((track) => track.lang === 'en') || tracks[0] || null;
           return preferred?.lang || null;
+        });
+        setActiveSubUrl((prev) => {
+          if (prev && tracks.some((track) => track.url === prev)) return prev;
+          return (tracks.find((track) => track.lang === 'en') || tracks[0])?.url || null;
         });
       },
     }).catch(() => {});
@@ -595,6 +740,7 @@ export function MooviePlayer({
           const defaultSub = subs.find((s) => s.default) || subs[0] || null;
           if (defaultSub && (settings.playback.autoEnableSubtitles || defaultSub.default)) {
             setActiveSubLang(defaultSub.lang);
+            setActiveSubUrl(defaultSub.url);
             if (settings.playback.autoEnableSubtitles) setSubtitlesOn(true);
           }
         }
@@ -785,7 +931,8 @@ export function MooviePlayer({
       let selectedTrack: TextTrack | null = null;
       for (let i = 0; i < tracks.length; i++) {
         const t = tracks[i];
-        const isMatch = subtitlesOn && (!activeSubLang || t.language === activeSubLang);
+        const selectedSubtitle = activeSubUrl ? allSubtitleTracks.find((sub) => sub.url === activeSubUrl) : null;
+        const isMatch = subtitlesOn && (selectedSubtitle ? (t.language === selectedSubtitle.lang && t.label === selectedSubtitle.label) : (!activeSubLang || t.language === activeSubLang));
         if (isMatch && !selectedTrack) {
           t.mode = 'hidden';
           selectedTrack = t;
@@ -829,7 +976,8 @@ export function MooviePlayer({
   }, [
     subtitlesOn,
     activeSubLang,
-    subtitleTracks,
+    activeSubUrl,
+    allSubtitleTracks,
     streamUrl,
     settings.subtitles.offsetSeconds,
   ]);
@@ -1198,7 +1346,8 @@ export function MooviePlayer({
         toggleMute();
         break;
       case 'subtitles':
-        setSubtitlesOn((s) => !s);
+        setSettingsView('subtitles');
+        setSettingsOpen(true);
         break;
       case 'episodes':
         if (onOpenEpisodes) onOpenEpisodes();
@@ -1221,6 +1370,13 @@ export function MooviePlayer({
   }, [episodesOpen]);
 
   const progressPercent = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
+  const visibleIntroDbSegment = settings.playback.skipSegments
+    ? introDbSegments.find((segment) => {
+        const start = segment.startMs / 1000;
+        const end = segment.endMs === null ? duration : segment.endMs / 1000;
+        return currentTime >= Math.max(0, start - 3) && currentTime < end - 0.25;
+      })
+    : undefined;
   const castControl = visibleControls.find((ctrl) => ctrl.id === 'cast');
   const castControlLabel = castBusy
     ? 'Connecting to Cast…'
@@ -1332,7 +1488,7 @@ export function MooviePlayer({
           }}
           onError={handlePlaybackError}
         >
-          {subtitleTracks.map((sub) => {
+          {allSubtitleTracks.map((sub) => {
             const cloudflareUrl = toCloudflareImageUrl(sub.url);
             return (
               <track
@@ -1399,7 +1555,7 @@ export function MooviePlayer({
       )}
 
       {subtitlesOn && activeCueText && (
-        <div className="moovie-player__subtitles" aria-live="polite">
+        <div className="moovie-player__subtitles" aria-live="polite" style={{ bottom: `calc(84px + ${Math.max(0, Math.min(25, settings.subtitles.verticalPosition || 0))}%)` }}>
           <span
             className="moovie-player__subtitles-text"
             style={{
@@ -1415,22 +1571,15 @@ export function MooviePlayer({
         </div>
       )}
 
-      {settingsOpen && settingsView === 'subtitles' && (
-        <div className="moovie-player__subtitle-preview" aria-hidden="true">
-          <span
-            className="moovie-player__subtitles-text"
-            style={{
-              fontFamily: SUBTITLE_FONT_MAP[settings.subtitles.font],
-              fontSize: `${settings.subtitles.textSize}px`,
-              color: settings.subtitles.textColor,
-              backgroundColor: `rgba(0, 0, 0, ${settings.subtitles.backgroundOpacity / 100})`,
-              backdropFilter: `blur(${settings.subtitles.backgroundBlur}px)`,
-            }}
-          >
-            The quick brown fox jumps over the lazy dog.
-          </span>
-        </div>
-      )}
+      {visibleIntroDbSegment && !settings.playback.autoSkipSegments && (() => {
+        const end = visibleIntroDbSegment.endMs === null ? duration : visibleIntroDbSegment.endMs / 1000;
+        return <button type="button" className="moovie-player__skip-segment" onClick={(event) => {
+          event.stopPropagation();
+          const target = Math.min(end + 0.15, duration);
+          if (videoRef.current) videoRef.current.currentTime = target;
+          setCurrentTime(target);
+        }}>Skip {INTRO_DB_SEGMENT_LABELS[visibleIntroDbSegment.kind]} <span aria-hidden="true">›</span></button>;
+      })()}
 
       {/* Top Bar — matches Settings -> Playback -> Your Player */}
       <div className="moovie-player__top">
@@ -1442,24 +1591,12 @@ export function MooviePlayer({
           ← {title}
           {mediaType === 'tv' ? ` · S${season} E${String(episode).padStart(2, '0')}` : ''}
         </button>
-        {castControl && (
-          <button
-            type="button"
-            className={`moovie-player__btn moovie-player__cast-btn moovie-player__cast-btn--mobile ${isCasting ? 'is-active' : ''}`}
-            title={castControlLabel}
-            aria-label={castControlLabel}
-            disabled={!streamUrl || castBusy}
-            onClick={() => handleControlClick('cast')}
-          >
-            <PlayerControlIcon id="cast" isPlaying={isPlaying} isMuted={isMuted} isFullscreen={isFullscreen} />
-          </button>
-        )}
       </div>
 
       {/* Settings Popover */}
       {settingsOpen && (
         <div
-          className="moovie-player__popover"
+          className="moovie-player__popover moovie-player__popover--settings"
           role="dialog"
           aria-label="Player settings"
           onClick={(e) => e.stopPropagation()}
@@ -1467,7 +1604,7 @@ export function MooviePlayer({
           <div className="moovie-player__popover-head">
             <div className="moovie-player__settings-heading">
               {settingsView !== 'main' && <button type="button" className="moovie-player__settings-back" onClick={() => setSettingsView('main')}>‹ Player settings</button>}
-              <h2>{settingsView === 'main' ? 'Settings' : ({ server: 'Server', quality: 'Quality', subtitles: 'Subtitles', speed: 'Playback speed' } as const)[settingsView]}</h2>
+              <h2>{settingsView === 'main' ? 'Settings' : ({ server: 'Server', quality: 'Quality', subtitles: 'Subtitles', speed: 'Playback speed', introdb: 'IntroDB skip markers' } as const)[settingsView]}</h2>
             </div>
             <button
               type="button"
@@ -1482,7 +1619,8 @@ export function MooviePlayer({
           {settingsView === 'main' && <nav className="moovie-player__settings-menu" aria-label="Player settings sections">
             <button type="button" onClick={() => setSettingsView('server')}><span>Server</span><span>{activeServer === 'giratina' ? 'Giratina' : 'Arceus'} <b>›</b></span></button>
             {qualityOptions.length > 0 && <button type="button" onClick={() => setSettingsView('quality')}><span>Quality</span><span>{activeQualityLabel || 'Auto'} <b>›</b></span></button>}
-            <button type="button" onClick={() => setSettingsView('subtitles')}><span>Subtitles</span><span>{subtitlesOn ? (subtitleTracks.find((sub) => sub.lang === activeSubLang)?.label || 'On') : 'Off'} <b>›</b></span></button>
+            <button type="button" onClick={() => setSettingsView('subtitles')}><span>Subtitles</span><span>{subtitlesOn ? (allSubtitleTracks.find((sub) => sub.url === activeSubUrl)?.label || 'On') : 'Off'} <b>›</b></span></button>
+            <button type="button" onClick={() => setSettingsView('introdb')}><span>IntroDB</span><span>{introDbSegments.length ? `${introDbSegments.length} markers` : 'Skip markers'} <b>›</b></span></button>
             <button type="button" onClick={() => setSettingsView('speed')}><span>Playback speed</span><span>{playbackRate}× <b>›</b></span></button>
           </nav>}
 
@@ -1519,33 +1657,69 @@ export function MooviePlayer({
           )}
 
           {settingsView === 'subtitles' && <div className="moovie-player__popover-group">
-            <span className="moovie-player__popover-label">Subtitles</span>
-            {subtitleTracks.length > 0 && (
-              <div className="moovie-player__popover-pills">
-                <button
-                  type="button"
-                  className={`moovie-player__pill ${!subtitlesOn ? 'is-active' : ''}`}
-                  onClick={() => setSubtitlesOn(false)}
-                >
-                  Off
-                </button>
-                {subtitleTracks.map((sub) => (
-                  <button
-                    key={sub.lang}
-                    type="button"
-                    className={`moovie-player__pill ${subtitlesOn && activeSubLang === sub.lang ? 'is-active' : ''}`}
-                    onClick={() => {
-                      setActiveSubLang(sub.lang);
-                      setSubtitlesOn(true);
-                    }}
-                  >
-                    {sub.label}
-                  </button>
-                ))}
+            <div className="moovie-player__subtitle-panel-head">
+              <span className="moovie-player__popover-label">Subtitles</span>
+              <div className="moovie-player__subtitle-tabs" role="tablist" aria-label="Subtitle options">
+                <button type="button" role="tab" aria-selected={subtitlePanelTab === 'tracks'} className={subtitlePanelTab === 'tracks' ? 'is-active' : ''} onClick={() => setSubtitlePanelTab('tracks')}>Captions</button>
+                <button type="button" role="tab" aria-selected={subtitlePanelTab === 'appearance'} className={subtitlePanelTab === 'appearance' ? 'is-active' : ''} onClick={() => setSubtitlePanelTab('appearance')}>Appearance</button>
               </div>
-            )}
-            <details className="moovie-player__sub-settings" open>
-              <summary>Subtitle appearance and sync</summary>
+            </div>
+            <div className="moovie-player__sub-settings" hidden={subtitlePanelTab !== 'tracks'}>
+              <div className="moovie-player__subtitle-sources">
+                <div className="moovie-player__subtitle-source-row">
+                  <label className="moovie-player__subtitle-language">
+                    <span>OpenSubtitles language</span>
+                    <select className="moovie-player__sub-select" value={subtitleLanguage} onChange={(event) => setSubtitleLanguage(event.target.value)} aria-label="OpenSubtitles language">
+                      <option value="en">English</option><option value="es">Spanish</option><option value="fr">French</option><option value="de">German</option><option value="it">Italian</option><option value="pt">Portuguese</option><option value="ja">Japanese</option><option value="ko">Korean</option><option value="zh">Chinese</option><option value="hi">Hindi</option><option value="ar">Arabic</option><option value="ru">Russian</option>
+                    </select>
+                  </label>
+                  <div className="moovie-player__subtitle-source-actions">
+                    <button type="button" className="moovie-player__pill" onClick={() => void searchOpenSubtitles()} disabled={subtitleSearchBusy}>{subtitleSearchBusy ? 'Searching…' : 'Search OpenSubtitles'}</button>
+                    <button type="button" className="moovie-player__pill" onClick={() => subtitleFileInputRef.current?.click()}>Upload SRT / VTT</button>
+                  </div>
+                </div>
+                <input ref={subtitleFileInputRef} type="file" accept=".srt,.vtt,text/vtt,application/x-subrip" hidden onChange={(event) => {
+                  const file = event.currentTarget.files?.[0];
+                  event.currentTarget.value = '';
+                  if (!file) return;
+                  if (file.size > 2_000_000) { setSubtitleSearchError('Subtitle file must be 2 MB or smaller.'); return; }
+                  void file.text().then((text) => addSubtitleText(text, file.name, 'custom')).catch(() => setSubtitleSearchError('Could not read that subtitle file.'));
+                }} />
+              </div>
+              {subtitleSearchResults.length > 0 && <div className="moovie-player__subtitle-track-list" aria-label="OpenSubtitles search results">
+                {subtitleSearchResults.map((result) => {
+                  const language = subtitleLanguageMeta(result.language);
+                  return <button key={result.fileId} type="button" className="moovie-player__subtitle-track" disabled={subtitleSearchBusy} onClick={() => void downloadOpenSubtitle(result)}>
+                    <span className="moovie-player__subtitle-flag" aria-hidden="true">{language.flag}</span>
+                    <span className="moovie-player__subtitle-track-copy"><strong>{result.release}</strong><small>{language.name}{result.hearingImpaired ? ' · SDH' : ''}</small></span>
+                    <span className="moovie-player__subtitle-track-action">{subtitleSearchBusy ? 'Loading…' : 'Add'}</span>
+                  </button>;
+                })}
+              </div>}
+              {subtitleSearchError && <p className="moovie-player__subtitle-status" role="status">{subtitleSearchError}</p>}
+            </div>
+            <div className="moovie-player__subtitle-available" hidden={subtitlePanelTab !== 'tracks'}>
+              <div className="moovie-player__subtitle-list-head"><span className="moovie-player__popover-label">Available subtitles</span><small>{allSubtitleTracks.length}</small></div>
+              {allSubtitleTracks.length > 3 && <input className="moovie-player__sub-search" type="search" value={subtitleTrackFilter} onChange={(event) => setSubtitleTrackFilter(event.target.value)} placeholder="Filter subtitles" aria-label="Filter available subtitles" />}
+              <div className="moovie-player__subtitle-track-list" aria-label="Available subtitles">
+                <button type="button" className={`moovie-player__subtitle-track ${!subtitlesOn ? 'is-active' : ''}`} aria-pressed={!subtitlesOn} onClick={() => { setSubtitlesOn(false); setActiveSubUrl(null); }}>
+                  <span className="moovie-player__subtitle-flag moovie-player__subtitle-flag--off" aria-hidden="true">×</span>
+                  <span className="moovie-player__subtitle-track-copy"><strong>Off</strong><small>Hide subtitles</small></span>
+                  {!subtitlesOn && <span className="moovie-player__subtitle-track-check" aria-hidden="true">✓</span>}
+                </button>
+                {allSubtitleTracks.filter((sub) => `${sub.label} ${sub.lang}`.toLowerCase().includes(subtitleTrackFilter.trim().toLowerCase())).map((sub) => {
+                  const language = subtitleLanguageMeta(sub.lang);
+                  const selected = subtitlesOn && activeSubUrl === sub.url;
+                  return <button key={sub.url} type="button" className={`moovie-player__subtitle-track ${selected ? 'is-active' : ''}`} aria-pressed={selected} onClick={() => { setActiveSubLang(sub.lang); setActiveSubUrl(sub.url); setSubtitlesOn(true); }}>
+                    <span className="moovie-player__subtitle-flag" aria-hidden="true">{language.flag}</span>
+                    <span className="moovie-player__subtitle-track-copy"><strong>{sub.label}</strong><small>{language.name}</small></span>
+                    {selected && <span className="moovie-player__subtitle-track-check" aria-hidden="true">✓</span>}
+                  </button>;
+                })}
+                {allSubtitleTracks.length === 0 && <p className="moovie-player__subtitle-status">No stream subtitles are available yet. Upload a file or search OpenSubtitles above.</p>}
+              </div>
+            </div>
+            <div className="moovie-player__sub-settings" hidden={subtitlePanelTab !== 'appearance'}>
               <label className="moovie-player__sub-row">
                 <span>Font</span>
                 <select
@@ -1630,7 +1804,24 @@ export function MooviePlayer({
                 />
                 <em>{formatSubtitleOffset(settings.subtitles.offsetSeconds)}</em>
               </div>
-            </details>
+              <label className="moovie-player__sub-row moovie-player__sub-row--sync">
+                <span>Position</span>
+                <input type="range" min={0} max={25} step={1} value={settings.subtitles.verticalPosition || 0} className="moovie-player__sub-range" aria-label="Subtitle vertical position" onChange={(e) => updateSubtitleSettings({ verticalPosition: Number(e.target.value) })} />
+                <em>{settings.subtitles.verticalPosition || 0}%</em>
+              </label>
+            </div>
+          </div>}
+
+          {settingsView === 'introdb' && <div className="moovie-player__popover-group">
+            <span className="moovie-player__popover-label">Skip markers by TheIntroDB</span>
+            <p className="moovie-player__subtitle-status">Community timestamps are matched using this title’s TMDB id, episode, and playback duration.</p>
+            <div className="moovie-player__popover-pills">
+              <button type="button" className={`moovie-player__pill ${settings.playback.skipSegments ? 'is-active' : ''}`} onClick={() => updateSettings((prev) => ({ ...prev, playback: { ...prev.playback, skipSegments: !prev.playback.skipSegments } }))}>Skip buttons {settings.playback.skipSegments ? 'On' : 'Off'}</button>
+              <button type="button" className={`moovie-player__pill ${settings.playback.autoSkipSegments ? 'is-active' : ''}`} onClick={() => updateSettings((prev) => ({ ...prev, playback: { ...prev.playback, autoSkipSegments: !prev.playback.autoSkipSegments } }))}>Auto skip {settings.playback.autoSkipSegments ? 'On' : 'Off'}</button>
+            </div>
+            {introDbSegments.length > 0 ? <div className="moovie-player__introdb-list">
+              {introDbSegments.map((segment) => <div key={segment.id} className="moovie-player__introdb-row"><span>{INTRO_DB_SEGMENT_LABELS[segment.kind]}</span><strong>{formatTime(segment.startMs / 1000)} – {segment.endMs === null ? 'End' : formatTime(segment.endMs / 1000)}</strong>{typeof segment.submissionCount === 'number' && <small>{segment.submissionCount} submissions</small>}</div>)}
+            </div> : <p className="moovie-player__subtitle-status">No skip markers are available for this version yet.</p>}
           </div>}
 
           {settingsView === 'speed' && <div className="moovie-player__popover-group">
@@ -1657,10 +1848,8 @@ export function MooviePlayer({
       {mediaType === 'tv' && episodesOpen && (
         <aside className="moovie-player__episode-panel" aria-label="Episodes" onClick={(e) => e.stopPropagation()}>
           <div className="moovie-player__episode-tools">
-            <SeasonPicker seasons={seasons} currentSeason={season} onSeasonChange={(value) => onSeasonChange?.(value)} />
+            <SeasonPicker seasons={seasons} currentSeason={episodePickerSeason} onSeasonChange={(value) => { setEpisodePickerSeason(value); onSeasonChange?.(value); }} />
             <span>{episodes.findIndex((item) => item.episode_number === episode) + 1} / {episodes.length}</span>
-            <button type="button" aria-label="Previous episode" disabled={episode <= 1} onClick={() => onSelectEpisode?.(episode - 1)}>‹</button>
-            <button type="button" aria-label="Next episode" disabled={episode >= episodes.length} onClick={() => onSelectEpisode?.(episode + 1)}>›</button>
           </div>
           {episodesLoading ? <p className="moovie-player__episode-empty">Loading episodes…</p> : (
             <ol className="moovie-player__episode-list" onKeyDown={(e) => {
@@ -1729,6 +1918,18 @@ export function MooviePlayer({
               className="moovie-player__buffer"
               style={{ width: `${bufferedPercent}%` }}
             />
+            {settings.playback.skipSegments && duration > 0 && introDbSegments.map((segment) => {
+              const start = Math.max(0, Math.min(duration, segment.startMs / 1000));
+              const end = Math.max(start, Math.min(duration, (segment.endMs ?? duration * 1000) / 1000));
+              if (end <= start) return null;
+              return <span
+                key={segment.id}
+                className="moovie-player__segment-marker"
+                style={{ left: `${(start / duration) * 100}%`, width: `${Math.max((end - start) / duration * 100, 0.35)}%` }}
+                title={`${INTRO_DB_SEGMENT_LABELS[segment.kind]} · ${formatTime(start)}–${formatTime(end)}`}
+                aria-label={`${INTRO_DB_SEGMENT_LABELS[segment.kind]} marker from ${formatTime(start)} to ${formatTime(end)}`}
+              />;
+            })}
             <span
               className="moovie-player__fill"
               style={{ width: `${progressPercent}%` }}
@@ -1751,6 +1952,18 @@ export function MooviePlayer({
 
             return (
               <React.Fragment key={ctrl.id}>
+                {ctrl.id === 'fullscreen' && castControl && (
+                  <button
+                    type="button"
+                    className={`moovie-player__btn moovie-player__cast-btn ${isCasting ? 'is-active' : ''}`}
+                    title={castControlLabel}
+                    aria-label={castControlLabel}
+                    disabled={!streamUrl || castBusy}
+                    onClick={() => handleControlClick('cast')}
+                  >
+                    <PlayerControlIcon id="cast" isPlaying={isPlaying} isMuted={isMuted} isFullscreen={isFullscreen} />
+                  </button>
+                )}
                 <button
                   ref={ctrl.id === 'episodes' ? episodeTriggerRef : undefined}
                   type="button"
@@ -1782,19 +1995,6 @@ export function MooviePlayer({
               </React.Fragment>
             );
           })}
-          {castControl && (
-            <button
-              type="button"
-              className={`moovie-player__btn moovie-player__cast-btn ${isCasting ? 'is-active' : ''}`}
-              title={castControlLabel}
-              aria-label={castControlLabel}
-              disabled={!streamUrl || castBusy}
-              onClick={() => handleControlClick('cast')}
-            >
-              <PlayerControlIcon id="cast" isPlaying={isPlaying} isMuted={isMuted} isFullscreen={isFullscreen} />
-            </button>
-          )}
-
           <span className="moovie-player__time">
             {formatTime(currentTime)} / {formatTime(duration)}
           </span>

@@ -42,7 +42,6 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
         const merged: AppSettings = {
           ...DEFAULT_SETTINGS,
           ...res.settings,
-          connections: { ...DEFAULT_SETTINGS.connections, ...res.settings.connections },
           playback: {
             ...DEFAULT_SETTINGS.playback,
             ...res.settings.playback,

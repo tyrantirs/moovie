@@ -199,6 +199,7 @@ export interface TVShowType {
 }
 
 export interface TVShowDetails {
+  external_ids?: { imdb_id?: string | null };
   backdrop_path: string;
   created_by: {
     id: number;
