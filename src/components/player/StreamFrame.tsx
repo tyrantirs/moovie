@@ -69,6 +69,27 @@ export function StreamFrame({
 
   useAmbientColor(backdropPath || posterPath || null, rootRef);
 
+  // Warm the CDN connections while the stream API resolves. Without this the
+  // first master.m3u8 request pays for DNS + TLS right when playback starts.
+  useEffect(() => {
+    const hosts = [
+      'https://s1.itachi-edge.nl',
+      'https://s2.itachi-edge.nl',
+      'https://lightspeed.moovie.fun',
+    ];
+    const links = hosts.map((href) => {
+      const link = document.createElement('link');
+      link.rel = 'preconnect';
+      link.href = href;
+      link.crossOrigin = 'anonymous';
+      document.head.appendChild(link);
+      return link;
+    });
+    return () => {
+      for (const link of links) link.remove();
+    };
+  }, []);
+
   const ambientImage = backdropPath
     ? getWebImage(backdropPath, 'medium')
     : posterPath

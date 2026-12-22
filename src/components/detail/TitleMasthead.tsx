@@ -4,6 +4,7 @@ import React, { useRef } from 'react';
 import Link from 'next/link';
 import { Button } from '@/components/primitives';
 import { useAmbientColor } from '@/hooks/useAmbientColor';
+import { prefetchPartnerStream } from '@/lib/stream';
 
 interface TitleMastheadProps {
   id: number | string;
@@ -127,7 +128,15 @@ export function TitleMasthead({
             </ul>
           )}
 
-          <div className="masthead__actions">
+          <div
+            className="masthead__actions"
+            onMouseEnter={() => {
+              if (type === 'movie') prefetchPartnerStream(id, 'movie');
+            }}
+            onPointerDown={() => {
+              if (type === 'movie') prefetchPartnerStream(id, 'movie');
+            }}
+          >
             <Button
               variant="primary"
               size="lg"

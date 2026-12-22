@@ -21,7 +21,7 @@ import {
 } from '@/lib/cast';
 import {
   buildOptionsFromHlsLevels,
-  discoverStreamQualities,
+  buildOptionsFromQualitySources,
   findLevelIndex,
   getLowerQualityOption,
   pickInitialQuality,
@@ -295,6 +295,8 @@ export function MooviePlayer({
   const hlsRef = useRef<Hls | null>(null);
   const selectedQualityRef = useRef<StreamQualityOption | null>(null);
   const qualityOptionsRef = useRef<StreamQualityOption[]>([]);
+  const qualitySourcesRef = useRef<StreamQualityOption[]>([]);
+  const manualQualitySelectionRef = useRef(false);
   const pendingResumeRef = useRef<{ time: number; shouldPlay: boolean } | null>(null);
   const lastTimeRef = useRef(0);
   const lastProgressSaveAtRef = useRef(0);
@@ -405,6 +407,7 @@ export function MooviePlayer({
           setActiveServer('giratina');
           setVideoError(false);
           setStreamUrl(data.streamUrl);
+          setIsBuffering(true);
           setQualityOptions([]);
           setActiveQualityLabel(data.quality || 'Auto');
           setSubtitleTracks(data.subtitles || []);
@@ -509,6 +512,8 @@ export function MooviePlayer({
       cloudflareAssetFailuresRef.current = 0;
     }
     selectedQualityRef.current = null;
+    qualitySourcesRef.current = [];
+    manualQualitySelectionRef.current = false;
     pendingResumeRef.current = null;
     unavailableNotifiedRef.current = false;
     lastTimeRef.current = 0;
@@ -548,6 +553,7 @@ export function MooviePlayer({
         if (giratina.data?.success && giratina.data.streamUrl) {
           if (resumeAt > 0) pendingResumeRef.current = { time: resumeAt, shouldPlay: !settings.playback.lowDataMode };
           setStreamUrl(giratina.data.streamUrl);
+          setIsBuffering(true);
           setQualityOptions([]);
           setActiveQualityLabel(giratina.data.quality || 'Auto');
           setSubtitleTracks(giratina.data.subtitles || []);
@@ -562,27 +568,35 @@ export function MooviePlayer({
       if (partner.data?.success && partner.data.streamUrl) {
         const primaryStreamUrl = partner.data.streamUrl;
         const qualitySources = partner.data.qualitySources || [];
-        // Start storyboard + subtitle discovery right away in parallel with
-        // master playlist probing instead of waiting for quality discovery.
+        // Start playback as soon as the API answers. The old flow awaited a
+        // master-playlist probe before touching the video element, which added
+        // 1-4s of dead time (the CDN manifest can be slow on a cold edge).
+        // hls.js reports the real variants on MANIFEST_PARSED and the source
+        // list below is enough to pick the preferred mirror up front.
         setAssetBaseUrls(
           getStreamAssetBaseUrls(
             primaryStreamUrl,
             qualitySources.map((source) => source.streamUrl)
           )
         );
-        const options = await discoverStreamQualities(primaryStreamUrl, qualitySources);
-        if (cancelled) return;
+        const sourceOptions = buildOptionsFromQualitySources(
+          primaryStreamUrl,
+          partner.data.quality,
+          qualitySources
+        );
         const initialQuality = pickInitialQuality(
-          options,
+          sourceOptions,
           settings.playback.lowDataMode,
           settings.playback.defaultQuality
         );
+        qualitySourcesRef.current = sourceOptions;
         selectedQualityRef.current = initialQuality;
-        qualityOptionsRef.current = options;
-        setQualityOptions(options);
+        qualityOptionsRef.current = sourceOptions;
+        setQualityOptions(sourceOptions);
         setActiveQualityLabel(initialQuality?.label || null);
         if (resumeAt > 0) pendingResumeRef.current = { time: resumeAt, shouldPlay: !settings.playback.lowDataMode };
         setStreamUrl(initialQuality?.streamUrl || primaryStreamUrl);
+        setIsBuffering(true);
         const subs = partner.data.subtitles || [];
         // Streamly currently returns an empty list; keep tracks already
         // discovered from the CDN instead of wiping them.
@@ -612,6 +626,7 @@ export function MooviePlayer({
         setActiveServer('giratina');
         if (resumeAt > 0) pendingResumeRef.current = { time: resumeAt, shouldPlay: !settings.playback.lowDataMode };
         setStreamUrl(giratina.data.streamUrl);
+        setIsBuffering(true);
         setQualityOptions([]);
         setActiveQualityLabel(giratina.data.quality || 'Auto');
         setSubtitleTracks(giratina.data.subtitles || []);
@@ -632,6 +647,7 @@ export function MooviePlayer({
             setActiveServer('giratina');
             if (resumeAt > 0) pendingResumeRef.current = { time: resumeAt, shouldPlay: !settings.playback.lowDataMode };
             setStreamUrl(data.streamUrl);
+            setIsBuffering(true);
             setQualityOptions([]);
             setActiveQualityLabel(data.quality || 'Auto');
             setSubtitleTracks(data.subtitles || []);
@@ -752,15 +768,21 @@ export function MooviePlayer({
             qualitySources.map((source) => source.streamUrl)
           )
         );
-        const options = await discoverStreamQualities(primaryStreamUrl, qualitySources);
+        const sourceOptions = buildOptionsFromQualitySources(
+          primaryStreamUrl,
+          partner.data.quality,
+          qualitySources
+        );
         const initialQuality = pickInitialQuality(
-          options,
+          sourceOptions,
           settings.playback.lowDataMode,
           settings.playback.defaultQuality
         );
+        qualitySourcesRef.current = sourceOptions;
+        manualQualitySelectionRef.current = false;
         selectedQualityRef.current = initialQuality;
-        qualityOptionsRef.current = options;
-        setQualityOptions(options);
+        qualityOptionsRef.current = sourceOptions;
+        setQualityOptions(sourceOptions);
         setActiveQualityLabel(initialQuality?.label || null);
         const subs = partner.data.subtitles || [];
         if (subs.length > 0) {
@@ -773,6 +795,7 @@ export function MooviePlayer({
           }
         }
         setStreamUrl(initialQuality?.streamUrl || primaryStreamUrl);
+        setIsBuffering(true);
         setStreamKey((key) => key + 1);
         return;
       }
@@ -833,7 +856,7 @@ export function MooviePlayer({
       instance.attachMedia(video);
       instance.on(Hls.Events.MANIFEST_PARSED, () => {
         if (hlsRef.current !== instance) return;
-        if (!selectedQualityRef.current && instance.levels.length > 0) {
+        if (instance.levels.length > 0) {
           const derived = buildOptionsFromHlsLevels(
             instance.levels.map((level) => ({
               name: level.name,
@@ -844,16 +867,53 @@ export function MooviePlayer({
             })),
             streamUrl
           );
-          const initial = pickInitialQuality(
-            derived,
-            settings.playback.lowDataMode,
-            settings.playback.defaultQuality
-          );
-          if (initial) {
-            selectedQualityRef.current = initial;
-            qualityOptionsRef.current = derived;
-            setQualityOptions(derived);
-            setActiveQualityLabel(initial.label);
+          // Merge the partner mirrors (for example a separate 4K source) with
+          // the variants hls.js just discovered, keeping one entry per height.
+          const seenHeights = new Set<number>();
+          const merged = [
+            ...derived,
+            ...qualitySourcesRef.current.filter((source) => source.streamUrl !== streamUrl),
+          ]
+            .filter((option) => {
+              if (option.height <= 0) return true;
+              if (seenHeights.has(option.height)) return false;
+              seenHeights.add(option.height);
+              return true;
+            })
+            .sort((a, b) => b.height - a.height || b.bitrate - a.bitrate);
+          qualityOptionsRef.current = merged;
+          setQualityOptions(merged);
+
+          const current = selectedQualityRef.current;
+          const matchesVariant =
+            current &&
+            derived.some(
+              (option) =>
+                option.streamUrl === current.streamUrl &&
+                option.height === current.height &&
+                option.label === current.label
+            );
+          if (!matchesVariant) {
+            // The selection is still a source-level placeholder (or the
+            // stream changed). Resolve it against the real variants: honour a
+            // manual mirror pick by height, otherwise apply the quality
+            // preference (including 4K levels inside the primary master).
+            const picked =
+              current && current.streamUrl === streamUrl && manualQualitySelectionRef.current
+                ? current.height > 0
+                  ? pickInitialQuality(derived, false, String(current.height))
+                  : null
+                : pickInitialQuality(
+                    derived,
+                    settings.playback.lowDataMode,
+                    settings.playback.defaultQuality
+                  );
+            if (picked) {
+              selectedQualityRef.current = picked;
+              setActiveQualityLabel(picked.label);
+            }
+          } else if (current) {
+            setActiveQualityLabel(current.label);
           }
         }
         applySelectedQuality(instance);
@@ -894,6 +954,7 @@ export function MooviePlayer({
           );
           if (fallback) {
             selectedQualityRef.current = fallback;
+            manualQualitySelectionRef.current = true;
             setActiveQualityLabel(fallback.label);
             setVideoError(false);
             setIsBuffering(true);
@@ -1136,6 +1197,7 @@ export function MooviePlayer({
 
   const selectQuality = (option: StreamQualityOption) => {
     if (activeQualityLabel === option.label) return;
+    manualQualitySelectionRef.current = true;
     const video = videoRef.current;
     const resumeTime = video ? video.currentTime : 0;
     const shouldPlay = video ? !video.paused : !settings.playback.lowDataMode;
@@ -1697,7 +1759,7 @@ export function MooviePlayer({
               >
                 Arceus
               </button>
-              <button type="button" className={`moovie-player__pill ${activeServer === 'giratina' ? 'is-active' : ''}`} onClick={() => { setVideoError(false); setResolving(true); void fetchRayquazaStream(mediaId, mediaType, season, episode).then(({ data }) => { if (data?.success && data.streamUrl) { setActiveServer('giratina'); setStreamUrl(data.streamUrl); setSubtitleTracks(data.subtitles || []); setStreamKey((key) => key + 1); } else setVideoError(true); }).finally(() => setResolving(false)); }}>Giratina</button>
+              <button type="button" className={`moovie-player__pill ${activeServer === 'giratina' ? 'is-active' : ''}`} onClick={() => { setVideoError(false); setResolving(true); void fetchRayquazaStream(mediaId, mediaType, season, episode).then(({ data }) => { if (data?.success && data.streamUrl) { setActiveServer('giratina'); setStreamUrl(data.streamUrl); setIsBuffering(true); setSubtitleTracks(data.subtitles || []); setStreamKey((key) => key + 1); } else setVideoError(true); }).finally(() => setResolving(false)); }}>Giratina</button>
             </div>
           </div>}
 

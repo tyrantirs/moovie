@@ -213,6 +213,52 @@ async function fetchManifest(url: string, timeoutMs = 3000): Promise<string> {
   }
 }
 
+/**
+ * Build source-level quality options from the partner API without probing any
+ * playlists. hls.js refines these with the real variants once the master
+ * manifest is parsed, so playback can start immediately.
+ */
+export function buildOptionsFromQualitySources(
+  primaryStreamUrl: string,
+  primaryLabel: string | undefined,
+  qualitySources: QualitySourceInput[] = []
+): StreamQualityOption[] {
+  const options: StreamQualityOption[] = [];
+  const seenUrls = new Set<string>();
+  const seenHeights = new Set<number>();
+
+  const push = (streamUrl: string, label: string | undefined, height: number) => {
+    if (!streamUrl || seenUrls.has(streamUrl)) return;
+    seenUrls.add(streamUrl);
+    if (height > 0 && seenHeights.has(height)) return;
+    if (height > 0) seenHeights.add(height);
+    options.push({
+      key: `source|${streamUrl}`,
+      label: label || (height > 0 ? `${height}p` : 'Auto'),
+      height,
+      width: 0,
+      resolutionHeight: height,
+      bitrate: 0,
+      levelName: '',
+      streamUrl,
+      variantUrl: streamUrl,
+    });
+  };
+
+  const primaryHeight = nominalHeight(primaryLabel || '', 0, 0);
+  push(
+    primaryStreamUrl,
+    primaryHeight > 0 ? `${primaryHeight}p` : primaryLabel,
+    primaryHeight
+  );
+  for (const source of qualitySources) {
+    const height = source.height || nominalHeight(source.label || '', 0, 0);
+    push(source.streamUrl, source.label, height);
+  }
+
+  return options.sort((a, b) => b.height - a.height);
+}
+
 export async function discoverStreamQualities(
   primaryStreamUrl: string,
   qualitySources: QualitySourceInput[] = []

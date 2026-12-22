@@ -198,12 +198,49 @@ export interface PartnerStreamResponse {
   error?: string;
 }
 
+type PartnerStreamResult = { data: PartnerStreamResponse | null; status: number };
+
+interface PartnerStreamCacheEntry {
+  expiresAt: number;
+  promise: Promise<PartnerStreamResult>;
+}
+
+const PARTNER_STREAM_CACHE_MS = 30_000;
+const partnerStreamCache = new Map<string, PartnerStreamCacheEntry>();
+
+function partnerStreamCacheKey(
+  mediaId: string | number,
+  type: 'movie' | 'tv' | 'anime',
+  season: number,
+  episode: number
+): string {
+  const suffix = type === 'movie' ? '0:0' : `${Math.max(1, season)}:${Math.max(1, episode)}`;
+  return `${type}:${mediaId}:${suffix}`;
+}
+
+/**
+ * Warm the stream API while the user is still on a detail page. The player
+ * reuses the same in-flight/completed request, hiding the partner lookup.
+ */
+export function prefetchPartnerStream(
+  mediaId: string | number,
+  type: 'movie' | 'tv' | 'anime' = 'movie',
+  season = 1,
+  episode = 1
+): void {
+  void fetchPartnerStream(mediaId, type, season, episode).catch(() => undefined);
+}
+
 export async function fetchPartnerStream(
   mediaId: string | number,
   type: 'movie' | 'tv' | 'anime' = 'movie',
   season = 1,
   episode = 1
-): Promise<{ data: PartnerStreamResponse | null; status: number }> {
+): Promise<PartnerStreamResult> {
+  const cacheKey = partnerStreamCacheKey(mediaId, type, season, episode);
+  const cached = partnerStreamCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) return cached.promise;
+
   const params = new URLSearchParams({
     tmdbId: String(mediaId),
     type,
@@ -213,19 +250,29 @@ export async function fetchPartnerStream(
     params.set('episode', String(Math.max(1, episode)));
   }
 
-  try {
-    const res = await fetch(`/api/watch?${params.toString()}`, {
-      method: 'GET',
-      headers: { Accept: 'application/json' },
-    });
-    const json = (await res.json().catch(() => null)) as PartnerStreamResponse | null;
-    if (!res.ok || !json?.success || !json.streamUrl) {
+  const promise = (async (): Promise<PartnerStreamResult> => {
+    try {
+      const res = await fetch(`/api/watch?${params.toString()}`, {
+        method: 'GET',
+        headers: { Accept: 'application/json' },
+      });
+      const json = (await res.json().catch(() => null)) as PartnerStreamResponse | null;
       return { data: json, status: res.status };
+    } catch {
+      return { data: null, status: 0 };
     }
-    return { data: json, status: res.status };
-  } catch {
-    return { data: null, status: 0 };
-  }
+  })();
+
+  const entry = { expiresAt: Date.now() + PARTNER_STREAM_CACHE_MS, promise };
+  partnerStreamCache.set(cacheKey, entry);
+  void promise.then((result) => {
+    // Let retries hit the API again after a failure or a missing title.
+    if (!result.data?.success && partnerStreamCache.get(cacheKey) === entry) {
+      partnerStreamCache.delete(cacheKey);
+    }
+  });
+
+  return promise;
 }
 
 export async function fetchRayquazaStream(
