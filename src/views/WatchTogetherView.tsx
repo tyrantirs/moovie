@@ -361,15 +361,6 @@ export function WatchTogetherView() {
   }, [rooms, lobbySearchQuery, lobbyFilter, lobbySort]);
 
   const featuredRoom = filteredRooms.find((room) => room.isPublic) || rooms.find((room) => room.isPublic) || null;
-  const activeHosts = useMemo(() => {
-    const seen = new Set<string>();
-    return rooms.filter((room) => room.isPublic).filter((room) => {
-      const key = room.hostName.trim().toLowerCase();
-      if (!key || seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    }).slice(0, 5);
-  }, [rooms]);
 
   const totalPages = Math.max(1, Math.ceil(filteredRooms.length / PAGE_SIZE));
   const pagedRooms = useMemo(() => {
@@ -840,17 +831,6 @@ export function WatchTogetherView() {
                 </div>}
               </section>
             )}
-
-            {activeHosts.length > 0 && <section className="wt-host-strip" aria-label="Hosts in active rooms">
-              <h2 className="wt-host-strip__label">Active hosts</h2>
-              <div className="wt-host-strip__items">
-                {activeHosts.map((room) => <button key={room.id} type="button" className="wt-host-chip" onClick={() => void enterRoom(room)}>
-                  <span className="wt-host-chip__avatar">{room.hostName.slice(0, 1).toUpperCase()}</span>
-                  <span className="wt-host-chip__copy"><strong>{room.hostName}</strong><small>Hosting {room.mediaTitle}</small></span>
-                  <span className="wt-host-chip__dot" aria-hidden="true" />
-                </button>)}
-              </div>
-            </section>}
 
             {featuredRoom && <section className="wt-featured" style={featuredRoom.backdropPath ? { backgroundImage: `linear-gradient(90deg, rgba(13,12,10,.96) 0%, rgba(13,12,10,.75) 48%, rgba(13,12,10,.4) 100%), url(${getWebImage(featuredRoom.backdropPath, 'large')})` } : undefined}>
               <div className="wt-featured__copy">
