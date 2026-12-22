@@ -227,6 +227,28 @@ const usersMissingCode = db.prepare('SELECT id FROM users WHERE user_code IS NUL
 const assignUserCode = db.prepare('UPDATE users SET user_code = ? WHERE id = ? AND user_code IS NULL');
 for (const user of usersMissingCode) assignUserCode.run(generateUniqueUserCode(), user.id);
 
+const WATCH_PARTY_TTL_MS = 6 * 60 * 60 * 1000;
+
+function cleanupExpiredWatchParties() {
+  const cutoff = new Date(Date.now() - WATCH_PARTY_TTL_MS).toISOString();
+  const expired = db.prepare('SELECT id FROM wt_rooms WHERE created_at <= ?').all(cutoff);
+  if (expired.length === 0) return 0;
+
+  const deleteMessages = db.prepare('DELETE FROM wt_messages WHERE UPPER(room_id) = ?');
+  const deleteRoom = db.prepare('DELETE FROM wt_rooms WHERE id = ?');
+  const cleanup = db.transaction(() => {
+    for (const row of expired) {
+      deleteMessages.run(String(row.id).toUpperCase());
+      deleteRoom.run(row.id);
+    }
+  });
+  cleanup();
+  return expired.length;
+}
+
+// Clear expired watch parties before deciding whether to seed the default room.
+cleanupExpiredWatchParties();
+
 // Seed default Watch Together room if empty
 const roomCount = db.prepare('SELECT COUNT(*) as c FROM wt_rooms').get().c;
 if (roomCount === 0) {
@@ -1091,6 +1113,11 @@ app.get('/api/gifs/search', rateLimit({ windowMs: 60_000, max: 30 }), async (req
   }
 });
 
+app.use('/api/rooms', (_req, _res, next) => {
+  cleanupExpiredWatchParties();
+  next();
+});
+
 app.get('/api/rooms', requireAuth, (req, res) => {
   const user = getAuthUser(req);
   const rows = user
@@ -1235,6 +1262,9 @@ app.post('/api/rooms/:id/messages', requireAuth, rateLimit({ windowMs: 60_000, m
   broadcastRoomEvent(roomId, { type: 'message_added', message });
   res.status(201).json({ message });
 });
+
+const watchPartyCleanupTimer = setInterval(cleanupExpiredWatchParties, 60_000);
+watchPartyCleanupTimer.unref();
 
 server.listen(PORT, HOST, () => {
   console.log(`Moovie backend listening on http://${HOST}:${PORT}`);
