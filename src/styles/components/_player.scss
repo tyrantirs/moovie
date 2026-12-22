@@ -447,9 +447,8 @@
 }
 
 .comments-section {
-  margin-top: var(--s-5);
-  padding-top: var(--s-5);
-  border-top: 1px solid var(--rule);
+  margin-top: var(--s-6);
+  padding-top: 0;
   display: flex;
   flex-direction: column;
   gap: var(--s-3);
@@ -458,7 +457,7 @@
   &__head {
     display: flex;
     align-items: center;
-    justify-content: space-between;
+    justify-content: flex-start;
     gap: var(--s-3);
   }
 
@@ -489,13 +488,12 @@
   &__signin {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: var(--s-3);
+    justify-content: flex-start;
     padding: 0.75rem 0;
     color: var(--bone-400);
     font-size: var(--fs-xs);
 
-    a { color: var(--ember); font-weight: 650; text-decoration: none; }
+    a { color: var(--bone-300); font-weight: 500; text-decoration: none; white-space: nowrap; }
     a:hover { color: var(--bone-50); }
   }
 }
@@ -507,8 +505,7 @@
   gap: var(--s-2);
 }
 
-.cmt-avatar--composer { width: 2rem; height: 2rem; flex-basis: 2rem; }
-
+.cmt-composer { margin-block: var(--s-1) var(--s-2); }
 .cmt-reply-form {
   margin-top: var(--s-2);
 }
@@ -516,13 +513,15 @@
 .cmt-input {
   flex: 1;
   min-width: 0;
-  padding: 0.55rem 0.85rem;
-  border-radius: var(--r-pill);
-  border: 1px solid var(--rule-strong);
-  background: var(--ink-800);
+  padding: 0.55rem 0.15rem;
+  border: 0;
+  border-bottom: 1px solid var(--rule-strong);
+  border-radius: 0;
+  background: transparent;
   color: var(--bone-50);
   font-family: var(--font-ui);
   font-size: var(--fs-sm);
+  transition: border-color var(--dur-fast);
 
   &--sm {
     padding: 0.4rem 0.75rem;
@@ -542,39 +541,28 @@
 .cmt-thread {
   display: flex;
   flex-direction: column;
-  gap: var(--s-4);
-  margin-top: var(--s-1);
+  gap: var(--s-5);
+  margin-top: var(--s-2);
 }
 
 .cmt-node {
   position: relative;
 
   &--reply {
-    margin-top: var(--s-3);
+    margin-top: var(--s-2);
+    padding: var(--s-3) var(--s-4);
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-sizing: border-box;
+    width: fit-content;
+    max-width: 100%;
   }
 }
 
 .cmt-row {
   display: flex;
   align-items: flex-start;
-  gap: 0.65rem;
-}
-
-.cmt-avatar {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 2.15rem;
-  height: 2.15rem;
-  flex: 0 0 2.15rem;
-  border: 1px solid rgba(255, 151, 111, 0.22);
-  border-radius: 50%;
-  background: linear-gradient(145deg, rgba(255, 90, 31, 0.2), rgba(255, 255, 255, 0.06));
-  color: var(--bone-100);
-  font: 700 0.66rem/1 var(--font-mono);
-  letter-spacing: 0.04em;
-
-  &--reply { width: 1.65rem; height: 1.65rem; flex-basis: 1.65rem; font-size: 0.58rem; }
 }
 
 .cmt-content {
@@ -595,7 +583,7 @@
   cursor: pointer;
   transition: color var(--dur-fast), transform var(--dur-fast);
 
-  svg { width: 15px; height: 15px; fill: transparent; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  svg { width: 17px; height: 17px; fill: transparent; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
   &:hover { color: var(--ember); transform: scale(1.04); }
   &.is-liked { color: var(--ember); svg { fill: currentColor; } }
 }
@@ -604,29 +592,27 @@
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 0.42rem;
-  min-height: 1.35rem;
-  margin-bottom: 0.2rem;
-}
-
-.cmt-collapse {
-  width: 1.05rem;
-  height: 1.05rem;
-  padding: 0;
-  border: 1px solid var(--rule-strong);
-  border-radius: 50%;
-  background: var(--ink-800);
-  color: var(--bone-300);
-  font: 600 0.75rem/1 var(--font-ui);
-  cursor: pointer;
-
-  &:hover { border-color: var(--ember); color: var(--ember); }
+  gap: 0.4rem;
+  min-height: 1.25rem;
+  margin-bottom: 0.32rem;
 }
 
 .cmt-bubble__author {
   color: var(--bone-100);
   font-size: var(--fs-xs);
   font-weight: 700;
+}
+
+.cmt-reply-context {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  margin-right: 0.15rem;
+  color: var(--bone-500);
+  font-size: 0.68rem;
+  font-weight: 500;
+
+  svg { width: 14px; height: 14px; flex: 0 0 14px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 }
 
 .cmt-bubble__ep {
@@ -641,8 +627,8 @@
 .cmt-bubble__text {
   margin: 0;
   color: var(--bone-200);
-  font-size: var(--fs-sm);
-  line-height: 1.5;
+  font-size: 0.9rem;
+  line-height: 1.55;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
@@ -650,22 +636,28 @@
 .cmt-actions {
   display: flex;
   align-items: center;
-  gap: 0.7rem;
-  margin-top: 0.25rem;
+  gap: 0.85rem;
+  margin-top: 0.45rem;
 }
 
 .cmt-action {
-  padding: 0;
+  min-height: 28px;
+  padding: 0 0.5rem;
   border: 0;
+  border-radius: var(--r-pill);
   background: transparent;
   color: var(--bone-400);
   font-weight: 600;
-  font-size: 0.68rem;
+  font-size: 0.72rem;
   line-height: 1.2;
   cursor: pointer;
 
+  &--reply { display: inline-flex; align-items: center; gap: 0.3rem; }
+  &--reply svg { width: 16px; height: 16px; flex: 0 0 16px; fill: none; stroke: var(--bone-200); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
   &:hover {
-    color: var(--bone-100);
+    color: var(--bone-50);
+    background: var(--surface-tint-hover);
   }
 
   &.is-liked {
@@ -678,47 +670,62 @@
 }
 
 .cmt-age {
-  font-size: 0.68rem;
+  font-size: 0.7rem;
   color: var(--bone-500);
 }
 
 .cmt-children {
-  margin: 0.65rem 0 0 1.25rem;
-  padding-left: 0.25rem;
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: stretch;
+  gap: var(--s-4);
+  margin: var(--s-3) 0 0 2rem;
+
+  > .cmt-node { width: fit-content; min-width: 0; max-width: 100%; }
+
 }
 
-.cmt-expand-thread {
-  margin-top: 0.35rem;
-  padding: 0;
+.cmt-thread-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  min-height: 34px;
+  margin: var(--s-2) 0 0 -0.45rem;
+  padding: 0 0.55rem;
   border: 0;
+  border-radius: var(--r-pill);
   background: transparent;
-  color: var(--bone-400);
-  font: 600 0.68rem var(--font-ui);
+  color: var(--ember);
+  font: 650 0.75rem var(--font-ui);
   cursor: pointer;
 
-  &:hover { color: var(--ember); }
+  svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  &:hover { background: rgba(255, 90, 31, 0.1); }
 }
 
 .cmt-sort {
   display: flex;
   align-items: center;
-  gap: 0.25rem;
-  padding: 0.2rem;
-  border: 1px solid var(--rule);
-  border-radius: var(--r-pill);
-  background: rgba(11, 10, 8, 0.32);
+  gap: 0.35rem;
+  flex: 0 0 auto;
 
   button {
-    padding: 0.3rem 0.65rem;
+    position: relative;
+    min-height: 34px;
+    padding: 0.35rem 0.45rem;
     border: 0;
-    border-radius: var(--r-pill);
+    border-radius: 0;
     background: transparent;
     color: var(--bone-400);
-    font: 600 0.68rem var(--font-ui);
+    font: 600 0.72rem var(--font-ui);
     cursor: pointer;
 
-    &:hover { color: var(--bone-100); }
-    &.is-active { background: var(--surface-tint-hover); color: var(--bone-50); }
+    &:hover { color: var(--bone-50); }
+    &.is-active {
+      color: var(--bone-50);
+      &::after { content: ''; position: absolute; right: 0.45rem; bottom: 0; left: 0.45rem; height: 2px; border-radius: var(--r-pill); background: var(--ember); }
+    }
   }
 }
 

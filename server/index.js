@@ -95,6 +95,7 @@ db.exec(`
     text TEXT NOT NULL,
     episode_tag TEXT,
     likes INTEGER NOT NULL DEFAULT 0,
+    reply_count INTEGER NOT NULL DEFAULT 0,
     created_at TEXT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS idx_comments_media ON comments(media_type, media_id);
@@ -132,6 +133,15 @@ db.exec(`
     timestamp TEXT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS idx_wt_messages_room ON wt_messages(room_id);
+`);
+
+const commentColumns = db.prepare('PRAGMA table_info(comments)').all().map((column) => column.name);
+if (!commentColumns.includes('reply_count')) db.exec('ALTER TABLE comments ADD COLUMN reply_count INTEGER NOT NULL DEFAULT 0');
+db.exec(`
+  UPDATE comments
+  SET reply_count = (
+    SELECT COUNT(*) FROM comments AS replies WHERE replies.parent_id = comments.id
+  )
 `);
 
 // Trakt and Simkl connections were removed; discard any saved grants and pending auth states.
@@ -712,6 +722,7 @@ function listCommentsForMedia(mediaType, mediaId, voterKey) {
     text: r.text,
     episodeTag: r.episode_tag || undefined,
     likes: r.likes,
+    replyCount: r.reply_count,
     likedByMe: likedSet.has(r.id),
     createdAt: r.created_at,
   }));
@@ -733,39 +744,40 @@ app.post('/api/comments/:type/:id', requireAuth, rateLimit({ windowMs: 60_000, m
   const authorId = req.user.id;
   const parentId = req.body?.parentId ? String(req.body.parentId) : null;
   const episodeTag = req.body?.episodeTag ? String(req.body.episodeTag) : null;
+  const commentId = `cmt_${crypto.randomUUID()}`;
 
-  db.prepare(`
-    INSERT INTO comments (id, media_type, media_id, parent_id, author, author_id, text, episode_tag, likes, created_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)
-  `).run(
-    `cmt_${crypto.randomUUID()}`,
-    type,
-    String(id),
-    parentId,
-    author,
-    authorId,
-    text.slice(0, 800),
-    episodeTag,
-    new Date().toISOString()
-  );
+  if (parentId && !db.prepare('SELECT id FROM comments WHERE id = ? AND media_type = ? AND media_id = ?').get(parentId, type, String(id))) {
+    return res.status(404).json({ error: 'Reply target not found for this title.' });
+  }
+
+  const createComment = db.transaction(() => {
+    db.prepare(`
+      INSERT INTO comments (id, media_type, media_id, parent_id, author, author_id, text, episode_tag, likes, reply_count, created_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, 0, ?)
+    `).run(commentId, type, String(id), parentId, author, authorId, text.slice(0, 800), episodeTag, new Date().toISOString());
+    if (parentId) db.prepare('UPDATE comments SET reply_count = reply_count + 1 WHERE id = ?').run(parentId);
+  });
+  createComment();
 
   res.status(201).json({ comments: listCommentsForMedia(type, id, getVoterKey(req)) });
 });
 
 app.post('/api/comments/:type/:id/:commentId/like', (req, res) => {
   const { type, id, commentId } = req.params;
+  if (type !== 'movie' && type !== 'tv') return res.status(400).json({ error: 'Invalid media type.' });
   const voterKey = getVoterKey(req);
-  const existing = db
-    .prepare('SELECT 1 FROM comment_likes WHERE comment_id = ? AND voter_key = ?')
-    .get(commentId, voterKey);
 
-  if (existing) {
-    db.prepare('DELETE FROM comment_likes WHERE comment_id = ? AND voter_key = ?').run(commentId, voterKey);
-    db.prepare('UPDATE comments SET likes = MAX(0, likes - 1) WHERE id = ?').run(commentId);
-  } else {
-    db.prepare('INSERT INTO comment_likes (comment_id, voter_key) VALUES (?, ?)').run(commentId, voterKey);
-    db.prepare('UPDATE comments SET likes = likes + 1 WHERE id = ?').run(commentId);
-  }
+  const toggleLike = db.transaction(() => {
+    const existing = db.prepare('SELECT 1 FROM comment_likes WHERE comment_id = ? AND voter_key = ?').get(commentId, voterKey);
+    if (existing) {
+      db.prepare('DELETE FROM comment_likes WHERE comment_id = ? AND voter_key = ?').run(commentId, voterKey);
+      db.prepare('UPDATE comments SET likes = MAX(0, likes - 1) WHERE id = ?').run(commentId);
+    } else {
+      db.prepare('INSERT INTO comment_likes (comment_id, voter_key) VALUES (?, ?)').run(commentId, voterKey);
+      db.prepare('UPDATE comments SET likes = likes + 1 WHERE id = ?').run(commentId);
+    }
+  });
+  toggleLike();
 
   res.json({ comments: listCommentsForMedia(type, id, voterKey) });
 });
@@ -774,7 +786,7 @@ app.delete('/api/comments/:type/:id/:commentId', requireAuth, (req, res) => {
   const { type, id, commentId } = req.params;
   const actor = db.prepare('SELECT username, is_moderator FROM users WHERE id = ?').get(req.user.id);
   if (!actor) return res.status(401).json({ error: 'Account not found.' });
-  const target = db.prepare('SELECT author_id FROM comments WHERE id = ? AND media_type = ? AND media_id = ?')
+  const target = db.prepare('SELECT author_id, parent_id FROM comments WHERE id = ? AND media_type = ? AND media_id = ?')
     .get(commentId, type, String(id));
   if (!target) return res.status(404).json({ error: 'Comment not found.' });
   if (!actor.is_moderator && target.author_id !== req.user.id) {
@@ -794,8 +806,16 @@ app.delete('/api/comments/:type/:id/:commentId', requireAuth, (req, res) => {
       }
     }
   }
-  const delStmt = db.prepare('DELETE FROM comments WHERE id = ?');
-  for (const cid of toDelete) delStmt.run(cid);
+  const deleteThread = db.transaction(() => {
+    if (target.parent_id) db.prepare('UPDATE comments SET reply_count = MAX(0, reply_count - 1) WHERE id = ?').run(target.parent_id);
+    const delLikes = db.prepare('DELETE FROM comment_likes WHERE comment_id = ?');
+    const delComment = db.prepare('DELETE FROM comments WHERE id = ?');
+    for (const cid of toDelete) {
+      delLikes.run(cid);
+      delComment.run(cid);
+    }
+  });
+  deleteThread();
 
   res.json({ comments: listCommentsForMedia(type, id, getVoterKey(req)) });
 });

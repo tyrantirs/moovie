@@ -47,7 +47,8 @@ export function CommentsSection({
   const [text, setText] = useState('');
   const [replyingTo, setReplyingTo] = useState<string | null>(null);
   const [replyText, setReplyText] = useState('');
-  const [collapsedIds, setCollapsedIds] = useState<Set<string>>(() => new Set());
+  const [expandedThreadIds, setExpandedThreadIds] = useState<Set<string>>(() => new Set());
+  const [sortMode, setSortMode] = useState<'top' | 'newest'>('top');
 
   useEffect(() => {
     setComments(getComments(mediaType, mediaId));
@@ -146,17 +147,21 @@ export function CommentsSection({
         rootList.push(c);
       }
     }
-    const sortByMode = (items: MediaComment[]) => [...items].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+    const sortByMode = (items: MediaComment[]) => [...items].sort((a, b) => {
+      if (sortMode === 'top' && b.likes !== a.likes) return b.likes - a.likes;
+      return b.createdAt.localeCompare(a.createdAt);
+    });
     for (const [id, replies] of map) map.set(id, sortByMode(replies));
     return { roots: sortByMode(rootList), childrenMap: map };
-  }, [comments]);
+  }, [comments, sortMode]);
 
-  const renderNode = (c: MediaComment, depth: number) => {
+  const renderNode = (c: MediaComment, depth: number, replyToAuthor?: string) => {
     const replies = childrenMap.get(c.id) || [];
+    const username = c.author.replace(/^@/, '').trim() || c.author;
     const canDelete = Boolean(user?.id && c.authorId === user.id);
     const isReplying = replyingTo === c.id;
-    const isCollapsed = collapsedIds.has(c.id);
-    const replyCount = c.replyCount ?? replies.length;
+    const isExpanded = expandedThreadIds.has(c.id);
+    const replyCount = Math.max(c.replyCount || 0, replies.length);
 
     return (
       <div
@@ -164,35 +169,21 @@ export function CommentsSection({
         className={`cmt-node ${depth > 0 ? 'cmt-node--reply' : ''}`}
       >
         <div className="cmt-row">
-          <div className={`cmt-avatar ${depth > 0 ? 'cmt-avatar--reply' : ''}`} aria-hidden="true">
-            {c.author.trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase() || '?'}
-          </div>
-
           <div className="cmt-content">
             <div className="cmt-bubble__head">
-              {replies.length > 0 && (
-                <button
-                  type="button"
-                  className="cmt-collapse"
-                  aria-label={isCollapsed ? 'Expand thread' : 'Collapse thread'}
-                  aria-expanded={!isCollapsed}
-                  onClick={() => setCollapsedIds((current) => {
-                    const next = new Set(current);
-                    if (next.has(c.id)) next.delete(c.id);
-                    else next.add(c.id);
-                    return next;
-                  })}
-                >
-                  {isCollapsed ? '+' : '−'}
-                </button>
+              {depth > 0 && replyToAuthor && (
+                <span className="cmt-reply-context">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 17 4 12l5-5" /><path d="M4 12h10a5 5 0 0 1 5 5" /></svg>
+                  @{replyToAuthor.replace(/^@/, '')}
+                </span>
               )}
-              <span className="cmt-bubble__author">{c.author}</span>
-              <span className="cmt-age">{formatAge(c.createdAt)}</span>
+              <span className="cmt-bubble__author">@{username}</span>
+              <span className="cmt-age">· {formatAge(c.createdAt)}</span>
               {c.episodeTag && <span className="cmt-bubble__ep">{c.episodeTag}</span>}
             </div>
-            {!isCollapsed && <p className="cmt-bubble__text">{c.text}</p>}
+            <p className="cmt-bubble__text">{c.text}</p>
 
-            {!isCollapsed && <div className="cmt-actions">
+            <div className="cmt-actions">
               <button
                 type="button"
                 className={`cmt-like ${c.likedByMe ? 'is-liked' : ''}`}
@@ -211,17 +202,18 @@ export function CommentsSection({
                 }}
               >
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.8 8.7c0 5.2-8.8 10.5-8.8 10.5S3.2 13.9 3.2 8.7A4.7 4.7 0 0 1 12 6.2a4.7 4.7 0 0 1 8.8 2.5Z" /></svg>
-                {c.likes > 0 && <span>{c.likes}</span>}
+                <span>{c.likes}</span>
               </button>
               {user && <button
                 type="button"
-                className="cmt-action"
+                className="cmt-action cmt-action--reply"
                 onClick={() => {
                   setReplyingTo(isReplying ? null : c.id);
                   setReplyText('');
                 }}
               >
-                {replyCount > 0 ? `Reply · ${replyCount}` : 'Reply'}
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 8 6 12l4 4" /><path d="M6 12h7a5 5 0 0 1 5 5" /></svg>
+                Reply
               </button>}
               {canDelete && (
                 <button
@@ -242,9 +234,9 @@ export function CommentsSection({
                   Delete
                 </button>
               )}
-            </div>}
+            </div>
 
-            {!isCollapsed && isReplying && (
+            {isReplying && (
               <form
                 className="cmt-reply-form"
                 onSubmit={(e) => handleReplySubmit(c.id, e)}
@@ -264,23 +256,26 @@ export function CommentsSection({
               </form>
             )}
 
-            {!isCollapsed && replies.length > 0 && (
-              <div className="cmt-children">
-                {replies.map((r) => renderNode(r, depth + 1))}
-              </div>
-            )}
-            {isCollapsed && replies.length > 0 && (
+            {(replyCount > 0 || replies.length > 0) && (
               <button
                 type="button"
-                className="cmt-expand-thread"
-                onClick={() => setCollapsedIds((current) => {
+                className="cmt-thread-toggle"
+                aria-expanded={isExpanded}
+                onClick={() => setExpandedThreadIds((current) => {
                   const next = new Set(current);
-                  next.delete(c.id);
+                  if (next.has(c.id)) next.delete(c.id);
+                  else next.add(c.id);
                   return next;
                 })}
               >
-                Continue this thread · {replyCount} {replyCount === 1 ? 'reply' : 'replies'} hidden
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d={isExpanded ? 'm6 15 6-6 6 6' : 'm6 9 6 6 6-6'} /></svg>
+                {isExpanded ? 'Hide replies' : `${replyCount || replies.length} ${replyCount === 1 || replies.length === 1 ? 'reply' : 'replies'}`}
               </button>
+            )}
+            {isExpanded && replies.length > 0 && (
+              <div className="cmt-children">
+                {replies.map((r) => renderNode(r, depth + 1, c.author))}
+              </div>
             )}
           </div>
         </div>
@@ -292,15 +287,16 @@ export function CommentsSection({
     <section className="comments-section" aria-label="Comments">
       <div className="comments-section__head">
         <h2 className="comments-section__title">
-          Comments <span className="comments-section__count">{comments.length}</span>
+          Comments
         </h2>
+        <div className="cmt-sort" role="group" aria-label="Sort comments">
+          <button type="button" className={sortMode === 'top' ? 'is-active' : ''} aria-pressed={sortMode === 'top'} onClick={() => setSortMode('top')}>Top</button>
+          <button type="button" className={sortMode === 'newest' ? 'is-active' : ''} aria-pressed={sortMode === 'newest'} onClick={() => setSortMode('newest')}>Newest</button>
+        </div>
       </div>
 
       {user ? (
         <form className="cmt-composer" onSubmit={handleSubmit}>
-          <div className="cmt-avatar cmt-avatar--composer" aria-hidden="true">
-            {user.name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase() || '?'}
-          </div>
           <input
             type="text"
             className="cmt-input"
@@ -315,8 +311,7 @@ export function CommentsSection({
         </form>
       ) : (
         <div className="comments-section__signin">
-          <span>Join the conversation</span>
-          <Link href="/sign-in">Sign in to comment</Link>
+          <Link href="/sign-in">Sign in to comment.</Link>
         </div>
       )}
 

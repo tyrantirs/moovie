@@ -5,22 +5,24 @@
 .mobile-search-backdrop { display: none; }
 
 @media (max-width: 768px) {
-  .comments-section { max-width: none; margin-top: var(--s-4); padding-top: var(--s-4); gap: var(--s-3); }
+  .comments-section { width: 100%; max-width: none; margin-top: var(--s-4); padding-top: 0; gap: var(--s-3); }
   .comments-section__title { font-size: var(--fs-md); }
-  .comments-section__signin { align-items: flex-start; flex-direction: column; gap: var(--s-1); padding-block: var(--s-2); }
+  .comments-section__head { gap: var(--s-2); }
+  .comments-section__signin { align-items: center; flex-direction: row; gap: 0.25rem; padding-block: var(--s-2); }
   .cmt-composer { gap: var(--s-2); }
   .cmt-composer .cmt-input { min-height: 42px; padding-inline: var(--s-3); font-size: var(--fs-sm); }
-  .cmt-composer .cmt-avatar--composer { width: 1.85rem; height: 1.85rem; flex-basis: 1.85rem; }
-  .cmt-thread { gap: var(--s-3); }
+  .cmt-thread { gap: var(--s-4); }
   .cmt-row { gap: var(--s-2); }
-  .cmt-avatar { width: 1.9rem; height: 1.9rem; flex-basis: 1.9rem; }
-  .cmt-avatar--reply { width: 1.55rem; height: 1.55rem; flex-basis: 1.55rem; }
   .cmt-bubble__head { gap: 0.35rem; }
   .cmt-bubble__text { font-size: var(--fs-sm); line-height: 1.5; }
-  .cmt-actions { gap: var(--s-3); margin-top: 0.35rem; }
-  .cmt-like, .cmt-action { min-height: 30px; font-size: 0.72rem; }
-  .cmt-children { margin-left: 0.75rem; padding-left: 0.15rem; }
-  .cmt-node--reply { margin-top: var(--s-2); }
+  .cmt-actions { gap: var(--s-2); margin-top: 0.35rem; }
+  .cmt-like, .cmt-action { min-height: 32px; font-size: 0.72rem; }
+  .cmt-children { gap: var(--s-2); margin-left: 0.75rem; padding-left: 0; }
+  .cmt-children .cmt-children { margin-left: 0.4rem; }
+  .cmt-thread-toggle { min-height: 32px; }
+  .cmt-sort { gap: 0.1rem; }
+  .cmt-sort button { min-height: 30px; padding-inline: 0.55rem; font-size: 0.68rem; }
+  .cmt-node--reply { margin-top: var(--s-1); padding: var(--s-2); }
   .cmt-reply-form { align-items: stretch; }
   .cmt-reply-form .cmt-input { min-height: 40px; }
   .stream-page-shell > .site-header,
