@@ -306,6 +306,7 @@ export function WatchTogetherView() {
 
   const enterRoom = useCallback(
     async (room: WatchTogetherRoom) => {
+      if (!room.isPublic) return;
       if (!user) {
         const redirect = `/watch-together?room=${room.id}`;
         router.push(`/sign-in?redirect=${encodeURIComponent(redirect)}`);
@@ -363,7 +364,6 @@ export function WatchTogetherView() {
   const filteredRooms = useMemo(() => {
     const q = lobbySearchQuery.toLowerCase();
     const matches = rooms.filter((room) => {
-      if (!room.isPublic) return false;
       if (q && !`${room.mediaTitle} ${room.hostName}`.toLowerCase().includes(q)) return false;
       return true;
     });
@@ -921,14 +921,20 @@ export function WatchTogetherView() {
                         </p>
                       )}
                       <p className="wt-room-card__host">Hosted by <strong>{room.hostName}</strong></p>
-                      <Button
-                        variant="primary"
-                        size="sm"
-                        block
-                        onClick={() => enterRoom(room)}
-                      >
-                        Join party
-                      </Button>
+                      {room.isPublic ? (
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          block
+                          onClick={() => enterRoom(room)}
+                        >
+                          Join party
+                        </Button>
+                      ) : (
+                        <Button variant="outline" size="sm" block disabled>
+                          Private party
+                        </Button>
+                      )}
                     </div>
                   </article>
                 ))}

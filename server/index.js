@@ -1123,11 +1123,8 @@ app.use('/api/rooms', (_req, _res, next) => {
   next();
 });
 
-app.get('/api/rooms', (req, res) => {
-  const user = getAuthUser(req);
-  const rows = user
-    ? db.prepare('SELECT * FROM wt_rooms WHERE is_public = 1 OR host_user_id = ? ORDER BY updated_at DESC').all(user.id)
-    : db.prepare('SELECT * FROM wt_rooms WHERE is_public = 1 ORDER BY updated_at DESC').all();
+app.get('/api/rooms', (_req, res) => {
+  const rows = db.prepare('SELECT * FROM wt_rooms ORDER BY updated_at DESC').all();
   res.json({ rooms: rows.map(mapRoom) });
 });
 
