@@ -965,6 +965,10 @@
   }
 }
 
+@media (min-width: 701px) and (max-width: 1366px) and (max-height: 800px) {
+  .wt-chat { height: min(620px, max(340px, 60dvh)); }
+}
+
 .wt-msg {
   display: flex;
   justify-content: flex-start;

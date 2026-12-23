@@ -73,3 +73,11 @@
   .community-chat__message { grid-template-columns: 46px minmax(0, 1fr); }
   .community-chat__tabs button { min-height: 40px; padding-inline: 0.8rem; }
 }
+
+@media (min-width: 701px) and (max-width: 1366px) and (max-height: 800px) {
+  .community-chat__panel {
+    width: min(360px, calc(100vw - 32px));
+    height: min(480px, calc(100dvh - 180px));
+    min-height: min(320px, calc(100dvh - 180px));
+  }
+}
