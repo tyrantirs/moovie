@@ -30,7 +30,7 @@ const DEFAULT_COLUMNS: Record<Density, Required<Columns>> = {
   keyart: { base: 1.2, sm: 1.8, md: 2.4, lg: 3.2, xl: 3.6 },
   episode: { base: 1.2, sm: 1.8, md: 2.4, lg: 3.2, xl: 3.6 },
   person: { base: 3.4, sm: 4.4, md: 5.4, lg: 6.4, xl: 7.4 },
-  collection: { base: 1.4, sm: 2.2, md: 2.8, lg: 3.4, xl: 4 },
+  collection: { base: 1.4, sm: 2.2, md: 2.8, lg: 4.4, xl: 4.8 },
   free: { base: 1.2, sm: 2, md: 3, lg: 4, xl: 5 },
 };
 
