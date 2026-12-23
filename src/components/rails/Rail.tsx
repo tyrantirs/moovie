@@ -26,7 +26,7 @@ interface RailProps {
 }
 
 const DEFAULT_COLUMNS: Record<Density, Required<Columns>> = {
-  poster: { base: 2.4, sm: 3.4, md: 4.4, lg: 5.4, xl: 6.4 },
+  poster: { base: 2.4, sm: 3.4, md: 4.4, lg: 6.4, xl: 6.8 },
   keyart: { base: 1.2, sm: 1.8, md: 2.4, lg: 3.2, xl: 3.6 },
   episode: { base: 1.2, sm: 1.8, md: 2.4, lg: 3.2, xl: 3.6 },
   person: { base: 3.4, sm: 4.4, md: 5.4, lg: 6.4, xl: 7.4 },

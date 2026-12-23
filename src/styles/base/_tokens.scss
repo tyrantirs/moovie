@@ -52,17 +52,17 @@
   --font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace;
 
   // Modular scale (1.25 from 16px)
-  --fs-xs: clamp(0.7rem, calc(0.7rem + 0.08vw), 0.8rem);
-  --fs-sm: clamp(0.8rem, calc(0.78rem + 0.12vw), 0.9rem);
-  --fs-base: clamp(0.9rem, calc(0.875rem + 0.12vw), 1rem);
-  --fs-lg: clamp(1.05rem, calc(1rem + 0.2vw), 1.25rem);
-  --fs-xl: clamp(1.25rem, calc(1.15rem + 0.25vw), 1.55rem);
-  --fs-2xl: clamp(1.5rem, calc(1.4rem + 0.35vw), 2rem);
-  --fs-3xl: clamp(1.8rem, calc(1.65rem + 0.5vw), 2.6rem);
-  --fs-4xl: clamp(2.2rem, calc(2rem + 0.7vw), 3.2rem);
-  --fs-5xl: clamp(2.6rem, calc(2.3rem + 1vw), 4rem);
-  --fs-6xl: clamp(3rem, calc(2.7rem + 1.2vw), 4.8rem);
-  --fs-display: clamp(3.4rem, calc(3.1rem + 1.5vw), 5.5rem);
+  --fs-xs: clamp(0.75rem, calc(0.72rem + 0.18vw), 0.85rem);
+  --fs-sm: clamp(0.85rem, calc(0.82rem + 0.25vw), 1rem);
+  --fs-base: clamp(0.95rem, calc(0.9rem + 0.3vw), 1.15rem);
+  --fs-lg: clamp(1.15rem, calc(1.05rem + 0.45vw), 1.45rem);
+  --fs-xl: clamp(1.45rem, calc(1.3rem + 0.6vw), 1.8rem);
+  --fs-2xl: clamp(1.75rem, calc(1.5rem + 0.8vw), 2.3rem);
+  --fs-3xl: clamp(2.1rem, calc(1.8rem + 1.1vw), 2.9rem);
+  --fs-4xl: clamp(2.6rem, calc(2.2rem + 1.5vw), 3.6rem);
+  --fs-5xl: clamp(3.1rem, calc(2.55rem + 2vw), 4.4rem);
+  --fs-6xl: clamp(3.6rem, calc(2.9rem + 2.4vw), 5.2rem);
+  --fs-display: clamp(4rem, calc(3.1rem + 3vw), 6.8rem);
 
   --lh-tight: 1.08;
   --lh-snug: 1.25;
@@ -89,8 +89,8 @@
 
   // ── Layout ───────────────────────────────────────────────────────────────
   --container-max: 1520px;
-  --container-gutter: clamp(1rem, calc(0.75rem + 1vw), 1.75rem);
-  --shelf-gap: clamp(4rem, 6vw, 5rem);   // between editorial shelves
+  --container-gutter: clamp(1rem, calc(0.75rem + 2vw), 2.5rem);
+  --shelf-gap: var(--s-10);   // between editorial shelves
   --shelf-gap-mobile: var(--s-8);
 
   // ── Radius ───────────────────────────────────────────────────────────────
@@ -124,19 +124,6 @@
   --z-toast: 120;
   --z-miniplayer: 140;
   --z-command: 160;
-}
-
-// Compact desktop canvases have less vertical room for editorial spacing.
-@media (min-width: 721px) and (max-height: 800px) {
-  :root {
-    --s-5: 1.25rem;
-    --s-6: 1.5rem;
-    --s-7: 2.25rem;
-    --s-8: 3rem;
-    --s-9: 4rem;
-    --s-10: 5rem;
-    --shelf-gap: clamp(2.5rem, 4vw, 3.5rem);
-  }
 }
 
 // Prefer reduced motion ------------------------------------------------------

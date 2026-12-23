@@ -35,7 +35,7 @@ export function TopTenRail({
       moreTo={moreTo}
       density="free"
       peekRoom={false}
-      columns={{ base: 1.8, sm: 2.6, md: 3.2, lg: 3.7, xl: 4.1 }}
+      columns={{ base: 1.8, sm: 2.6, md: 3.2, lg: 4.6, xl: 5.1 }}
     >
       {displayItems.map((item, idx) => {
         const poster = item.posterPath ? getWebImage(item.posterPath, 'medium') : '';

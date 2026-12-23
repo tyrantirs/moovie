@@ -7,9 +7,7 @@
 // ── Base typography ─────────────────────────────────────────────────────────
 html {
   font-family: var(--font-ui);
-  // Keep rem based UI at the browser's standard size. Viewport driven
-  // component styles handle display sizing without scaling the whole site.
-  font-size: 16px;
+  font-size: clamp(16px, calc(16px + 0.08vw), 18px);
   font-weight: 400;
   color: var(--bone-50);
   background: var(--ink-900);
