@@ -965,25 +965,23 @@
   }
 }
 
-@media (min-width: 701px) and (max-width: 1366px) and (max-height: 800px) {
+@media (min-width: 1081px) {
   .wt-stage {
     --wt-room-height: min(540px, max(320px, 52dvh));
   }
 
   .wt-chat { height: var(--wt-room-height); }
 
-  @media (min-width: 1081px) {
-    .wt-player-wrap {
-      display: flex;
-      justify-content: center;
-      height: var(--wt-room-height);
-    }
+  .wt-player-wrap {
+    display: flex;
+    justify-content: center;
+    height: var(--wt-room-height);
+  }
 
-    .wt-player-frame {
-      width: min(100%, 92.45dvh);
-      height: 100%;
-      aspect-ratio: auto;
-    }
+  .wt-player-frame {
+    width: min(100%, min(960px, 92.45dvh));
+    height: 100%;
+    aspect-ratio: auto;
   }
 }
 
