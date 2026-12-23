@@ -725,23 +725,7 @@ export function MooviePlayer({
       })
       .catch(() => {});
 
-    discoverSubtitleTracks(assetBaseUrls[0], {
-      signal: controller.signal,
-      restDelayMs: 4000,
-      onProgress: (tracks) => {
-        if (cancelled) return;
-        setSubtitleTracks(tracks);
-        setActiveSubLang((prev) => {
-          if (prev && tracks.some((track) => track.lang === prev)) return prev;
-          const preferred = tracks.find((track) => track.lang === 'en') || tracks[0] || null;
-          return preferred?.lang || null;
-        });
-        setActiveSubUrl((prev) => {
-          if (prev && tracks.some((track) => track.url === prev)) return prev;
-          return (tracks.find((track) => track.lang === 'en') || tracks[0])?.url || null;
-        });
-      },
-    }).catch(() => {});
+
 
     return () => {
       cancelled = true;

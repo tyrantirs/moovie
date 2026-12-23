@@ -20,6 +20,7 @@ export function AuthView({ mode }: AuthViewProps) {
 
   const [username, setUsername] = useState('');
   const [pin, setPin] = useState('');
+  const [confirmPin, setConfirmPin] = useState('');
   const [createdPin, setCreatedPin] = useState<string | null>(null);
   const [createdUserCode, setCreatedUserCode] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -40,12 +41,20 @@ export function AuthView({ mode }: AuthViewProps) {
       setError('Enter your 4-digit PIN.');
       return;
     }
+    if (isSignUp && !/^\d{4}$/.test(pin)) {
+      setError('Choose a 4-digit PIN.');
+      return;
+    }
+    if (isSignUp && pin !== confirmPin) {
+      setError('The PINs do not match.');
+      return;
+    }
 
     setSubmitting(true);
     try {
       if (isSignUp) {
-        const { user: authed, pin: generatedPin, userCode } = await signUp({ username: username.trim() });
-        setCreatedPin(generatedPin);
+        const { user: authed, pin: chosenPin, userCode } = await signUp({ username: username.trim(), pin });
+        setCreatedPin(chosenPin);
         setCreatedUserCode(userCode);
         addToast(`Welcome to moovie, ${authed.name}.`, 'success');
       } else {
@@ -79,7 +88,7 @@ export function AuthView({ mode }: AuthViewProps) {
             </h1>
             <p className="auth-card__sub">
               {isSignUp
-                ? "Pick a lowercase username. We'll give you a 4-digit PIN and a unique 10-digit user code."
+                ? "Pick a lowercase username and choose a 4-digit PIN. We'll also give you a unique 10-digit user code."
                 : 'Enter your username and PIN to return to your screening room.'}
             </p>
           </div>
@@ -110,7 +119,7 @@ export function AuthView({ mode }: AuthViewProps) {
                 ))}
               </div>
               <p className="auth-pin__warning">
-                Remember this PIN. You won&apos;t be able to reset it.
+                Keep this PIN private. If you forget it, you can update it after signing in.
               </p>
               <Button
                 variant="primary"
@@ -174,7 +183,18 @@ export function AuthView({ mode }: AuthViewProps) {
                 />
               </div>
 
-              {!isSignUp && (
+              {isSignUp ? (
+                <>
+                  <div className="auth-field">
+                    <span className="auth-field__label">Choose a 4-digit PIN</span>
+                    <PinInput value={pin} onChange={setPin} ariaLabel="Choose a 4-digit PIN" />
+                  </div>
+                  <div className="auth-field">
+                    <span className="auth-field__label">Confirm PIN</span>
+                    <PinInput value={confirmPin} onChange={setConfirmPin} ariaLabel="Confirm 4-digit PIN" />
+                  </div>
+                </>
+              ) : (
                 <div className="auth-field">
                   <span className="auth-field__label">4-digit PIN</span>
                   <PinInput value={pin} onChange={setPin} ariaLabel="4-digit PIN" />

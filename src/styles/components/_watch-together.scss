@@ -280,9 +280,9 @@
   .wt-rooms-grid { grid-template-columns: 1fr; }
   .wt-chat__header { align-items: flex-start; flex-wrap: wrap; padding: var(--s-2) var(--s-3); }
   .wt-chat__title { align-self: center; }
-  .wt-audio-call { flex: 1 1 100%; justify-content: flex-start; }
-  .wt-audio-call__join, .wt-audio-call__control, .wt-audio-call__leave { min-height: 38px; }
-  .wt-audio-call__error { text-align: left; }
+
+
+
 }
 
 @media (max-width: 768px) {
@@ -963,59 +963,6 @@
     border-top: 1px solid var(--rule);
     background: rgba(11, 10, 8, 0.5);
   }
-}
-
-.wt-audio-call {
-  display: flex;
-  min-width: 0;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--s-1);
-  flex-wrap: wrap;
-
-  audio { display: none; }
-
-  &__join,
-  &__control,
-  &__leave {
-    min-height: 34px;
-    padding: 0.35rem 0.65rem;
-    border: 1px solid var(--rule-strong);
-    border-radius: var(--r-pill);
-    background: var(--surface-tint);
-    color: var(--bone-200);
-    font: 600 var(--fs-xs)/1.2 var(--font-ui);
-    white-space: nowrap;
-  }
-
-  &__join { color: var(--bone-100); }
-  &__join:hover, &__control:hover:not(:disabled), &__leave:hover { background: var(--surface-tint-hover); color: var(--bone-50); }
-  &__control:disabled { opacity: 0.5; }
-  &__leave { border-color: rgba(201, 78, 61, 0.28); color: #dba29a; }
-  &__status { color: var(--bone-400); font: 500 .68rem/1.2 var(--font-mono); white-space: nowrap; }
-  &__meter {
-    display: inline-flex;
-    width: 30px;
-    height: 22px;
-    align-items: center;
-    justify-content: center;
-    gap: 2px;
-    color: #8dbb88;
-
-    i {
-      display: block;
-      width: 2px;
-      min-height: 3px;
-      border-radius: var(--r-pill);
-      background: currentColor;
-      box-shadow: 0 0 7px rgba(141, 187, 136, 0.25);
-      transition: height 70ms linear;
-    }
-
-    &.is-muted { color: var(--bone-500); }
-    &.is-muted i { height: 3px !important; box-shadow: none; }
-  }
-  &__error { flex-basis: 100%; color: #dba29a; font-size: .68rem; line-height: 1.35; text-align: right; }
 }
 
 .wt-msg {

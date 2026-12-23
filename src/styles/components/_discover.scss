@@ -130,3 +130,78 @@
     &__body.is-open { display: grid; }
   }
 }
+
+/* Quiet warm treatment for the discover filters. */
+.filter-panel {
+  background: linear-gradient(145deg, rgba(35, 31, 27, 0.98), rgba(24, 22, 20, 0.98));
+  border-color: rgba(196, 176, 151, 0.13);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.18);
+
+  &__head { border-color: rgba(196, 176, 151, 0.12); }
+  &__eyebrow { color: var(--bone-400); }
+  &__reset { color: #a9957d; &:hover { color: var(--bone-200); } }
+  &__row-display { color: var(--bone-300); }
+  &__stepper-btn {
+    background: rgba(255, 255, 255, 0.025);
+    border-color: rgba(196, 176, 151, 0.12);
+    color: var(--bone-400);
+    &:hover { background: rgba(255, 255, 255, 0.055); border-color: rgba(196, 176, 151, 0.22); color: var(--bone-200); }
+    &.is-active {
+      background: rgba(151, 126, 99, 0.2);
+      color: var(--bone-100);
+      border-color: rgba(170, 145, 116, 0.34);
+    }
+  }
+  &__select {
+    background: rgba(12, 11, 10, 0.34);
+    border-color: rgba(196, 176, 151, 0.14);
+    color: var(--bone-200);
+    transition: border-color var(--dur-fast), background-color var(--dur-fast);
+    &:hover { background: rgba(12, 11, 10, 0.48); border-color: rgba(196, 176, 151, 0.24); }
+    &:focus-visible { outline: 2px solid rgba(170, 145, 116, 0.55); outline-offset: 2px; }
+    option { background: #211e1a; color: var(--bone-100); }
+  }
+
+  .lm-chip {
+    background: rgba(255, 255, 255, 0.025);
+    border-color: rgba(196, 176, 151, 0.12);
+    color: var(--bone-400);
+    &:not(.is-disabled):hover {
+      background: rgba(255, 255, 255, 0.055);
+      border-color: rgba(196, 176, 151, 0.22);
+      color: var(--bone-200);
+    }
+    &.is-active {
+      background: rgba(151, 126, 99, 0.2);
+      border-color: rgba(170, 145, 116, 0.34);
+      color: var(--bone-100);
+      &:hover {
+        background: rgba(151, 126, 99, 0.28);
+        border-color: rgba(170, 145, 116, 0.42);
+        color: var(--bone-50);
+      }
+    }
+  }
+}
+
+.genre-chips__clear { color: #a9957d; &:hover { color: var(--bone-200); } }
+.range {
+  &__display { color: var(--bone-200); }
+  &__rail { background: rgba(206, 190, 168, 0.15); }
+  &__fill { background: #87745d; }
+  &__handle {
+    background: #cbbca8;
+    border-color: #87745d;
+    box-shadow: 0 2px 9px rgba(0, 0, 0, 0.26);
+    &:active { background: var(--bone-100); }
+  }
+}
+
+@media (max-width: 960px) {
+  .filter-panel__mobile-toggle {
+    background: rgba(255, 255, 255, 0.025);
+    border-color: rgba(196, 176, 151, 0.16);
+    color: var(--bone-200);
+    &:hover { background: rgba(255, 255, 255, 0.055); border-color: rgba(196, 176, 151, 0.25); }
+  }
+}

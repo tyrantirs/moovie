@@ -15,7 +15,6 @@ import { getWebImage } from '@/lib/image';
 import { buildStreamUrl, buildVidgoldEmbedUrl, buildVidmarioEmbedUrl, buildVidriftEmbedUrl } from '@/lib/stream';
 import { MooviePlayer } from '@/components/player/MooviePlayer';
 import { PlayerSourceControls, type EmbedPlayerProvider } from '@/components/player/PlayerSourceControls';
-import { WatchTogetherAudioCall } from '@/components/watch-together/WatchTogetherAudioCall';
 import {
   addRoomMessage,
   getRoomById,
@@ -782,7 +781,7 @@ export function WatchTogetherView() {
                 </div>
                 <div className="wt-chat__header">
                   <span className="wt-chat__title">Live Chat</span>
-                  <WatchTogetherAudioCall roomId={activeRoom.id} displayName={displayName} />
+
                 </div>
 
                 <div className="wt-chat__messages" ref={chatMessagesRef}>

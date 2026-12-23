@@ -306,3 +306,36 @@
     gap: var(--s-2);
   }
 }
+
+.pin-migration {
+  position: fixed;
+  z-index: 10000;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: var(--s-4);
+  background: rgba(5, 5, 4, 0.82);
+  backdrop-filter: blur(8px);
+
+  &__card {
+    width: min(100%, 440px);
+    padding: var(--s-5);
+    border: 1px solid var(--rule-strong);
+    border-radius: var(--r-lg);
+    background: var(--surface-raised);
+    box-shadow: 0 24px 80px rgba(0, 0, 0, 0.55);
+
+    h2 { margin: 0 0 var(--s-2); color: var(--bone-50); font: 600 var(--fs-xl)/1.15 var(--font-display); }
+    > p:not(.eyebrow) { margin: 0 0 var(--s-4); color: var(--bone-300); font-size: var(--fs-sm); line-height: 1.5; }
+  }
+
+  &__field {
+    display: grid;
+    gap: var(--s-2);
+    margin: 0 0 var(--s-3);
+    color: var(--bone-200);
+    font-size: var(--fs-sm);
+  }
+
+  &__error { color: #e39a91 !important; }
+}

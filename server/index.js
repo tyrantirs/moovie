@@ -53,6 +53,7 @@ db.exec(`
     pin TEXT NOT NULL,
     user_code TEXT,
     created_at TEXT NOT NULL,
+    pin_version INTEGER NOT NULL DEFAULT 0,
     is_moderator INTEGER NOT NULL DEFAULT 0
   );
   CREATE UNIQUE INDEX IF NOT EXISTS idx_users_username_nocase ON users(username COLLATE NOCASE);
@@ -187,6 +188,11 @@ if (!adminCredentials) {
   const replacementHash = await bcrypt.hash(configuredAdminCode, 12);
   db.prepare('UPDATE admin_credentials SET code_hash = ?, updated_at = ? WHERE id = 1')
     .run(replacementHash, new Date().toISOString());
+}
+
+const currentUserCols = db.prepare('PRAGMA table_info(users)').all().map((c) => c.name);
+if (!currentUserCols.includes('pin_version')) {
+  db.exec('ALTER TABLE users ADD COLUMN pin_version INTEGER NOT NULL DEFAULT 0');
 }
 
 // Rebuild users table into clean { id, username, pin, created_at } shape.
@@ -595,7 +601,11 @@ app.post('/api/deploy', (req, res) => {
 // ── Auth Routes ──────────────────────────────────────────────────────────────
 app.post('/api/auth/signup', rateLimit({ windowMs: 60 * 60_000, max: 5 }), async (req, res) => {
   const username = String(req.body?.username ?? req.body?.name ?? '').trim();
+  const pin = String(req.body?.pin ?? '').trim();
 
+  if (!/^\d{4}$/.test(pin)) {
+    return res.status(400).json({ error: 'Choose a 4-digit PIN.' });
+  }
   if (username.length < 2 || username.length > 24) {
     return res.status(400).json({ error: 'Username must be 2–24 characters.' });
   }
@@ -612,7 +622,6 @@ app.post('/api/auth/signup', rateLimit({ windowMs: 60 * 60_000, max: 5 }), async
     return res.status(409).json({ error: 'That username is already taken.' });
   }
 
-  const pin = String(crypto.randomInt(1000, 10000));
   const pinHash = await bcrypt.hash(pin, 10);
   const userCode = generateUniqueUserCode();
   const user = {
@@ -622,7 +631,7 @@ app.post('/api/auth/signup', rateLimit({ windowMs: 60 * 60_000, max: 5 }), async
     createdAt: new Date().toISOString(),
   };
 
-  db.prepare('INSERT INTO users (id, username, pin, user_code, created_at) VALUES (?, ?, ?, ?, ?)').run(
+  db.prepare('INSERT INTO users (id, username, pin, user_code, created_at, pin_version) VALUES (?, ?, ?, ?, ?, 1)').run(
     user.id,
     user.name,
     pinHash,
@@ -631,7 +640,7 @@ app.post('/api/auth/signup', rateLimit({ windowMs: 60 * 60_000, max: 5 }), async
   );
 
   const token = signToken(user);
-  res.status(201).json({ user, token, pin, userCode });
+  res.status(201).json({ user: { ...user, requiresPinReset: false }, token, userCode });
 });
 
 app.post('/api/auth/signin', rateLimit({ windowMs: 15 * 60_000, max: 10 }), async (req, res) => {
@@ -639,8 +648,8 @@ app.post('/api/auth/signin', rateLimit({ windowMs: 15 * 60_000, max: 10 }), asyn
     .trim()
     .toLowerCase();
   const pin = String(req.body?.pin ?? '').trim();
-  if (!username || !pin) {
-    return res.status(400).json({ error: 'Please enter your username and PIN.' });
+  if (!username || !/^\d{4}$/.test(pin)) {
+    return res.status(400).json({ error: 'Enter your username and 4-digit PIN.' });
   }
 
   const row = db.prepare('SELECT * FROM users WHERE username = ? COLLATE NOCASE').get(username);
@@ -653,15 +662,37 @@ app.post('/api/auth/signin', rateLimit({ windowMs: 15 * 60_000, max: 10 }), asyn
     return res.status(401).json({ error: 'Invalid username or PIN.' });
   }
 
-  const user = { id: row.id, name: row.username, userCode: row.user_code, createdAt: row.created_at };
+  const user = {
+    id: row.id,
+    name: row.username,
+    userCode: row.user_code,
+    createdAt: row.created_at,
+    requiresPinReset: Number(row.pin_version || 0) < 1,
+  };
   const token = signToken(user);
   res.json({ user, token });
 });
 
+app.post('/api/auth/pin', requireAuth, rateLimit({ windowMs: 15 * 60_000, max: 10 }), async (req, res) => {
+  const pin = String(req.body?.pin ?? '').trim();
+  if (!/^\d{4}$/.test(pin)) {
+    return res.status(400).json({ error: 'Choose a 4-digit PIN.' });
+  }
+  const pinHash = await bcrypt.hash(pin, 10);
+  db.prepare('UPDATE users SET pin = ?, pin_version = 1 WHERE id = ?').run(pinHash, req.user.id);
+  res.json({ ok: true });
+});
+
 app.get('/api/auth/me', requireAuth, (req, res) => {
-  const row = db.prepare('SELECT id, username, user_code, created_at FROM users WHERE id = ?').get(req.user.id);
+  const row = db.prepare('SELECT id, username, user_code, created_at, pin_version FROM users WHERE id = ?').get(req.user.id);
   if (!row) return res.status(404).json({ error: 'User not found.' });
-  res.json({ user: { id: row.id, name: row.username, userCode: row.user_code, createdAt: row.created_at } });
+  res.json({ user: {
+    id: row.id,
+    name: row.username,
+    userCode: row.user_code,
+    createdAt: row.created_at,
+    requiresPinReset: Number(row.pin_version || 0) < 1,
+  } });
 });
 
 // ── Personal writing board ──────────────────────────────────────────────────

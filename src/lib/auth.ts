@@ -6,6 +6,7 @@ export interface AuthUser {
   name: string;
   userCode: string;
   createdAt: string;
+  requiresPinReset?: boolean;
 }
 
 export interface SignUpResult {
@@ -35,14 +36,21 @@ export async function refreshSessionUser(): Promise<AuthUser | null> {
   }
 }
 
-export async function signUpUser(input: { username: string }): Promise<SignUpResult> {
-  const res = await apiRequest<{ user: AuthUser; token: string; pin: string; userCode: string }>('/api/auth/signup', {
+export async function signUpUser(input: { username: string; pin: string }): Promise<SignUpResult> {
+  const res = await apiRequest<{ user: AuthUser; token: string; userCode: string }>('/api/auth/signup', {
     method: 'POST',
     body: JSON.stringify(input),
   });
   setAuthToken(res.token);
   writeStorage(SESSION_KEY, res.user);
-  return { user: res.user, pin: res.pin, userCode: res.userCode };
+  return { user: res.user, pin: input.pin, userCode: res.userCode };
+}
+
+export async function setAccountPin(pin: string): Promise<void> {
+  await apiRequest<{ ok: boolean }>('/api/auth/pin', {
+    method: 'POST',
+    body: JSON.stringify({ pin }),
+  });
 }
 
 export async function signInUser(input: {
