@@ -889,6 +889,7 @@ app.get('/api/subtitles/opensubtitles', rateLimit({ windowMs: 60_000, max: 20 })
   url.searchParams.set('tmdb_id', tmdbId);
   url.searchParams.set('type', type);
   url.searchParams.set('languages', languages);
+  url.searchParams.set('per_page', '50');
   if (type === 'episode') {
     const season = Number(req.query.season_number);
     const episode = Number(req.query.episode_number);
@@ -900,7 +901,7 @@ app.get('/api/subtitles/opensubtitles', rateLimit({ windowMs: 60_000, max: 20 })
     const response = await fetch(url, { headers: { 'Api-Key': apiKey, 'User-Agent': 'Moovie v1.0', Accept: 'application/json' }, signal: AbortSignal.timeout(12000) });
     if (!response.ok) return res.status(502).json({ error: 'OpenSubtitles search failed.' });
     const payload = await response.json();
-    const results = (Array.isArray(payload?.data) ? payload.data : []).slice(0, 30).flatMap((item) => {
+    const results = (Array.isArray(payload?.data) ? payload.data : []).slice(0, 50).flatMap((item) => {
       const a = item?.attributes;
       const file = Array.isArray(a?.files) ? a.files[0] : null;
       if (!file || !Number.isSafeInteger(Number(file.file_id))) return [];

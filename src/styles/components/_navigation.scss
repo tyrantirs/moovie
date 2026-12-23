@@ -29,7 +29,7 @@
     justify-content: space-between;
     gap: var(--s-5);
     padding-block: var(--s-3);
-    min-height: 68px;
+    min-height: clamp(68px, 4vw, 84px);
   }
 
   &__logo {
@@ -43,8 +43,8 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 36px;
-    height: 36px;
+    width: clamp(36px, 2.3vw, 44px);
+    height: clamp(36px, 2.3vw, 44px);
     background: var(--ember);
     color: var(--ink-900);
     border-radius: var(--r-sm);
@@ -60,7 +60,7 @@
   &__mark-text {
     font-family: var(--font-display);
     font-weight: 800;
-    font-size: 1.85rem;
+    font-size: clamp(1.85rem, 2vw, 2.35rem);
     letter-spacing: -0.06em;
     line-height: 1;
     color: var(--bone-50);
@@ -127,9 +127,9 @@
     color: var(--bone-300);
     font-family: var(--font-ui);
     font-size: var(--fs-sm);
-    min-width: 220px;
+    min-width: clamp(220px, 14vw, 280px);
     transition: background-color var(--dur-fast), border-color var(--dur-fast), color var(--dur-fast);
-    svg { width: 16px; height: 16px; flex: 0 0 auto; }
+    svg { width: clamp(16px, 1.2vw, 22px); height: clamp(16px, 1.2vw, 22px); flex: 0 0 auto; }
     &:hover { background: var(--surface-tint-hover); border-color: var(--rule-strong); color: var(--bone-50); }
     @media (max-width: 1024px) { min-width: 0; }
   }
@@ -155,14 +155,14 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    width: 40px;
-    height: 40px;
+    width: clamp(40px, 2.6vw, 50px);
+    height: clamp(40px, 2.6vw, 50px);
     border-radius: var(--r-pill);
     color: var(--bone-200);
     background: var(--surface-tint);
     border: 1px solid var(--rule);
     transition: color var(--dur-fast), background-color var(--dur-fast), border-color var(--dur-fast);
-    svg { width: 18px; height: 18px; }
+    svg { width: clamp(18px, 1.2vw, 22px); height: clamp(18px, 1.2vw, 22px); }
     &:hover { color: var(--bone-50); background: var(--surface-tint-hover); border-color: var(--rule-strong); }
   }
 
@@ -175,7 +175,7 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
-    height: 36px;
+    height: clamp(36px, 2.3vw, 44px);
     padding: 0 var(--s-4);
     border-radius: var(--r-pill);
     background: var(--ember);
@@ -219,7 +219,7 @@
     position: absolute;
     top: calc(100% + 8px);
     right: 0;
-    min-width: 210px;
+    min-width: clamp(210px, 14vw, 260px);
     padding: var(--s-2);
     display: flex;
     flex-direction: column;
@@ -286,6 +286,7 @@
     display: flex;
     align-items: center;
     width: 100%;
+    min-height: clamp(38px, 2.3vw, 44px);
     padding: 0.6rem 0.7rem;
     border: 0;
     border-radius: var(--r-sm);
@@ -421,7 +422,7 @@
 
   &__masthead { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s-4); margin-bottom: var(--s-6); flex-wrap: wrap; }
   &__logo { display: inline-flex; align-items: center; gap: var(--s-3); }
-  &__mark { display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; background: var(--ember); color: var(--ink-900); border-radius: var(--r-sm); }
+  &__mark { display: inline-flex; align-items: center; justify-content: center; width: clamp(28px, 2vw, 38px); height: clamp(28px, 2vw, 38px); background: var(--ember); color: var(--ink-900); border-radius: var(--r-sm); }
   &__wordmark { font-family: var(--font-display); font-weight: 500; font-size: var(--fs-xl); color: var(--bone-50); letter-spacing: var(--ls-tight); font-variation-settings: 'opsz' 72; }
   &__issue { display: inline-flex; align-items: center; gap: var(--s-2); color: var(--bone-400); .eyebrow { color: var(--bone-400); } }
   &__sep { color: var(--bone-500); }
@@ -483,14 +484,15 @@
 
   &__shell {
     width: 100%;
-    max-width: 640px;
+    max-width: min(780px, calc(100vw - 2rem));
     background: var(--ink-800);
     border: 1px solid var(--rule-strong);
     border-radius: var(--r-lg);
     box-shadow: var(--shadow-lg), 0 0 0 1px rgba(255, 90, 31, 0.05);
     display: flex;
     flex-direction: column;
-    max-height: 72vh;
+    max-height: min(80vh, 900px);
+    max-height: min(80dvh, 900px);
     overflow: hidden;
   }
 

@@ -132,12 +132,11 @@ export function SettingsView() {
     e.preventDefault();
     setLoginLoading(true);
     try {
-      const authed = await signIn({ username: loginUsername, pin: loginPin });
-      addToast(`Signed in as ${authed.name}.`, 'success');
+      await signIn({ username: loginUsername, pin: loginPin });
       setLoginUsername('');
       setLoginPin('');
-    } catch (err) {
-      addToast(err instanceof Error ? err.message : 'Invalid credentials.', 'error');
+    } catch {
+      // Authentication feedback stays inline instead of opening a popup.
     } finally {
       setLoginLoading(false);
     }
@@ -222,7 +221,6 @@ export function SettingsView() {
                     size="sm"
                     onClick={() => {
                       signOut();
-                      addToast('Signed out.', 'info');
                     }}
                   >
                     Sign Out
@@ -286,7 +284,6 @@ export function SettingsView() {
                       }}
                       onClick={() => {
                         updateSettings((prev) => ({ ...prev, theme: theme.id }));
-                        addToast(`Theme set to ${theme.name}.`, 'success');
                       }}
                     >
                       <div className="settings-theme-card__preview" aria-hidden="true">
@@ -367,6 +364,44 @@ export function SettingsView() {
                     ))}
                   </div>
                 </div>
+                <ToggleRow
+                  title="Remember volume"
+                  description="Restore your last volume and mute setting when you open the player."
+                  checked={settings.playback.rememberVolume}
+                  onChange={(v) => updateSettings((prev) => ({
+                    ...prev,
+                    playback: { ...prev.playback, rememberVolume: v },
+                  }))}
+                />
+                {(['preferredAudioLanguage', 'preferredSubtitleLanguage'] as const).map((key) => {
+                  const isAudio = key === 'preferredAudioLanguage';
+                  const value = settings.playback[key];
+                  const languageOptions = [
+                    ['auto', 'Auto'], ['en', 'English'], ['ja', 'Japanese'], ['es', 'Spanish'],
+                    ['fr', 'French'], ['hi', 'Hindi'], ['ko', 'Korean'], ['de', 'German'],
+                    ['it', 'Italian'], ['pt', 'Portuguese'], ['zh', 'Chinese'], ['ar', 'Arabic'],
+                    ['ru', 'Russian'], ['nl', 'Dutch'], ['pl', 'Polish'],
+                  ];
+                  return (
+                    <div className="settings-row" key={key}>
+                      <div className="settings-row__info">
+                        <h3>{isAudio ? 'Preferred Audio Language' : 'Preferred Subtitle Language'}</h3>
+                        <p>{isAudio ? 'Choose the matching audio track when the stream offers one.' : 'Choose the matching subtitle track when available.'}</p>
+                      </div>
+                      <select
+                        className="settings-select"
+                        value={value}
+                        onChange={(event) => updateSettings((prev) => ({
+                          ...prev,
+                          playback: { ...prev.playback, [key]: event.target.value },
+                        }))}
+                      >
+                        {!languageOptions.some(([code]) => code === value) && <option value={value}>{value}</option>}
+                        {languageOptions.map(([code, label]) => <option key={code} value={code}>{label}</option>)}
+                      </select>
+                    </div>
+                  );
+                })}
                 <ToggleRow
                   title="Auto Next Episode"
                   description="Automatically play the next episode when one ends."
@@ -462,16 +497,17 @@ export function SettingsView() {
                 />
 
                 <ToggleRow
-                  title="Use the last working server for the title"
-                  description="Once a title plays on a server, its other episodes and continue watching start on that same server first. If it fails, the normal source order below is used."
-                  checked={settings.playback.useLastWorkingServer}
+                  title="Pause on tab switch"
+                  description="Automatically pause playback when you switch to another tab or minimize the window."
+                  checked={settings.playback.pauseOnTabSwitch}
                   onChange={(v) =>
                     updateSettings((prev) => ({
                       ...prev,
-                      playback: { ...prev.playback, useLastWorkingServer: v },
+                      playback: { ...prev.playback, pauseOnTabSwitch: v },
                     }))
                   }
                 />
+
               </div>
 
               {/* Source Priority */}
@@ -840,17 +876,6 @@ export function SettingsView() {
                     }))
                   }
                 />
-                <ToggleRow
-                  title="Stream Diagnostics"
-                  description="Log server switch timings locally for troubleshooting."
-                  checked={settings.experimental.streamDiagnostics}
-                  onChange={(v) =>
-                    updateSettings((prev) => ({
-                      ...prev,
-                      experimental: { ...prev.experimental, streamDiagnostics: v },
-                    }))
-                  }
-                />
               </div>
 
               <div className="settings-actions-row">
@@ -878,8 +903,8 @@ export function SettingsView() {
               <div className="settings-list">
                 <div className="settings-row">
                   <div className="settings-row__info">
-                    <h3>Storage Mode</h3>
-                    <p>All preferences, accounts, watchlist, and Watch Together rooms are saved locally in your browser until your VPS backend is connected.</p>
+                    <h3>Privacy Policy</h3>
+                    <p>Your account name, hashed 4-digit PIN, and user code are stored on the Moovie server. Account settings, watchlist, and Watch Together room data may also be stored there. Playback progress and history are kept in this browser. TMDB and third-party stream providers may receive standard connection information when you use their services. Moovie does not host video files.</p>
                   </div>
                 </div>
                 <div className="settings-row">

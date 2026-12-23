@@ -93,9 +93,6 @@ export function WatchlistView() {
 
         {items.length === 0 ? (
           <div className="catalog__empty">
-            <p className="meta" style={{ marginBottom: 'var(--s-4)' }}>
-              Your watchlist is empty.
-            </p>
             <Button variant="primary" to="/movies">
               Browse films
             </Button>

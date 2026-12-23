@@ -6,7 +6,6 @@ import { usePathname, useRouter } from 'next/navigation';
 import { Drawer } from '@/components/primitives';
 import { useCommandPalette } from '@/context/CommandPaletteContext';
 import { useAuth } from '@/context/AuthContext';
-import { useToast } from '@/context/ToastContext';
 import { CommunityChat } from '@/components/chat/CommunityChat';
 import { WatchTogetherIcon } from '@/components/svg/Icons';
 import { fetchMultiSearch } from '@/lib/api/search';
@@ -60,7 +59,6 @@ export function SiteHeader() {
   const router = useRouter();
   const { openPalette } = useCommandPalette();
   const { user, ready, signOut } = useAuth();
-  const { addToast } = useToast();
   const [scrolled, setScrolled] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
@@ -173,7 +171,6 @@ export function SiteHeader() {
     signOut();
     setDrawerOpen(false);
     setProfileOpen(false);
-    addToast('Signed out.', 'info');
   };
 
   const submitMobileSearch = (event: React.FormEvent<HTMLFormElement>) => {

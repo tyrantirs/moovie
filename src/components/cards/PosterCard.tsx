@@ -1,12 +1,11 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useRef } from 'react';
 import Link from 'next/link';
 import { getWebImage } from '@/lib/image';
 import { prefetchMovie } from '@/lib/api/movies';
 import { prefetchTvShow } from '@/lib/api/tv';
 import { useSettings } from '@/context/SettingsContext';
-import { buildTrailerEmbed, fetchTrailerKey } from '@/lib/trailer';
 
 interface PosterCardProps {
   id: number | string;
@@ -30,11 +29,7 @@ export function PosterCard({
   size = 'md',
 }: PosterCardProps) {
   const prefetchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const trailerTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const trailerRequest = useRef(0);
-  const [trailerUrl, setTrailerUrl] = useState<string | null>(null);
   const { settings } = useSettings();
-  const hoverPreviewsEnabled = settings.playback.hoverPreviews && !settings.playback.lowDataMode;
 
   const imageUrl = posterPath ? getWebImage(posterPath, 'medium') : '';
   const initial = title?.[0]?.toUpperCase() ?? '·';
@@ -53,42 +48,13 @@ export function PosterCard({
     prefetchTimer.current = null;
   };
 
-  const scheduleHoverPreview = (event: React.PointerEvent<HTMLAnchorElement>) => {
+  const scheduleHoverPreview = () => {
     scheduleDetailPrefetch();
-    if (event.pointerType !== 'mouse' || !hoverPreviewsEnabled) return;
-    const request = ++trailerRequest.current;
-    trailerTimer.current = setTimeout(async () => {
-      const key = await fetchTrailerKey(id, type);
-      if (request !== trailerRequest.current || !key) return;
-      setTrailerUrl(buildTrailerEmbed(key, {
-        muted: true,
-        autoplay: true,
-        controls: false,
-        loop: true,
-        origin: window.location.origin,
-      }));
-    }, 650);
   };
 
   const clearHoverPreview = () => {
-    trailerRequest.current += 1;
-    if (trailerTimer.current) clearTimeout(trailerTimer.current);
-    trailerTimer.current = null;
-    setTrailerUrl(null);
     cancelDetailPrefetch();
   };
-
-  useEffect(() => {
-    if (hoverPreviewsEnabled) return;
-    trailerRequest.current += 1;
-    if (trailerTimer.current) clearTimeout(trailerTimer.current);
-    trailerTimer.current = null;
-    setTrailerUrl(null);
-  }, [hoverPreviewsEnabled]);
-
-  useEffect(() => () => {
-    if (trailerTimer.current) clearTimeout(trailerTimer.current);
-  }, []);
 
   return (
     <article className={`poster-card poster-card--${size}`}>
@@ -96,8 +62,8 @@ export function PosterCard({
         href={routeTo}
         className="poster-card__link"
         aria-label={title}
-        onPointerEnter={scheduleHoverPreview}
-        onPointerLeave={clearHoverPreview}
+        onMouseEnter={scheduleHoverPreview}
+        onMouseLeave={clearHoverPreview}
         onFocus={scheduleDetailPrefetch}
         onBlur={cancelDetailPrefetch}
       >
@@ -114,20 +80,6 @@ export function PosterCard({
             <div className="poster-card__img poster-card__img--empty">
               <span className="display display--italic">{initial}</span>
             </div>
-          )}
-
-          {trailerUrl && (
-            <iframe
-              key={`${type}-${id}-hover-trailer`}
-              className="poster-card__trailer"
-              src={trailerUrl}
-              title={`${title} trailer preview`}
-              aria-hidden="true"
-              tabIndex={-1}
-              loading="eager"
-              allow="autoplay; encrypted-media; picture-in-picture"
-              referrerPolicy="strict-origin-when-cross-origin"
-            />
           )}
 
           <div className="poster-card__badges">

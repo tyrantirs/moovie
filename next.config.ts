@@ -7,6 +7,13 @@ const assetPrefix = (process.env.NEXT_PUBLIC_ASSET_PREFIX || '')
 const nextConfig: NextConfig = {
   poweredByHeader: false,
   ...(assetPrefix ? { assetPrefix } : {}),
+  async rewrites() {
+    if (process.env.NODE_ENV !== 'development') return [];
+    return [{
+      source: '/api/subtitles/:path*',
+      destination: 'http://127.0.0.1:4000/api/subtitles/:path*',
+    }];
+  },
   async headers() {
     return [{
       source: '/:path*',

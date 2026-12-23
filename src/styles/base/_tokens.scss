@@ -52,17 +52,17 @@
   --font-mono: 'JetBrains Mono', ui-monospace, 'SF Mono', Menlo, monospace;
 
   // Modular scale (1.25 from 16px)
-  --fs-xs: 0.75rem;     // 12
-  --fs-sm: 0.875rem;    // 14
-  --fs-base: 1rem;      // 16
-  --fs-lg: 1.25rem;     // 20
-  --fs-xl: 1.5625rem;   // 25
-  --fs-2xl: 1.953rem;   // 31
-  --fs-3xl: 2.441rem;   // 39
-  --fs-4xl: 3.052rem;   // 49
-  --fs-5xl: 3.815rem;   // 61
-  --fs-6xl: 4.768rem;   // 76
-  --fs-display: 6rem;   // 96
+  --fs-xs: clamp(0.75rem, calc(0.72rem + 0.18vw), 0.85rem);
+  --fs-sm: clamp(0.85rem, calc(0.82rem + 0.25vw), 1rem);
+  --fs-base: clamp(0.95rem, calc(0.9rem + 0.3vw), 1.15rem);
+  --fs-lg: clamp(1.15rem, calc(1.05rem + 0.45vw), 1.45rem);
+  --fs-xl: clamp(1.45rem, calc(1.3rem + 0.6vw), 1.8rem);
+  --fs-2xl: clamp(1.75rem, calc(1.5rem + 0.8vw), 2.3rem);
+  --fs-3xl: clamp(2.1rem, calc(1.8rem + 1.1vw), 2.9rem);
+  --fs-4xl: clamp(2.6rem, calc(2.2rem + 1.5vw), 3.6rem);
+  --fs-5xl: clamp(3.1rem, calc(2.55rem + 2vw), 4.4rem);
+  --fs-6xl: clamp(3.6rem, calc(2.9rem + 2.4vw), 5.2rem);
+  --fs-display: clamp(4rem, calc(3.1rem + 3vw), 6.8rem);
 
   --lh-tight: 1.08;
   --lh-snug: 1.25;
@@ -88,8 +88,8 @@
   --s-10: 7.5rem;   // 120
 
   // ── Layout ───────────────────────────────────────────────────────────────
-  --container-max: 1440px;
-  --container-gutter: 2rem;
+  --container-max: 1520px;
+  --container-gutter: clamp(1rem, calc(0.75rem + 2vw), 2.5rem);
   --shelf-gap: var(--s-10);   // between editorial shelves
   --shelf-gap-mobile: var(--s-8);
 

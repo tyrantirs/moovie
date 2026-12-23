@@ -1,10 +1,14 @@
 'use client';
 
-import React, { useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Button } from '@/components/primitives';
+import { TrailerControls } from '@/components/hero/TrailerControls';
+import { TrailerIframe } from '@/components/hero/TrailerIframe';
+import { useSettings } from '@/context/SettingsContext';
 import { useAmbientColor } from '@/hooks/useAmbientColor';
 import { prefetchPartnerStream } from '@/lib/stream';
+import { buildTrailerEmbed, fetchTrailerKey } from '@/lib/trailer';
 
 interface TitleMastheadProps {
   id: number | string;
@@ -48,7 +52,76 @@ export function TitleMasthead({
   onToggleWatchlist,
 }: TitleMastheadProps) {
   const rootRef = useRef<HTMLElement>(null);
+  const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const trailerRequest = useRef(0);
+  const trailerIframeRef = useRef<HTMLIFrameElement>(null);
+  const [hoverTrailerUrl, setHoverTrailerUrl] = useState('');
+  const [hoverTrailerLive, setHoverTrailerLive] = useState(false);
+  const [trailerPaused, setTrailerPaused] = useState(false);
+  const [trailerMuted, setTrailerMuted] = useState(true);
+  const { settings } = useSettings();
+  const hoverPreviewsEnabled = settings.playback.hoverPreviews && !settings.playback.lowDataMode;
   useAmbientColor(backdropPath || posterPath, rootRef);
+
+  const sendTrailerCommand = (func: string) => {
+    trailerIframeRef.current?.contentWindow?.postMessage(
+      JSON.stringify({ event: 'command', func, args: '' }),
+      '*'
+    );
+  };
+
+  const toggleTrailerPause = () => {
+    setTrailerPaused((prev) => {
+      const next = !prev;
+      sendTrailerCommand(next ? 'pauseVideo' : 'playVideo');
+      return next;
+    });
+  };
+
+  const toggleTrailerMute = () => {
+    setTrailerMuted((prev) => {
+      const next = !prev;
+      sendTrailerCommand(next ? 'mute' : 'unMute');
+      return next;
+    });
+  };
+
+  const clearHoverTrailer = () => {
+    trailerRequest.current += 1;
+    if (hoverTimer.current) clearTimeout(hoverTimer.current);
+    hoverTimer.current = null;
+    setHoverTrailerUrl('');
+    setHoverTrailerLive(false);
+    setTrailerPaused(false);
+    setTrailerMuted(true);
+  };
+
+  const scheduleHoverTrailer = () => {
+    if (!hoverPreviewsEnabled) return;
+    if (hoverTimer.current) clearTimeout(hoverTimer.current);
+    const request = ++trailerRequest.current;
+    hoverTimer.current = setTimeout(async () => {
+      const key = await fetchTrailerKey(id, type);
+      if (request !== trailerRequest.current || !key) return;
+      setTrailerPaused(false);
+      setTrailerMuted(true);
+      setHoverTrailerUrl(buildTrailerEmbed(key, {
+        muted: true,
+        autoplay: true,
+        controls: false,
+        loop: true,
+        jsApi: true,
+        origin: window.location.origin,
+      }));
+    }, 250);
+  };
+
+  useEffect(() => {
+    if (!hoverPreviewsEnabled) clearHoverTrailer();
+    return () => {
+      if (hoverTimer.current) clearTimeout(hoverTimer.current);
+    };
+  }, [hoverPreviewsEnabled, id, type]);
 
   const backdropUrl = backdropPath ? `${IMAGE_BASE}w1280${backdropPath}` : '';
   const backdropSrcset = backdropPath
@@ -59,8 +132,10 @@ export function TitleMasthead({
   return (
     <header
       ref={rootRef}
-      className="masthead"
+      className={`masthead ${hoverTrailerLive ? 'trailer-playing' : ''}`}
       aria-label={`${title} — masthead`}
+      onMouseEnter={scheduleHoverTrailer}
+      onMouseLeave={clearHoverTrailer}
     >
       <div className="masthead__stage">
         {backdropUrl ? (
@@ -77,10 +152,26 @@ export function TitleMasthead({
           <div className="masthead__art masthead__art--placeholder" aria-hidden="true" />
         )}
 
+        <TrailerIframe
+          iframeRef={trailerIframeRef}
+          src={hoverTrailerUrl}
+          visible={Boolean(hoverTrailerUrl)}
+          live={hoverTrailerLive}
+          onLoad={() => setHoverTrailerLive(true)}
+        />
+
         <div className="masthead__scrim" aria-hidden="true" />
         <div className="masthead__bloom" aria-hidden="true" />
         <div className="masthead__grain grain" aria-hidden="true" />
       </div>
+
+      <TrailerControls
+        visible={hoverTrailerLive}
+        paused={trailerPaused}
+        muted={trailerMuted}
+        onTogglePause={toggleTrailerPause}
+        onToggleMute={toggleTrailerMute}
+      />
 
       <div className="container-lm masthead__inner">
         <Link href="/" className="masthead__crumb eyebrow">

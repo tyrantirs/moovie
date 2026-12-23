@@ -6,6 +6,7 @@ import { Rail } from './Rail';
 import { getViewHistory, type ViewedItem } from '@/lib/history';
 import { listProgress, type TitleProgress } from '@/lib/progress';
 import { getWebImage } from '@/lib/image';
+import { loadSettings } from '@/lib/settings';
 
 interface Entry {
   id: number | string;
@@ -51,10 +52,11 @@ export function ContinueShelf({
         .map(({ progress, item }) => {
           const pct = Math.min(Math.round((progress.watched / progress.duration) * 100), 100);
           const isTv = item.type === 'tv' && progress.season && progress.episode;
+          const showNextEpisode = isTv && progress.completed && loadSettings().playback.upNextEpisode;
           const resumePath = isTv
-            ? `/stream/tv-show/${item.id}/season/${progress.season}/episode/${progress.episode}`
+            ? `/stream/tv-show/${item.id}/season/${progress.season}/episode/${progress.episode! + (showNextEpisode ? 1 : 0)}`
             : `/stream/movie/${item.id}`;
-          const subtitle = isTv ? `S${progress.season} · E${progress.episode}` : `${pct}% watched`;
+          const subtitle = isTv ? `S${progress.season} · E${progress.episode! + (showNextEpisode ? 1 : 0)}${showNextEpisode ? ' · Up next' : ''}` : `${pct}% watched`;
           return {
             id: item.id,
             type: item.type,

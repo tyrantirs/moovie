@@ -6,7 +6,6 @@ import { SiteHeader } from '@/components/navigation/SiteHeader';
 import { SiteFooter } from '@/components/navigation/SiteFooter';
 import { Button, PinInput } from '@/components/primitives';
 import { useAuth } from '@/context/AuthContext';
-import { useToast } from '@/context/ToastContext';
 
 interface AuthViewProps {
   mode: 'sign-in' | 'sign-up';
@@ -16,7 +15,6 @@ export function AuthView({ mode }: AuthViewProps) {
   const [isSignUp, setIsSignUp] = useState(mode === 'sign-up');
   const router = useRouter();
   const { user, ready, signIn, signUp, signOut } = useAuth();
-  const { addToast } = useToast();
 
   const [username, setUsername] = useState('');
   const [pin, setPin] = useState('');
@@ -53,13 +51,11 @@ export function AuthView({ mode }: AuthViewProps) {
     setSubmitting(true);
     try {
       if (isSignUp) {
-        const { user: authed, pin: chosenPin, userCode } = await signUp({ username: username.trim(), pin });
+        const { pin: chosenPin, userCode } = await signUp({ username: username.trim(), pin });
         setCreatedPin(chosenPin);
         setCreatedUserCode(userCode);
-        addToast(`Welcome to moovie, ${authed.name}.`, 'success');
       } else {
-        const authed = await signIn({ username: username.trim(), pin });
-        addToast(`Welcome back, ${authed.name}.`, 'success');
+        await signIn({ username: username.trim(), pin });
         router.push(getRedirectTarget());
       }
     } catch (err) {
@@ -71,7 +67,6 @@ export function AuthView({ mode }: AuthViewProps) {
 
   const handleSignOut = () => {
     signOut();
-    addToast('Signed out.', 'info');
   };
 
   return (

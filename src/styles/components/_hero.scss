@@ -18,7 +18,7 @@
   position: absolute;
   top: clamp(var(--s-3), 2vw, var(--s-5));
   right: clamp(var(--s-3), 2vw, var(--s-5));
-  z-index: 3;
+  z-index: 6;
   display: inline-flex;
   gap: var(--s-2);
   pointer-events: auto;
@@ -65,9 +65,13 @@
     height: 100%;
     object-fit: cover;
     object-position: center 25%;
+    filter: none;
+    transform: scale(1.02);
 
-    &--placeholder { background: radial-gradient(70% 70% at 40% 40%, var(--ink-700), var(--ink-900)); }
+    &--placeholder { background: radial-gradient(70% 70% at 40% 40%, var(--ink-700), var(--ink-900)); filter: none; transform: none; }
   }
+
+  &.trailer-playing &__backdrop { opacity: 0; }
 
   &__scrim {
     position: absolute;

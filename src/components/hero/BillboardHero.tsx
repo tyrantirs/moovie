@@ -2,10 +2,14 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { Button } from '@/components/primitives';
+import { TrailerControls } from '@/components/hero/TrailerControls';
+import { TrailerIframe } from '@/components/hero/TrailerIframe';
 import { WatchTogetherIcon } from '@/components/svg/Icons';
 import { genreName, primeGenres } from '@/lib/genres';
+import { useSettings } from '@/context/SettingsContext';
 import { useWatchlist } from '@/context/WatchlistContext';
 import { useAmbientColor } from '@/hooks/useAmbientColor';
+import { buildTrailerEmbed, fetchTrailerKey } from '@/lib/trailer';
 
 interface BillboardHeroProps {
   id: number | string;
@@ -43,14 +47,83 @@ export function BillboardHero({
   detailRoute,
 }: BillboardHeroProps) {
   const rootRef = useRef<HTMLElement>(null);
+  const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const trailerRequest = useRef(0);
+  const trailerIframeRef = useRef<HTMLIFrameElement>(null);
   const { isInWatchlist, toggleWatchlistItem } = useWatchlist();
+  const { settings } = useSettings();
+  const hoverPreviewsEnabled = settings.playback.hoverPreviews && !settings.playback.lowDataMode;
   const [genresReady, setGenresReady] = useState(false);
+  const [hoverTrailerUrl, setHoverTrailerUrl] = useState('');
+  const [hoverTrailerLive, setHoverTrailerLive] = useState(false);
+  const [trailerPaused, setTrailerPaused] = useState(false);
+  const [trailerMuted, setTrailerMuted] = useState(true);
 
   useAmbientColor(backdropPath || posterPath, rootRef);
 
   useEffect(() => {
     primeGenres().then(() => setGenresReady(true));
   }, []);
+
+  const sendTrailerCommand = (func: string) => {
+    trailerIframeRef.current?.contentWindow?.postMessage(
+      JSON.stringify({ event: 'command', func, args: '' }),
+      '*'
+    );
+  };
+
+  const toggleTrailerPause = () => {
+    setTrailerPaused((prev) => {
+      const next = !prev;
+      sendTrailerCommand(next ? 'pauseVideo' : 'playVideo');
+      return next;
+    });
+  };
+
+  const toggleTrailerMute = () => {
+    setTrailerMuted((prev) => {
+      const next = !prev;
+      sendTrailerCommand(next ? 'mute' : 'unMute');
+      return next;
+    });
+  };
+
+  const clearHoverTrailer = () => {
+    trailerRequest.current += 1;
+    if (hoverTimer.current) clearTimeout(hoverTimer.current);
+    hoverTimer.current = null;
+    setHoverTrailerUrl('');
+    setHoverTrailerLive(false);
+    setTrailerPaused(false);
+    setTrailerMuted(true);
+  };
+
+  const scheduleHoverTrailer = () => {
+    if (!hoverPreviewsEnabled) return;
+    if (hoverTimer.current) clearTimeout(hoverTimer.current);
+    const request = ++trailerRequest.current;
+    hoverTimer.current = setTimeout(async () => {
+      const key = await fetchTrailerKey(id, type);
+      if (request !== trailerRequest.current || !key) return;
+      setTrailerPaused(false);
+      setTrailerMuted(true);
+      setHoverTrailerUrl(buildTrailerEmbed(key, {
+        muted: true,
+        autoplay: true,
+        controls: false,
+        loop: true,
+        jsApi: true,
+        origin: window.location.origin,
+      }));
+    }, 250);
+  };
+
+  useEffect(() => {
+    if (!hoverPreviewsEnabled) clearHoverTrailer();
+    return () => {
+      if (hoverTimer.current) clearTimeout(hoverTimer.current);
+    };
+  }, [hoverPreviewsEnabled, id, type]);
 
   const backdropUrl = backdropPath ? `${IMAGE_BASE}w1280${backdropPath}` : '';
   const backdropSrcset = backdropPath
@@ -80,8 +153,10 @@ export function BillboardHero({
   return (
     <section
       ref={rootRef}
-      className="billboard"
+      className={`billboard ${hoverTrailerLive ? 'trailer-playing' : ''}`}
       aria-label="Featured title"
+      onMouseEnter={scheduleHoverTrailer}
+      onMouseLeave={clearHoverTrailer}
     >
       <div className="billboard__stage">
         {backdropUrl ? (
@@ -98,10 +173,26 @@ export function BillboardHero({
           <div className="billboard__backdrop billboard__backdrop--placeholder" aria-hidden="true" />
         )}
 
+        <TrailerIframe
+          iframeRef={trailerIframeRef}
+          src={hoverTrailerUrl}
+          visible={Boolean(hoverTrailerUrl)}
+          live={hoverTrailerLive}
+          onLoad={() => setHoverTrailerLive(true)}
+        />
+
         <div className="billboard__scrim" aria-hidden="true" />
         <div className="billboard__bloom" aria-hidden="true" />
         <div className="billboard__grain grain" aria-hidden="true" />
       </div>
+
+      <TrailerControls
+        visible={hoverTrailerLive}
+        paused={trailerPaused}
+        muted={trailerMuted}
+        onTogglePause={toggleTrailerPause}
+        onToggleMute={toggleTrailerMute}
+      />
 
       <div className="container-lm billboard__content">
         <span className="eyebrow billboard__eyebrow">{eyebrow}</span>

@@ -132,10 +132,13 @@ function getCacheKey(assetBaseUrl: string): string {
 }
 
 function makeSubtitleTrack(assetBaseUrl: string, language: { code: string; label: string }): StreamSubtitleTrack {
+  const sourceUrl = `${assetBaseUrl}/subs/${language.code}.vtt`;
+  const proxyUrl = new URL('/api/watch/subtitle', 'http://local');
+  proxyUrl.searchParams.set('url', sourceUrl);
   return {
     lang: language.code,
     label: language.label,
-    url: `${assetBaseUrl}/subs/${language.code}.vtt`,
+    url: `${proxyUrl.pathname}${proxyUrl.search}`,
     default: language.code === 'en',
   };
 }
@@ -174,17 +177,10 @@ async function subtitleExists(
   code: string,
   signal?: AbortSignal
 ): Promise<boolean> {
-  const bunnyUrl = `${assetBaseUrl}/subs/${code}.vtt`;
-  const cloudflareUrl = toCloudflareImageUrl(bunnyUrl);
-  // Probe the cached Cloudflare mirror first. Bunny answers missing files with
-  // slow 502 HTML bodies, so only hit it when Cloudflare has an actual error.
-  if (cloudflareUrl) {
-    const cloudflareResult = await headStatus(cloudflareUrl, 3500, signal);
-    if (cloudflareResult === 'ok') return true;
-    if (cloudflareResult === 'missing' || signal?.aborted) return false;
-  }
-  const bunnyResult = await headStatus(bunnyUrl, 4000, signal);
-  return bunnyResult === 'ok';
+  const sourceUrl = `${assetBaseUrl}/subs/${code}.vtt`;
+  const proxyUrl = new URL('/api/watch/subtitle', 'http://local');
+  proxyUrl.searchParams.set('url', sourceUrl);
+  return (await headStatus(`${proxyUrl.pathname}${proxyUrl.search}`, 5000, signal)) === 'ok';
 }
 
 function waitForDelay(ms: number, signal?: AbortSignal): Promise<void> {

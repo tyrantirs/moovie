@@ -13,6 +13,19 @@ interface CacheEntry {
 
 const streamCache = new Map<string, CacheEntry>();
 
+function proxySubtitleTracks(payload: any) {
+  if (!payload || typeof payload !== 'object' || !Array.isArray(payload.subtitles)) return payload;
+  return {
+    ...payload,
+    subtitles: payload.subtitles.map((track: any) => {
+      if (!track || typeof track !== 'object' || typeof track.url !== 'string') return track;
+      const proxy = new URL('/api/watch/subtitle', 'http://local');
+      proxy.searchParams.set('url', track.url);
+      return { ...track, url: `${proxy.pathname}${proxy.search}` };
+    }),
+  };
+}
+
 export async function GET(request: NextRequest) {
   if (isRateLimited(request, 'watch', 30, 60_000)) {
     return NextResponse.json({ success: false, error: 'Too many stream requests. Try again shortly.' }, { status: 429 });
@@ -95,7 +108,7 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    const payload = normalizeUpstreamCdnUrls(await upstreamRes.json());
+    const payload = proxySubtitleTracks(normalizeUpstreamCdnUrls(await upstreamRes.json()));
     const expiresIn =
       typeof payload?.expiresIn === 'number' && payload.expiresIn > 0
         ? payload.expiresIn

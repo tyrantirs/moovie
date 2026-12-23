@@ -34,7 +34,7 @@ import {
   getStreamAssetBaseUrls,
   type ThumbnailCue,
 } from '@/lib/streamVtt';
-import { fetchPartnerStream, fetchRayquazaStream, type StreamSubtitleTrack } from '@/lib/stream';
+import { fetchPartnerStream, fetchRayquazaStream, type PartnerStreamResponse, type StreamSubtitleTrack } from '@/lib/stream';
 import type { PlayerControlId, SubtitleSettings } from '@/lib/settings';
 import type { Episode, TVShowDetails } from '@/types/tmdb';
 
@@ -52,7 +52,6 @@ export interface MooviePlayerProps {
   backHref?: string;
   canNextEpisode?: boolean;
   onNextEpisode?: () => void;
-  onOpenEpisodes?: () => void;
   seasons?: TVShowDetails['seasons'];
   episodes?: Episode[];
   episodesLoading?: boolean;
@@ -94,6 +93,31 @@ function subtitleLanguageMeta(code: string): { name: string; flag: string } {
     name: SUBTITLE_LANGUAGE_NAMES[normalized] || (code ? code.toUpperCase() : 'Unknown language'),
     flag: SUBTITLE_LANGUAGE_FLAGS[normalized] || '🌐',
   };
+}
+
+function languageMatches(preferred: string, language: string, label: string): boolean {
+  if (!preferred || preferred === 'auto') return false;
+  const code = language.toLowerCase().split(/[-_]/)[0];
+  const wanted = preferred.toLowerCase().split(/[-_]/)[0];
+  const name = SUBTITLE_LANGUAGE_NAMES[code]?.toLowerCase();
+  return code === wanted || label.toLowerCase() === preferred.toLowerCase() || name === preferred.toLowerCase();
+}
+
+function getStreamHost(streamUrl: string | undefined): string {
+  if (!streamUrl) return 'Not provided';
+  try {
+    return new URL(streamUrl).hostname;
+  } catch {
+    return 'Unavailable';
+  }
+}
+
+function formatStreamExpiry(seconds: number | undefined): string {
+  if (!seconds || seconds <= 0) return 'Not provided';
+  if (seconds < 3600) return `About ${Math.ceil(seconds / 60)} min`;
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.ceil((seconds % 3600) / 60);
+  return minutes ? `About ${hours}h ${minutes}m` : `About ${hours}h`;
 }
 
 function formatSubtitleOffset(seconds: number): string {
@@ -273,7 +297,6 @@ export function MooviePlayer({
   backHref,
   canNextEpisode = false,
   onNextEpisode,
-  onOpenEpisodes,
   seasons = [],
   episodes = [],
   episodesLoading = false,
@@ -283,7 +306,7 @@ export function MooviePlayer({
   onUnavailable,
 }: MooviePlayerProps) {
   const router = useRouter();
-  const { settings, updateSettings } = useSettings();
+  const { settings, ready: settingsReady, updateSettings } = useSettings();
   const { addToast } = useToast();
   const containerRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -305,21 +328,30 @@ export function MooviePlayer({
   const refreshSubtitleCueRef = useRef<(() => void) | null>(null);
 
   const [streamUrl, setStreamUrl] = useState<string | null>(null);
+  const [streamInfo, setStreamInfo] = useState<PartnerStreamResponse | null>(null);
   const [streamKey, setStreamKey] = useState(0);
   const [assetBaseUrls, setAssetBaseUrls] = useState<string[]>([]);
   const [qualityOptions, setQualityOptions] = useState<StreamQualityOption[]>([]);
   const [activeQualityLabel, setActiveQualityLabel] = useState<string | null>(null);
+  const [audioTrackOptions, setAudioTrackOptions] = useState<Array<{ id: number; label: string; language: string }>>([]);
+  const [activeAudioTrack, setActiveAudioTrack] = useState(-1);
   const [subtitleTracks, setSubtitleTracks] = useState<StreamSubtitleTrack[]>([]);
   const [customSubtitleTracks, setCustomSubtitleTracks] = useState<StreamSubtitleTrack[]>([]);
   const customSubtitleTracksRef = useRef<StreamSubtitleTrack[]>([]);
   const [subtitleSearchResults, setSubtitleSearchResults] = useState<Array<{ fileId: number; language: string; release: string; fileName: string; hearingImpaired: boolean }>>([]);
   const [subtitleSearchBusy, setSubtitleSearchBusy] = useState(false);
   const [subtitleSearchError, setSubtitleSearchError] = useState('');
-  const [subtitleLanguage, setSubtitleLanguage] = useState('en');
+  const [subtitleLanguage, setSubtitleLanguage] = useState(
+    settings.playback.preferredSubtitleLanguage === 'auto' ? 'en' : settings.playback.preferredSubtitleLanguage
+  );
   const [subtitlePanelTab, setSubtitlePanelTab] = useState<'tracks' | 'appearance'>('tracks');
+  const [subtitleSourceTab, setSubtitleSourceTab] = useState<'direct' | 'opensubtitles'>('direct');
   const [subtitleTrackFilter, setSubtitleTrackFilter] = useState('');
   const subtitleFileInputRef = useRef<HTMLInputElement>(null);
-  const allSubtitleTracks = useMemo(() => [...subtitleTracks, ...customSubtitleTracks], [subtitleTracks, customSubtitleTracks]);
+  const allSubtitleTracks = useMemo(
+    () => [...(subtitleTracks.length > 0 ? subtitleTracks : streamInfo?.subtitles || []), ...customSubtitleTracks],
+    [subtitleTracks, streamInfo?.subtitles, customSubtitleTracks]
+  );
   const [activeSubLang, setActiveSubLang] = useState<string | null>(null);
   const [activeSubUrl, setActiveSubUrl] = useState<string | null>(null);
   const [activeCueText, setActiveCueText] = useState<string>('');
@@ -334,17 +366,16 @@ export function MooviePlayer({
   const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(0);
   const [bufferedPercent, setBufferedPercent] = useState(0);
-  const [volume, setVolume] = useState(1);
-  const [isMuted, setIsMuted] = useState(false);
+  const [volume, setVolume] = useState(settings.playback.savedVolume);
+  const [isMuted, setIsMuted] = useState(settings.playback.savedMuted);
   const [playbackRate, setPlaybackRate] = useState(1);
   const [subtitlesOn, setSubtitlesOn] = useState(settings.playback.autoEnableSubtitles);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [episodesOpen, setEpisodesOpen] = useState(false);
   const [episodePickerSeason, setEpisodePickerSeason] = useState(season);
   useEffect(() => setEpisodePickerSeason(season), [season]);
   const episodeTriggerRef = useRef<HTMLButtonElement>(null);
   const activeEpisodeRef = useRef<HTMLButtonElement>(null);
-  const [settingsView, setSettingsView] = useState<'main' | 'server' | 'quality' | 'subtitles' | 'speed' | 'introdb'>('main');
+  const [settingsView, setSettingsView] = useState<'main' | 'server' | 'quality' | 'subtitles' | 'speed' | 'introdb' | 'audio' | 'episodes'>('main');
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [controlsVisible, setControlsVisible] = useState(true);
   const [seekFeedback, setSeekFeedback] = useState<string | null>(null);
@@ -358,6 +389,12 @@ export function MooviePlayer({
   const [wirelessPlaybackActive, setWirelessPlaybackActive] = useState(false);
   const [castBusy, setCastBusy] = useState(false);
   const isCasting = castSessionActive || wirelessPlaybackActive;
+
+  useEffect(() => {
+    if (!settingsReady || !settings.playback.rememberVolume) return;
+    setVolume(settings.playback.savedVolume);
+    setIsMuted(settings.playback.savedMuted);
+  }, [settingsReady, settings.playback.rememberVolume, settings.playback.savedVolume, settings.playback.savedMuted]);
 
   const persistPlaybackProgress = useCallback((video = videoRef.current) => {
     if (!video || !Number.isFinite(video.duration) || video.duration <= 0) return;
@@ -403,6 +440,7 @@ export function MooviePlayer({
       giratinaTriedRef.current = true;
       setResolving(true);
       void fetchRayquazaStream(mediaId, mediaType, season, episode).then(({ data }) => {
+        setStreamInfo(data);
         if (data?.success && data.streamUrl) {
           setActiveServer('giratina');
           setVideoError(false);
@@ -438,7 +476,8 @@ export function MooviePlayer({
     setActiveSubLang(language);
     setActiveSubUrl(url);
     setSubtitlesOn(true);
-  }, []);
+    updateSettings((prev) => ({ ...prev, playback: { ...prev.playback, preferredSubtitleLanguage: language } }));
+  }, [updateSettings]);
 
   useEffect(() => { customSubtitleTracksRef.current = customSubtitleTracks; }, [customSubtitleTracks]);
   useEffect(() => () => customSubtitleTracksRef.current.forEach((track) => URL.revokeObjectURL(track.url)), []);
@@ -525,6 +564,7 @@ export function MooviePlayer({
     setIsPlaying(false);
     setAutoplayBlocked(false);
     setStreamUrl(null);
+    setStreamInfo(null);
     setAssetBaseUrls([]);
     setCurrentTime(0);
     setDuration(0);
@@ -550,6 +590,7 @@ export function MooviePlayer({
         giratinaTriedRef.current = true;
         const giratina = await fetchRayquazaStream(mediaId, mediaType, season, episode);
         if (cancelled) return;
+        setStreamInfo(giratina.data);
         if (giratina.data?.success && giratina.data.streamUrl) {
           if (resumeAt > 0) pendingResumeRef.current = { time: resumeAt, shouldPlay: !settings.playback.lowDataMode };
           setStreamUrl(giratina.data.streamUrl);
@@ -565,6 +606,7 @@ export function MooviePlayer({
       }
       const partner = await fetchPartnerStream(mediaId, mediaType, season, episode);
       if (cancelled) return;
+      setStreamInfo(partner.data);
       if (partner.data?.success && partner.data.streamUrl) {
         const primaryStreamUrl = partner.data.streamUrl;
         const qualitySources = partner.data.qualitySources || [];
@@ -622,6 +664,7 @@ export function MooviePlayer({
       setStreamUrl(null);
       const giratina = await fetchRayquazaStream(mediaId, mediaType, season, episode);
       if (cancelled) return;
+      setStreamInfo(giratina.data);
       if (giratina.data?.success && giratina.data.streamUrl) {
         setActiveServer('giratina');
         if (resumeAt > 0) pendingResumeRef.current = { time: resumeAt, shouldPlay: !settings.playback.lowDataMode };
@@ -643,6 +686,7 @@ export function MooviePlayer({
         giratinaTriedRef.current = true;
         return fetchRayquazaStream(mediaId, mediaType, season, episode).then(({ data }) => {
           if (cancelled) return;
+          setStreamInfo(data);
           if (data?.success && data.streamUrl) {
             setActiveServer('giratina');
             if (resumeAt > 0) pendingResumeRef.current = { time: resumeAt, shouldPlay: !settings.playback.lowDataMode };
@@ -712,6 +756,19 @@ export function MooviePlayer({
   }, [currentTime, duration, introDbSegments, settings.playback.autoSkipSegments]);
 
   useEffect(() => {
+    if (!settings.playback.pauseOnTabSwitch) return;
+    const handleVisibilityChange = () => {
+      if (!document.hidden) return;
+      const video = videoRef.current;
+      if (video && !video.paused) {
+        video.pause();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
+  }, [settings.playback.pauseOnTabSwitch]);
+
+  useEffect(() => {
     if (assetBaseUrls.length === 0) return;
     const controller = new AbortController();
     let cancelled = false;
@@ -724,6 +781,30 @@ export function MooviePlayer({
         if (!cancelled && cues.length > 0) setStoryboardCues(cues);
       })
       .catch(() => {});
+
+    // Arceus often returns an empty `subtitles` array even when language VTTs
+    // exist beside the stream. Discover those tracks in the background so
+    // playback starts immediately and unavailable files never appear in UI.
+    discoverSubtitleTracks(assetBaseUrls[0], {
+      signal: controller.signal,
+      restDelayMs: 4000,
+      onProgress: (tracks) => {
+        if (cancelled) return;
+        setSubtitleTracks((current) => {
+          const knownUrls = new Set(current.map((track) => track.url));
+          return [...current, ...tracks.filter((track) => !knownUrls.has(track.url))];
+        });
+        setActiveSubLang((previous) => {
+          if (previous && tracks.some((track) => track.lang === previous)) return previous;
+          const preferred = tracks.find((track) => track.lang === 'en') || tracks[0] || null;
+          return preferred?.lang || previous;
+        });
+        setActiveSubUrl((previous) => {
+          if (previous && tracks.some((track) => track.url === previous)) return previous;
+          return (tracks.find((track) => track.lang === 'en') || tracks[0])?.url || previous;
+        });
+      },
+    }).catch(() => {});
 
 
 
@@ -743,6 +824,7 @@ export function MooviePlayer({
     pendingResumeRef.current = null;
     try {
       const partner = await fetchPartnerStream(mediaId, mediaType, season, episode);
+      setStreamInfo(partner.data);
       if (partner.data?.success && partner.data.streamUrl) {
         const primaryStreamUrl = partner.data.streamUrl;
         const qualitySources = partner.data.qualitySources || [];
@@ -815,6 +897,9 @@ export function MooviePlayer({
     const video = videoRef.current;
     if (!video || !streamUrl) return;
 
+    setAudioTrackOptions([]);
+    setActiveAudioTrack(-1);
+
     const isHls = /\.m3u8(\?|$)/i.test(streamUrl) || streamUrl.includes('master.m3u8') || streamUrl.includes('hls=1');
     let hls: Hls | null = null;
 
@@ -838,8 +923,33 @@ export function MooviePlayer({
       hlsRef.current = instance;
       instance.loadSource(streamUrl);
       instance.attachMedia(video);
+      const syncAudioTracks = () => {
+        if (hlsRef.current !== instance) return;
+        const options = instance.audioTracks.map((track, index) => {
+          const language = track.lang?.trim() || '';
+          const name = track.name?.trim() || '';
+          return {
+            id: index,
+            language,
+            label: name || language || `Audio ${index + 1}`,
+          };
+        });
+        setAudioTrackOptions(options);
+        const preferredIndex = options.find((track) => languageMatches(
+          settings.playback.preferredAudioLanguage,
+          track.language,
+          track.label
+        ))?.id;
+        if (preferredIndex !== undefined) instance.audioTrack = preferredIndex;
+        setActiveAudioTrack(instance.audioTrack);
+      };
+      instance.on(Hls.Events.AUDIO_TRACKS_UPDATED, syncAudioTracks);
+      instance.on(Hls.Events.AUDIO_TRACK_SWITCHED, (_event, data) => {
+        if (hlsRef.current === instance) setActiveAudioTrack(data.id);
+      });
       instance.on(Hls.Events.MANIFEST_PARSED, () => {
         if (hlsRef.current !== instance) return;
+        syncAudioTracks();
         if (instance.levels.length > 0) {
           const derived = buildOptionsFromHlsLevels(
             instance.levels.map((level) => ({
@@ -975,6 +1085,26 @@ export function MooviePlayer({
       video.load();
     };
   }, [streamUrl, streamKey, settings.playback.lowDataMode, handlePlaybackError, requestPlayback]);
+
+  useEffect(() => {
+    const preferred = settings.playback.preferredAudioLanguage;
+    if (!preferred || preferred === 'auto') return;
+    const match = audioTrackOptions.find((track) => languageMatches(preferred, track.language, track.label));
+    if (!match || !hlsRef.current) return;
+    hlsRef.current.audioTrack = match.id;
+    setActiveAudioTrack(match.id);
+  }, [audioTrackOptions, settings.playback.preferredAudioLanguage]);
+
+  useEffect(() => {
+    const preferred = settings.playback.preferredSubtitleLanguage;
+    if (preferred !== 'auto') setSubtitleLanguage(preferred);
+    if (!preferred || preferred === 'auto') return;
+    const match = allSubtitleTracks.find((track) => languageMatches(preferred, track.lang, track.label));
+    if (!match) return;
+    setActiveSubLang(match.lang);
+    setActiveSubUrl(match.url);
+    setSubtitlesOn(true);
+  }, [allSubtitleTracks, settings.playback.preferredSubtitleLanguage]);
 
   useEffect(() => {
     const video = videoRef.current;
@@ -1217,7 +1347,10 @@ export function MooviePlayer({
     const nextMuted = !isMuted;
     setIsMuted(nextMuted);
     if (video) video.muted = nextMuted;
-  }, [isMuted]);
+    if (settings.playback.rememberVolume) {
+      updateSettings((prev) => ({ ...prev, playback: { ...prev.playback, savedMuted: nextMuted } }));
+    }
+  }, [isMuted, settings.playback.rememberVolume, updateSettings]);
 
   const handleVolumeChange = useCallback((nextVol: number) => {
     const clamped = Math.max(0, Math.min(1, nextVol));
@@ -1227,7 +1360,13 @@ export function MooviePlayer({
       videoRef.current.volume = clamped;
       videoRef.current.muted = clamped === 0;
     }
-  }, []);
+    if (settings.playback.rememberVolume) {
+      updateSettings((prev) => ({
+        ...prev,
+        playback: { ...prev.playback, savedVolume: clamped, savedMuted: clamped === 0 },
+      }));
+    }
+  }, [settings.playback.rememberVolume, updateSettings]);
 
   const toggleFullscreen = useCallback(() => {
     const el = containerRef.current;
@@ -1352,10 +1491,10 @@ export function MooviePlayer({
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     const target = e.target as HTMLElement;
-    if (target.closest('.moovie-player__episode-panel')) {
+    if (target.closest('.moovie-player__popover--settings')) {
       if (e.key === 'Escape') {
         e.preventDefault();
-        setEpisodesOpen(false);
+        setSettingsOpen(false);
         episodeTriggerRef.current?.focus();
       }
       return;
@@ -1424,8 +1563,8 @@ export function MooviePlayer({
         setSettingsOpen(true);
         break;
       case 'episodes':
-        if (onOpenEpisodes) onOpenEpisodes();
-        else setEpisodesOpen((open) => !open);
+        setSettingsView('episodes');
+        setSettingsOpen(true);
         break;
       case 'settings':
         setSettingsOpen((o) => { if (!o) setSettingsView('main'); return !o; });
@@ -1440,8 +1579,8 @@ export function MooviePlayer({
   };
 
   useEffect(() => {
-    if (episodesOpen) activeEpisodeRef.current?.focus();
-  }, [episodesOpen]);
+    if (settingsOpen && settingsView === 'episodes') activeEpisodeRef.current?.focus();
+  }, [settingsOpen, settingsView]);
 
   const progressPercent = duration > 0 ? Math.min(100, (currentTime / duration) * 100) : 0;
   const visibleIntroDbSegment = settings.playback.skipSegments
@@ -1467,6 +1606,12 @@ export function MooviePlayer({
       aria-label={`Moovie Server video player: ${title}`}
       onMouseMove={scheduleHideControls}
       onKeyDown={handleKeyDown}
+      onClick={(event) => {
+        if (!settingsOpen) return;
+        const target = event.target;
+        if (target instanceof Element && target.closest('.moovie-player__popover--settings, .moovie-player__btn--settings')) return;
+        setSettingsOpen(false);
+      }}
     >
       {bgImage && (
         <div
@@ -1704,10 +1849,20 @@ export function MooviePlayer({
           onClick={(e) => e.stopPropagation()}
         >
           <div className="moovie-player__popover-head">
-            <div className="moovie-player__settings-heading">
+            <div className={`moovie-player__settings-heading ${settingsView === 'subtitles' ? 'moovie-player__settings-heading--subtitles' : ''}`}>
               {settingsView !== 'main' && <button type="button" className="moovie-player__settings-back" onClick={() => setSettingsView('main')}>‹ Player settings</button>}
-              <h2>{settingsView === 'main' ? 'Settings' : ({ server: 'Server', quality: 'Quality', subtitles: 'Subtitles', speed: 'Playback speed', introdb: 'IntroDB skip markers' } as const)[settingsView]}</h2>
+              {settingsView === 'subtitles' ? (
+                <div className="moovie-player__subtitle-tabs" role="tablist" aria-label="Subtitle options">
+                  <button type="button" role="tab" aria-selected={subtitlePanelTab === 'tracks'} className={subtitlePanelTab === 'tracks' ? 'is-active' : ''} onClick={() => setSubtitlePanelTab('tracks')}>Captions</button>
+                  <button type="button" role="tab" aria-selected={subtitlePanelTab === 'appearance'} className={subtitlePanelTab === 'appearance' ? 'is-active' : ''} onClick={() => setSubtitlePanelTab('appearance')}>Appearance</button>
+                </div>
+              ) : (
+                <h2>{settingsView === 'main' ? 'Settings' : ({ server: 'Server', quality: 'Quality', speed: 'Playback speed', introdb: 'Segments', audio: 'Audio', episodes: 'Episodes' } as const)[settingsView]}</h2>
+              )}
             </div>
+            {settingsView === 'episodes' && mediaType === 'tv' && (
+              <SeasonPicker seasons={seasons} currentSeason={episodePickerSeason} onSeasonChange={(value) => { setEpisodePickerSeason(value); onSeasonChange?.(value); }} />
+            )}
             <button
               type="button"
               className="moovie-player__popover-close"
@@ -1723,15 +1878,103 @@ export function MooviePlayer({
               <button type="button" onClick={() => setSettingsView('server')}><span>Server</span><span>{activeServer === 'giratina' ? 'Giratina' : 'Arceus'} <b>›</b></span></button>
               {qualityOptions.length > 0 && <button type="button" onClick={() => setSettingsView('quality')}><span>Quality</span><span>{activeQualityLabel || 'Auto'} <b>›</b></span></button>}
               <button type="button" onClick={() => setSettingsView('subtitles')}><span>Subtitles</span><span>{subtitlesOn ? (allSubtitleTracks.find((sub) => sub.url === activeSubUrl)?.label || 'On') : 'Off'} <b>›</b></span></button>
-              {mediaType === 'tv' && <button type="button" onClick={() => { setSettingsOpen(false); if (onOpenEpisodes) onOpenEpisodes(); else setEpisodesOpen(true); }}><span>Episodes</span><span>S{season} · E{episode} <b>›</b></span></button>}
-              <button type="button" onClick={() => setSettingsView('introdb')}><span>IntroDB</span><span>{introDbSegments.length ? `${introDbSegments.length} markers` : 'Skip markers'} <b>›</b></span></button>
+              <button type="button" onClick={() => setSettingsView('audio')}><span>Audio</span><span>{audioTrackOptions.find((track) => track.id === activeAudioTrack)?.label || streamInfo?.audioLanguage || 'Unknown'} <b>›</b></span></button>
+              {mediaType === 'tv' && <button type="button" onClick={() => { setSettingsView('episodes'); setSettingsOpen(true); }}><span>Episodes</span><span>S{season} · E{episode} <b>›</b></span></button>}
+              <button type="button" onClick={() => setSettingsView('introdb')}><span>Segments</span><span>{introDbSegments.length ? `${introDbSegments.length} markers` : 'Open'} <b>›</b></span></button>
               <button type="button" onClick={() => setSettingsView('speed')}><span>Playback speed</span><span>{playbackRate}× <b>›</b></span></button>
+              <button
+                type="button"
+                aria-pressed={settings.playback.pauseOnTabSwitch}
+                onClick={() =>
+                  updateSettings((prev) => ({
+                    ...prev,
+                    playback: {
+                      ...prev.playback,
+                      pauseOnTabSwitch: !prev.playback.pauseOnTabSwitch,
+                    },
+                  }))
+                }
+              >
+                <span>Pause on tab switch</span>
+                <span>{settings.playback.pauseOnTabSwitch ? 'On' : 'Off'}</span>
+              </button>
             </nav>
+          </>}
+
+          {settingsView === 'audio' && <div className="moovie-player__popover-group">
+            <span className="moovie-player__popover-label">Audio track</span>
+            {audioTrackOptions.length > 0 ? (
+              <div className="moovie-player__popover-pills" aria-label="Available audio languages">
+                {audioTrackOptions.map((track) => (
+                  <button
+                    key={track.id}
+                    type="button"
+                    className={`moovie-player__pill ${activeAudioTrack === track.id ? 'is-active' : ''}`}
+                    aria-pressed={activeAudioTrack === track.id}
+                    onClick={() => {
+                      const hls = hlsRef.current;
+                      if (!hls) return;
+                      hls.audioTrack = track.id;
+                      setActiveAudioTrack(track.id);
+                      updateSettings((prev) => ({
+                        ...prev,
+                        playback: { ...prev.playback, preferredAudioLanguage: track.language || track.label },
+                      }));
+                    }}
+                  >
+                    {track.label}{track.language && track.label !== track.language ? ` (${track.language})` : ''}
+                  </button>
+                ))}
+              </div>
+            ) : (
+              <p className="moovie-player__subtitle-status">Audio language is not available for this stream.</p>
+            )}
+            <span className="moovie-player__popover-label">Audio volume</span>
             <div className="moovie-player__settings-volume">
               <button type="button" onClick={toggleMute}>{isMuted ? 'Unmute' : 'Mute'}</button>
-              <input type="range" min={0} max={1} step={0.05} value={isMuted ? 0 : volume} onChange={(event) => handleVolumeChange(Number(event.target.value))} aria-label="Volume level" />
+              <input type="range" min={0} max={1} step={0.05} value={isMuted ? 0 : volume} onChange={(event) => handleVolumeChange(Number(event.target.value))} aria-label="Audio volume level" />
             </div>
-          </>}
+            <button
+              type="button"
+              className={`moovie-player__pill ${settings.playback.rememberVolume ? 'is-active' : ''}`}
+              aria-pressed={settings.playback.rememberVolume}
+              onClick={() => updateSettings((prev) => ({
+                ...prev,
+                playback: {
+                  ...prev.playback,
+                  rememberVolume: !prev.playback.rememberVolume,
+                  ...(prev.playback.rememberVolume ? {} : { savedVolume: volume, savedMuted: isMuted }),
+                },
+              }))}
+            >
+              Remember volume {settings.playback.rememberVolume ? 'On' : 'Off'}
+            </button>
+          </div>}
+
+          {settingsView === 'episodes' && mediaType === 'tv' && <div className="moovie-player__popover-group moovie-player__episodes-settings">
+            <div className="moovie-player__episode-tools">
+              <span>{episodes.findIndex((item) => item.episode_number === episode) + 1} / {episodes.length}</span>
+            </div>
+            {episodesLoading ? <p className="moovie-player__episode-empty">Loading episodes…</p> : (
+              <ol className="moovie-player__episode-list" onKeyDown={(e) => {
+                if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
+                e.preventDefault();
+                const buttons = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('.moovie-player__episode-item'));
+                const currentIndex = buttons.indexOf(document.activeElement as HTMLButtonElement);
+                const nextIndex = e.key === 'Home' ? 0 : e.key === 'End' ? buttons.length - 1 : Math.max(0, Math.min(buttons.length - 1, currentIndex + (e.key === 'ArrowDown' ? 1 : -1)));
+                buttons[nextIndex]?.focus();
+              }}>
+                {episodes.map((item) => (
+                  <li key={item.id}>
+                    <button ref={item.episode_number === episode ? activeEpisodeRef : undefined} type="button" tabIndex={item.episode_number === episode ? 0 : -1} className={`moovie-player__episode-item ${item.episode_number === episode ? 'is-active' : ''}`} aria-current={item.episode_number === episode ? 'true' : undefined} onClick={() => { onSelectEpisode?.(item.episode_number); setSettingsOpen(false); setSettingsView('main'); episodeTriggerRef.current?.focus(); }}>
+                      <span className="moovie-player__episode-still">{item.still_path ? <img src={getWebImage(item.still_path, 'small')} alt="" /> : <span>EP {String(item.episode_number).padStart(2, '0')}</span>}</span>
+                      <span className="moovie-player__episode-copy"><strong>{item.episode_number}. {item.name || `Episode ${item.episode_number}`}</strong><small>{item.runtime ? `${item.runtime} min` : `Episode ${item.episode_number}`}</small></span>
+                    </button>
+                  </li>
+                ))}
+              </ol>
+            )}
+          </div>}
 
           {settingsView === 'server' && <div className="moovie-player__popover-group">
             <span className="moovie-player__popover-label">Server</span>
@@ -1743,12 +1986,12 @@ export function MooviePlayer({
               >
                 Arceus
               </button>
-              <button type="button" className={`moovie-player__pill ${activeServer === 'giratina' ? 'is-active' : ''}`} onClick={() => { setVideoError(false); setResolving(true); void fetchRayquazaStream(mediaId, mediaType, season, episode).then(({ data }) => { if (data?.success && data.streamUrl) { setActiveServer('giratina'); setStreamUrl(data.streamUrl); setIsBuffering(true); setSubtitleTracks(data.subtitles || []); setStreamKey((key) => key + 1); } else setVideoError(true); }).finally(() => setResolving(false)); }}>Giratina</button>
+              <button type="button" className={`moovie-player__pill ${activeServer === 'giratina' ? 'is-active' : ''}`} onClick={() => { setVideoError(false); setResolving(true); void fetchRayquazaStream(mediaId, mediaType, season, episode).then(({ data }) => { setStreamInfo(data); if (data?.success && data.streamUrl) { setActiveServer('giratina'); setStreamUrl(data.streamUrl); setIsBuffering(true); setSubtitleTracks(data.subtitles || []); setStreamKey((key) => key + 1); } else setVideoError(true); }).finally(() => setResolving(false)); }}>Giratina</button>
             </div>
           </div>}
 
           {settingsView === 'quality' && qualityOptions.length > 0 && (
-            <div className="moovie-player__popover-group">
+        <div className="moovie-player__popover-group">
               <span className="moovie-player__popover-label">Quality</span>
               <div className="moovie-player__popover-pills">
                 {qualityOptions.map((option) => (
@@ -1766,19 +2009,20 @@ export function MooviePlayer({
           )}
 
           {settingsView === 'subtitles' && <div className="moovie-player__popover-group">
-            <div className="moovie-player__subtitle-panel-head">
-              <span className="moovie-player__popover-label">Subtitles</span>
-              <div className="moovie-player__subtitle-tabs" role="tablist" aria-label="Subtitle options">
-                <button type="button" role="tab" aria-selected={subtitlePanelTab === 'tracks'} className={subtitlePanelTab === 'tracks' ? 'is-active' : ''} onClick={() => setSubtitlePanelTab('tracks')}>Captions</button>
-                <button type="button" role="tab" aria-selected={subtitlePanelTab === 'appearance'} className={subtitlePanelTab === 'appearance' ? 'is-active' : ''} onClick={() => setSubtitlePanelTab('appearance')}>Appearance</button>
-              </div>
+            <div className="moovie-player__subtitle-source-tabs" role="tablist" aria-label="Subtitle source" hidden={subtitlePanelTab !== 'tracks'}>
+              <button type="button" role="tab" aria-selected={subtitleSourceTab === 'direct'} className={subtitleSourceTab === 'direct' ? 'is-active' : ''} onClick={() => setSubtitleSourceTab('direct')}>Direct subtitles <small>{allSubtitleTracks.length}</small></button>
+              <button type="button" role="tab" aria-selected={subtitleSourceTab === 'opensubtitles'} className={subtitleSourceTab === 'opensubtitles' ? 'is-active' : ''} onClick={() => { setSubtitleSourceTab('opensubtitles'); if (!subtitleSearchBusy) void searchOpenSubtitles(); }}>OpenSubtitles</button>
             </div>
-            <div className="moovie-player__sub-settings" hidden={subtitlePanelTab !== 'tracks'}>
+            <div className="moovie-player__sub-settings" hidden={subtitlePanelTab !== 'tracks' || subtitleSourceTab !== 'opensubtitles'}>
               <div className="moovie-player__subtitle-sources">
                 <div className="moovie-player__subtitle-source-row">
                   <label className="moovie-player__subtitle-language">
                     <span>OpenSubtitles language</span>
-                    <select className="moovie-player__sub-select" value={subtitleLanguage} onChange={(event) => setSubtitleLanguage(event.target.value)} aria-label="OpenSubtitles language">
+                    <select className="moovie-player__sub-select" value={subtitleLanguage} onChange={(event) => {
+                      const language = event.target.value;
+                      setSubtitleLanguage(language);
+                      updateSettings((prev) => ({ ...prev, playback: { ...prev.playback, preferredSubtitleLanguage: language } }));
+                    }} aria-label="Preferred subtitle language">
                       <option value="en">English</option><option value="es">Spanish</option><option value="fr">French</option><option value="de">German</option><option value="it">Italian</option><option value="pt">Portuguese</option><option value="ja">Japanese</option><option value="ko">Korean</option><option value="zh">Chinese</option><option value="hi">Hindi</option><option value="ar">Arabic</option><option value="ru">Russian</option>
                     </select>
                   </label>
@@ -1795,10 +2039,10 @@ export function MooviePlayer({
                   void file.text().then((text) => addSubtitleText(text, file.name, 'custom')).catch(() => setSubtitleSearchError('Could not read that subtitle file.'));
                 }} />
               </div>
-              {subtitleSearchResults.length > 0 && <div className="moovie-player__subtitle-track-list" aria-label="OpenSubtitles search results">
+              {subtitleSearchResults.length > 0 && <div className="moovie-player__subtitle-track-list moovie-player__subtitle-track-list--search" aria-label="OpenSubtitles search results">
                 {subtitleSearchResults.map((result) => {
                   const language = subtitleLanguageMeta(result.language);
-                  return <button key={result.fileId} type="button" className="moovie-player__subtitle-track" disabled={subtitleSearchBusy} onClick={() => void downloadOpenSubtitle(result)}>
+                  return <button key={result.fileId} type="button" className="moovie-player__subtitle-track" title={result.release} disabled={subtitleSearchBusy} onClick={() => void downloadOpenSubtitle(result)}>
                     <span className="moovie-player__subtitle-flag" aria-hidden="true">{language.flag}</span>
                     <span className="moovie-player__subtitle-track-copy"><strong>{result.release}</strong><small>{language.name}{result.hearingImpaired ? ' · SDH' : ''}</small></span>
                     <span className="moovie-player__subtitle-track-action">{subtitleSearchBusy ? 'Loading…' : 'Add'}</span>
@@ -1807,10 +2051,9 @@ export function MooviePlayer({
               </div>}
               {subtitleSearchError && <p className="moovie-player__subtitle-status" role="status">{subtitleSearchError}</p>}
             </div>
-            <div className="moovie-player__subtitle-available" hidden={subtitlePanelTab !== 'tracks'}>
-              <div className="moovie-player__subtitle-list-head"><span className="moovie-player__popover-label">Available subtitles</span><small>{allSubtitleTracks.length}</small></div>
+            <div className="moovie-player__subtitle-available" hidden={subtitlePanelTab !== 'tracks' || subtitleSourceTab !== 'direct'}>
               {allSubtitleTracks.length > 3 && <input className="moovie-player__sub-search" type="search" value={subtitleTrackFilter} onChange={(event) => setSubtitleTrackFilter(event.target.value)} placeholder="Filter subtitles" aria-label="Filter available subtitles" />}
-              <div className="moovie-player__subtitle-track-list" aria-label="Available subtitles">
+              <div className="moovie-player__subtitle-track-list" aria-label="Direct subtitles">
                 <button type="button" className={`moovie-player__subtitle-track ${!subtitlesOn ? 'is-active' : ''}`} aria-pressed={!subtitlesOn} onClick={() => { setSubtitlesOn(false); setActiveSubUrl(null); }}>
                   <span className="moovie-player__subtitle-flag moovie-player__subtitle-flag--off" aria-hidden="true">×</span>
                   <span className="moovie-player__subtitle-track-copy"><strong>Off</strong><small>Hide subtitles</small></span>
@@ -1819,13 +2062,13 @@ export function MooviePlayer({
                 {allSubtitleTracks.filter((sub) => `${sub.label} ${sub.lang}`.toLowerCase().includes(subtitleTrackFilter.trim().toLowerCase())).map((sub) => {
                   const language = subtitleLanguageMeta(sub.lang);
                   const selected = subtitlesOn && activeSubUrl === sub.url;
-                  return <button key={sub.url} type="button" className={`moovie-player__subtitle-track ${selected ? 'is-active' : ''}`} aria-pressed={selected} onClick={() => { setActiveSubLang(sub.lang); setActiveSubUrl(sub.url); setSubtitlesOn(true); }}>
+                  return <button key={sub.url} type="button" className={`moovie-player__subtitle-track ${selected ? 'is-active' : ''}`} title={sub.label} aria-pressed={selected} onClick={() => { setActiveSubLang(sub.lang); setActiveSubUrl(sub.url); setSubtitlesOn(true); updateSettings((prev) => ({ ...prev, playback: { ...prev.playback, preferredSubtitleLanguage: sub.lang } })); }}>
                     <span className="moovie-player__subtitle-flag" aria-hidden="true">{language.flag}</span>
                     <span className="moovie-player__subtitle-track-copy"><strong>{sub.label}</strong><small>{language.name}</small></span>
                     {selected && <span className="moovie-player__subtitle-track-check" aria-hidden="true">✓</span>}
                   </button>;
                 })}
-                {allSubtitleTracks.length === 0 && <p className="moovie-player__subtitle-status">No stream subtitles are available yet. Upload a file or search OpenSubtitles above.</p>}
+                {allSubtitleTracks.length === 0 && <p className="moovie-player__subtitle-status">{activeServer === 'arceus' ? 'Arceus did not provide subtitle tracks for this stream.' : 'This stream did not provide subtitle tracks.'} Upload a file or search OpenSubtitles above.</p>}
               </div>
             </div>
             <div className="moovie-player__sub-settings" hidden={subtitlePanelTab !== 'appearance'}>
@@ -1922,7 +2165,7 @@ export function MooviePlayer({
           </div>}
 
           {settingsView === 'introdb' && <div className="moovie-player__popover-group">
-            <span className="moovie-player__popover-label">Skip markers by TheIntroDB</span>
+            <span className="moovie-player__popover-label">Available segments</span>
             <p className="moovie-player__subtitle-status">Community timestamps are matched using this title’s TMDB id, episode, and playback duration.</p>
             <div className="moovie-player__popover-pills">
               <button type="button" className={`moovie-player__pill ${settings.playback.skipSegments ? 'is-active' : ''}`} onClick={() => updateSettings((prev) => ({ ...prev, playback: { ...prev.playback, skipSegments: !prev.playback.skipSegments } }))}>Skip buttons {settings.playback.skipSegments ? 'On' : 'Off'}</button>
@@ -1952,34 +2195,6 @@ export function MooviePlayer({
             </div>
           </div>}
         </div>
-      )}
-
-      {mediaType === 'tv' && episodesOpen && (
-        <aside className="moovie-player__episode-panel" aria-label="Episodes" onClick={(e) => e.stopPropagation()}>
-          <div className="moovie-player__episode-tools">
-            <SeasonPicker seasons={seasons} currentSeason={episodePickerSeason} onSeasonChange={(value) => { setEpisodePickerSeason(value); onSeasonChange?.(value); }} />
-            <span>{episodes.findIndex((item) => item.episode_number === episode) + 1} / {episodes.length}</span>
-          </div>
-          {episodesLoading ? <p className="moovie-player__episode-empty">Loading episodes…</p> : (
-            <ol className="moovie-player__episode-list" onKeyDown={(e) => {
-              if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(e.key)) return;
-              e.preventDefault();
-              const buttons = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('.moovie-player__episode-item'));
-              const currentIndex = buttons.indexOf(document.activeElement as HTMLButtonElement);
-              const nextIndex = e.key === 'Home' ? 0 : e.key === 'End' ? buttons.length - 1 : Math.max(0, Math.min(buttons.length - 1, currentIndex + (e.key === 'ArrowDown' ? 1 : -1)));
-              buttons[nextIndex]?.focus();
-            }}>
-              {episodes.map((item) => (
-                <li key={item.id}>
-                  <button ref={item.episode_number === episode ? activeEpisodeRef : undefined} type="button" tabIndex={item.episode_number === episode ? 0 : -1} className={`moovie-player__episode-item ${item.episode_number === episode ? 'is-active' : ''}`} aria-current={item.episode_number === episode ? 'true' : undefined} onClick={() => { onSelectEpisode?.(item.episode_number); setEpisodesOpen(false); episodeTriggerRef.current?.focus(); }}>
-                    <span className="moovie-player__episode-still">{item.still_path ? <img src={getWebImage(item.still_path, 'small')} alt="" /> : <span>EP {String(item.episode_number).padStart(2, '0')}</span>}</span>
-                    <span className="moovie-player__episode-copy"><strong>{item.episode_number}. {item.name || `Episode ${item.episode_number}`}</strong><small>{item.runtime ? `${item.runtime} min` : `Episode ${item.episode_number}`}</small></span>
-                  </button>
-                </li>
-              ))}
-            </ol>
-          )}
-        </aside>
       )}
 
       {/* Bottom Bar — matches Settings -> Playback -> Your Player */}
@@ -2057,7 +2272,7 @@ export function MooviePlayer({
             const isActive =
               (ctrl.id === 'subtitles' && subtitlesOn) ||
               (ctrl.id === 'settings' && settingsOpen) ||
-              (ctrl.id === 'episodes' && episodesOpen);
+              (ctrl.id === 'episodes' && settingsOpen && settingsView === 'episodes');
 
             return (
               <React.Fragment key={ctrl.id}>

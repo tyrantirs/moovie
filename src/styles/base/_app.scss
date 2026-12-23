@@ -14,7 +14,7 @@
   background: var(--ember);
   color: var(--ink-900);
   font-family: var(--font-ui);
-  font-size: 0.875rem;
+  font-size: var(--fs-sm);
   font-weight: 600;
   border-radius: var(--r-pill);
   text-decoration: none;
@@ -89,8 +89,8 @@ body.lm-locked {
   text-align: center;
 
   &__panel {
-    max-width: 420px;
-    padding: var(--s-7) var(--s-6);
+    width: min(520px, calc(100vw - 2rem));
+    padding: clamp(2rem, 4vw, 4rem) clamp(1.5rem, 3vw, 3rem);
     background: var(--ink-850);
     border: 1px solid var(--rule-strong);
     border-radius: var(--r-md);
@@ -99,7 +99,7 @@ body.lm-locked {
 
   &__eyebrow {
     font-family: var(--font-mono);
-    font-size: 0.72rem;
+    font-size: var(--fs-xs);
     letter-spacing: var(--ls-micro);
     text-transform: uppercase;
     color: var(--ember);
