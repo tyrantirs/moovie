@@ -163,6 +163,19 @@
   }
 }
 
+// Short desktop viewports need room for the hero copy and the shelves below it.
+@media (min-width: 721px) and (max-height: 800px) {
+  .billboard {
+    min-height: clamp(480px, 70vh, 560px);
+
+    &__content { padding-block: clamp(1.5rem, 5vh, 2.5rem); }
+    &__title { font-size: clamp(2.75rem, 5.2vw, 4.5rem); }
+    &__meta { margin-top: 1rem; }
+    &__overview { margin-top: 1rem; }
+    &__actions { margin-top: 1.25rem; }
+  }
+}
+
 .spotlight {
   position: relative;
   padding-block: clamp(var(--s-7), 8vw, var(--s-10));
