@@ -178,6 +178,11 @@
   &:hover &__numeral { -webkit-text-stroke-color: var(--ember); }
 }
 
+@media (min-width: 721px) and (max-height: 800px) {
+  .topten { padding-inline-start: clamp(2.5rem, 7vw, 6rem); }
+  .topten__numeral { font-size: clamp(8rem, 18vw, 14rem); }
+}
+
 .continue {
   display: block;
 
