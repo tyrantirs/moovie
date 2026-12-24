@@ -9,6 +9,18 @@
   }
 }
 
+.wt-layout:not(.wt-layout--room) {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  min-height: 100dvh;
+
+  > .wt-page {
+    flex: 1 0 auto;
+    width: 100%;
+  }
+}
+
 .wt-theatre-shade {
   position: fixed;
   inset: 0;
