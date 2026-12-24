@@ -280,9 +280,6 @@
   .wt-rooms-grid { grid-template-columns: 1fr; }
   .wt-chat__header { align-items: flex-start; flex-wrap: wrap; padding: var(--s-2) var(--s-3); }
   .wt-chat__title { align-self: center; }
-
-
-
 }
 
 @media (max-width: 768px) {
@@ -914,7 +911,7 @@
   border-radius: var(--r-lg);
   display: flex;
   flex-direction: column;
-  height: min(800px, max(360px, 72dvh));
+  height: clamp(500px, 72vh, 740px);
   overflow: hidden;
 
   &__header {
@@ -965,26 +962,6 @@
   }
 }
 
-@media (min-width: 1081px) {
-  .wt-stage {
-    --wt-room-height: min(540px, max(320px, 52dvh));
-  }
-
-  .wt-chat { height: var(--wt-room-height); }
-
-  .wt-player-wrap {
-    display: flex;
-    justify-content: center;
-    height: var(--wt-room-height);
-  }
-
-  .wt-player-frame {
-    width: min(100%, min(960px, 92.45dvh));
-    height: 100%;
-    aspect-ratio: auto;
-  }
-}
-
 .wt-msg {
   display: flex;
   justify-content: flex-start;
@@ -998,7 +975,7 @@
     border-radius: var(--r-pill);
     background: var(--surface-tint);
     color: var(--bone-400);
-    font-size: var(--fs-sm);
+    font-size: 0.75rem;
     text-align: center;
   }
 
@@ -1048,13 +1025,13 @@
     background: rgba(255, 90, 31, 0.2);
     color: var(--ember);
     font-family: var(--font-mono);
-    font-size: var(--fs-xs);
+    font-size: 0.625rem;
     font-weight: 700;
   }
 
   &__time {
     font-family: var(--font-mono);
-    font-size: var(--fs-xs);
+    font-size: 0.65rem;
     color: var(--bone-500);
     margin-left: auto;
   }

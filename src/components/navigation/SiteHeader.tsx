@@ -279,15 +279,7 @@ export function SiteHeader() {
                   </button>
                   {helpOpen && (
                     <div className="site-header__help" role="region" aria-label="Help and support">
-                      {user?.userCode ? (
-                        <>
-                          <span className="site-header__help-label">Your unique user ID</span>
-                          <code>{user.userCode}</code>
-                          <p>Give this code to a moderator when asking for help with an issue.</p>
-                        </>
-                      ) : (
-                        <p>Sign in to view your unique user ID. Give it to a moderator when asking for help with an issue.</p>
-                      )}
+                      <p>Contact a moderator and include your username when asking for help.</p>
                     </div>
                   )}
                   {user ? (
@@ -377,10 +369,7 @@ export function SiteHeader() {
                 </Link>
                 <div className="site-header__drawer-help">
                   <strong>Help</strong>
-                  {user?.userCode ? <code>{user.userCode}</code> : null}
-                  <p>{user?.userCode
-                    ? 'Give this unique ID to a moderator when asking for help with an issue.'
-                    : 'Sign in to view your unique user ID. Give it to a moderator when asking for help with an issue.'}</p>
+                  <p>Contact a moderator and include your username when asking for help.</p>
                 </div>
                 {user ? (
                   <button

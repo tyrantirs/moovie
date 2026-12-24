@@ -13,14 +13,12 @@ interface AuthViewProps {
 
 export function AuthView({ mode }: AuthViewProps) {
   const [isSignUp, setIsSignUp] = useState(mode === 'sign-up');
+  const [step, setStep] = useState<'username' | 'pin'>('username');
   const router = useRouter();
   const { user, ready, signIn, signUp, signOut } = useAuth();
 
   const [username, setUsername] = useState('');
   const [pin, setPin] = useState('');
-  const [confirmPin, setConfirmPin] = useState('');
-  const [createdPin, setCreatedPin] = useState<string | null>(null);
-  const [createdUserCode, setCreatedUserCode] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
@@ -31,29 +29,44 @@ export function AuthView({ mode }: AuthViewProps) {
     return '/';
   };
 
+  const switchMode = (nextIsSignUp: boolean) => {
+    setIsSignUp(nextIsSignUp);
+    setStep('username');
+    setPin('');
+    setError(null);
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
 
-    if (!isSignUp && !/^\d{4}$/.test(pin)) {
-      setError('Enter your 4-digit PIN.');
+    if (step === 'username') {
+      const normalizedUsername = username.trim();
+      if (!normalizedUsername) {
+        setError('Enter your username.');
+        return;
+      }
+      if (isSignUp && normalizedUsername.length < 2) {
+        setError('Username must be at least 2 characters.');
+        return;
+      }
+      setStep('pin');
       return;
     }
+
     if (isSignUp && !/^\d{4}$/.test(pin)) {
       setError('Choose a 4-digit PIN.');
       return;
     }
-    if (isSignUp && pin !== confirmPin) {
-      setError('The PINs do not match.');
+    if (!isSignUp && !/^\d{4}$/.test(pin)) {
+      setError('Enter your 4-digit PIN.');
       return;
     }
-
     setSubmitting(true);
     try {
       if (isSignUp) {
-        const { pin: chosenPin, userCode } = await signUp({ username: username.trim(), pin });
-        setCreatedPin(chosenPin);
-        setCreatedUserCode(userCode);
+        await signUp({ username: username.trim(), pin });
+        router.push(getRedirectTarget());
       } else {
         await signIn({ username: username.trim(), pin });
         router.push(getRedirectTarget());
@@ -82,50 +95,22 @@ export function AuthView({ mode }: AuthViewProps) {
               {isSignUp ? 'Create account' : 'Sign in'}
             </h1>
             <p className="auth-card__sub">
-              {isSignUp
-                ? "Pick a lowercase username and choose a 4-digit PIN. We'll also give you a unique 10-digit user code."
-                : 'Enter your username and PIN to return to your screening room.'}
+              {step === 'username'
+                ? 'Enter your username to continue.'
+                : isSignUp
+                  ? 'Choose a 4-digit PIN for signing in.'
+                  : 'Enter your 4-digit PIN to continue.'}
             </p>
           </div>
 
-          {!createdPin && !(ready && user) && (
+          {!(ready && user) && (
             <div className="auth-mode-switch" role="tablist" aria-label="Account access">
-              <button type="button" role="tab" aria-selected={!isSignUp} className={!isSignUp ? 'is-active' : ''} onClick={() => { setIsSignUp(false); setError(null); }}>Sign in</button>
-              <button type="button" role="tab" aria-selected={isSignUp} className={isSignUp ? 'is-active' : ''} onClick={() => { setIsSignUp(true); setError(null); }}>Create account</button>
+              <button type="button" role="tab" aria-selected={!isSignUp} className={!isSignUp ? 'is-active' : ''} onClick={() => switchMode(false)}>Sign in</button>
+              <button type="button" role="tab" aria-selected={isSignUp} className={isSignUp ? 'is-active' : ''} onClick={() => switchMode(true)}>Create account</button>
             </div>
           )}
 
-          {createdPin ? (
-            <div className="auth-pin">
-              {createdUserCode && (
-                <>
-                  <p className="auth-pin__label">Your unique user code</p>
-                  <div className="auth-pin__code auth-pin__code--user" aria-label={`Your unique user code is ${createdUserCode}`}>
-                    {createdUserCode.split('').map((digit, index) => (
-                      <span key={`user-code-${index}`}>{digit}</span>
-                    ))}
-                  </div>
-                </>
-              )}
-              <p className="auth-pin__label">Your 4-digit PIN</p>
-              <div className="auth-pin__code" aria-label={`Your PIN is ${createdPin}`}>
-                {createdPin.split('').map((digit, index) => (
-                  <span key={index}>{digit}</span>
-                ))}
-              </div>
-              <p className="auth-pin__warning">
-                Keep this PIN private. If you forget it, you can update it after signing in.
-              </p>
-              <Button
-                variant="primary"
-                size="lg"
-                block
-                onClick={() => router.push(getRedirectTarget())}
-              >
-                I&apos;ve saved it — Continue
-              </Button>
-            </div>
-          ) : ready && user ? (
+          {ready && user ? (
             <div className="auth-session">
               <div className="auth-session__badge">
                 <div>
@@ -150,50 +135,59 @@ export function AuthView({ mode }: AuthViewProps) {
                 </div>
               )}
 
-              <div className="auth-field">
-                <label className="auth-field__label" htmlFor="auth-username">
-                  Username
-                </label>
-                <input
-                  id="auth-username"
-                  name="username"
-                  type="text"
-                  autoComplete="username"
-                  required
-                  autoCapitalize="none"
-                  autoCorrect="off"
-                  spellCheck={false}
-                  maxLength={24}
-                  placeholder={isSignUp ? 'Choose a lowercase username' : 'Enter your username'}
-                  className="auth-field__input"
-                  value={username}
-                  onChange={(e) =>
-                    setUsername(
-                      e.target.value
-                        .toLowerCase()
-                        .replace(/[^a-z]/g, '')
-                        .slice(0, 24)
-                    )
-                  }
-                />
-              </div>
-
-              {isSignUp ? (
+              {step === 'username' ? (
+                <div className="auth-field">
+                  <label className="auth-field__label" htmlFor="auth-username">
+                    Username
+                  </label>
+                  <input
+                    id="auth-username"
+                    name="username"
+                    type="text"
+                    autoComplete="username"
+                    required
+                    autoFocus
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
+                    maxLength={24}
+                    placeholder={isSignUp ? 'Choose a lowercase username' : 'Enter your username'}
+                    className="auth-field__input"
+                    value={username}
+                    onChange={(e) =>
+                      setUsername(
+                        e.target.value
+                          .toLowerCase()
+                          .replace(/[^a-z]/g, '')
+                          .slice(0, 24)
+                      )
+                    }
+                  />
+                </div>
+              ) : isSignUp ? (
                 <>
                   <div className="auth-field">
                     <span className="auth-field__label">Choose a 4-digit PIN</span>
-                    <PinInput value={pin} onChange={setPin} ariaLabel="Choose a 4-digit PIN" />
-                  </div>
-                  <div className="auth-field">
-                    <span className="auth-field__label">Confirm PIN</span>
-                    <PinInput value={confirmPin} onChange={setConfirmPin} ariaLabel="Confirm 4-digit PIN" />
+                    <PinInput value={pin} onChange={setPin} ariaLabel="Choose a 4-digit PIN" autoFocus />
                   </div>
                 </>
               ) : (
                 <div className="auth-field">
                   <span className="auth-field__label">4-digit PIN</span>
-                  <PinInput value={pin} onChange={setPin} ariaLabel="4-digit PIN" />
+                  <PinInput value={pin} onChange={setPin} ariaLabel="4-digit PIN" autoFocus />
                 </div>
+              )}
+
+              {step === 'pin' && (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="md"
+                  block
+                  onClick={() => { setStep('username'); setError(null); }}
+                >
+                  Back to username
+                </Button>
               )}
 
               <Button
@@ -204,7 +198,7 @@ export function AuthView({ mode }: AuthViewProps) {
                 loading={submitting}
                 className="auth-form__submit"
               >
-                {isSignUp ? 'Create account' : 'Sign in'}
+                {step === 'username' ? 'Continue' : isSignUp ? 'Create account' : 'Sign in'}
               </Button>
             </form>
           )}

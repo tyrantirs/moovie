@@ -369,8 +369,6 @@ export function WatchTogetherView() {
     return matches.sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
   }, [rooms, lobbySearchQuery]);
 
-  const featuredRoom = filteredRooms.find((room) => room.isPublic) || rooms.find((room) => room.isPublic) || null;
-
   const totalPages = Math.max(1, Math.ceil(filteredRooms.length / PAGE_SIZE));
   const pagedRooms = useMemo(() => {
     const start = (page - 1) * PAGE_SIZE;
@@ -781,7 +779,6 @@ export function WatchTogetherView() {
                 </div>
                 <div className="wt-chat__header">
                   <span className="wt-chat__title">Live Chat</span>
-
                 </div>
 
                 <div className="wt-chat__messages" ref={chatMessagesRef}>
@@ -871,16 +868,6 @@ export function WatchTogetherView() {
                 </div>}
               </section>
             )}
-
-            {featuredRoom && <section className="wt-featured" style={featuredRoom.backdropPath ? { backgroundImage: `linear-gradient(90deg, rgba(13,12,10,.96) 0%, rgba(13,12,10,.75) 48%, rgba(13,12,10,.4) 100%), url(${getWebImage(featuredRoom.backdropPath, 'large')})` } : undefined}>
-              <div className="wt-featured__copy">
-                <span className="wt-featured__badge"><span className="wt-featured__dot" /> {featuredRoom.playbackState === 'playing' ? 'LIVE SCREENING' : 'ROOM PAUSED'}</span>
-                <h2>{featuredRoom.mediaTitle}</h2>
-                <p>Hosted by <strong>{featuredRoom.hostName}</strong>{featuredRoom.mediaType === 'tv' ? ` · Season ${featuredRoom.season}, Episode ${featuredRoom.episode}` : ' · Movie night'}</p>
-                <span className="wt-featured__room">{featuredRoom.title}</span>
-              </div>
-              <Button variant="primary" size="md" onClick={() => void enterRoom(featuredRoom)}>Join screening</Button>
-            </section>}
 
             <form className="wt-lobby__search" onSubmit={handleLobbySearch}>
               <input

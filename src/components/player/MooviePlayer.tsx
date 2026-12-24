@@ -1850,7 +1850,7 @@ export function MooviePlayer({
         >
           <div className="moovie-player__popover-head">
             <div className={`moovie-player__settings-heading ${settingsView === 'subtitles' ? 'moovie-player__settings-heading--subtitles' : ''}`}>
-              {settingsView !== 'main' && <button type="button" className="moovie-player__settings-back" onClick={() => setSettingsView('main')}>‹ Player settings</button>}
+              {settingsView !== 'main' && <button type="button" className="moovie-player__settings-back" aria-label="Back to player settings" onClick={() => setSettingsView('main')}>‹</button>}
               {settingsView === 'subtitles' ? (
                 <div className="moovie-player__subtitle-tabs" role="tablist" aria-label="Subtitle options">
                   <button type="button" role="tab" aria-selected={subtitlePanelTab === 'tracks'} className={subtitlePanelTab === 'tracks' ? 'is-active' : ''} onClick={() => setSubtitlePanelTab('tracks')}>Captions</button>
@@ -1977,7 +1977,6 @@ export function MooviePlayer({
           </div>}
 
           {settingsView === 'server' && <div className="moovie-player__popover-group">
-            <span className="moovie-player__popover-label">Server</span>
             <div className="moovie-player__popover-pills">
               <button
                 type="button"
@@ -1992,7 +1991,6 @@ export function MooviePlayer({
 
           {settingsView === 'quality' && qualityOptions.length > 0 && (
         <div className="moovie-player__popover-group">
-              <span className="moovie-player__popover-label">Quality</span>
               <div className="moovie-player__popover-pills">
                 {qualityOptions.map((option) => (
                   <button
@@ -2165,7 +2163,6 @@ export function MooviePlayer({
           </div>}
 
           {settingsView === 'introdb' && <div className="moovie-player__popover-group">
-            <span className="moovie-player__popover-label">Available segments</span>
             <p className="moovie-player__subtitle-status">Community timestamps are matched using this title’s TMDB id, episode, and playback duration.</p>
             <div className="moovie-player__popover-pills">
               <button type="button" className={`moovie-player__pill ${settings.playback.skipSegments ? 'is-active' : ''}`} onClick={() => updateSettings((prev) => ({ ...prev, playback: { ...prev.playback, skipSegments: !prev.playback.skipSegments } }))}>Skip buttons {settings.playback.skipSegments ? 'On' : 'Off'}</button>
@@ -2177,7 +2174,6 @@ export function MooviePlayer({
           </div>}
 
           {settingsView === 'speed' && <div className="moovie-player__popover-group">
-            <span className="moovie-player__popover-label">Speed</span>
             <div className="moovie-player__popover-pills">
               {SPEED_OPTIONS.map((rate) => (
                 <button

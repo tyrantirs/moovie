@@ -10,7 +10,6 @@ import { useToast } from '@/context/ToastContext';
 import { useWatchlist } from '@/context/WatchlistContext';
 import {
   DEFAULT_PLAYER_CONTROLS,
-  DEFAULT_SOURCE_PRIORITY,
   THEMES,
   type PlayerControlId,
 } from '@/lib/settings';
@@ -125,9 +124,6 @@ export function SettingsView() {
   const [loginUsername, setLoginUsername] = useState('');
   const [loginPin, setLoginPin] = useState('');
   const [loginLoading, setLoginLoading] = useState(false);
-  // Drag state for Source Priority
-  const [dragSourceIdx, setDragSourceIdx] = useState<number | null>(null);
-
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoginLoading(true);
@@ -140,19 +136,6 @@ export function SettingsView() {
     } finally {
       setLoginLoading(false);
     }
-  };
-
-  const moveSource = (from: number, to: number) => {
-    if (to < 0 || to >= settings.playback.sourcePriority.length) return;
-    updateSettings((prev) => {
-      const next = [...prev.playback.sourcePriority];
-      const [moved] = next.splice(from, 1);
-      next.splice(to, 0, moved);
-      return {
-        ...prev,
-        playback: { ...prev.playback, sourcePriority: next },
-      };
-    });
   };
 
   const togglePlayerControl = (id: PlayerControlId) => {
@@ -508,73 +491,6 @@ export function SettingsView() {
                   }
                 />
 
-              </div>
-
-              {/* Source Priority */}
-              <div className="settings-block">
-                <div className="settings-block__head">
-                  <div>
-                    <h3>Source Priority</h3>
-                    <p>Drag or use arrows to change which source plays first.</p>
-                  </div>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => {
-                      updateSettings((prev) => ({
-                        ...prev,
-                        playback: { ...prev.playback, sourcePriority: DEFAULT_SOURCE_PRIORITY },
-                      }));
-                      addToast('Source priority reset.', 'info');
-                    }}
-                  >
-                    Reset
-                  </Button>
-                </div>
-                <div className="settings-sources">
-                  {settings.playback.sourcePriority.map((name, idx) => (
-                    <div
-                      key={name}
-                      draggable
-                      onDragStart={() => setDragSourceIdx(idx)}
-                      onDragOver={(e) => e.preventDefault()}
-                      onDrop={() => {
-                        if (dragSourceIdx !== null && dragSourceIdx !== idx) {
-                          moveSource(dragSourceIdx, idx);
-                        }
-                        setDragSourceIdx(null);
-                      }}
-                      className="settings-source-item"
-                    >
-                      <span className="settings-source-item__num">{idx + 1}</span>
-                      <span className="settings-source-item__grip" aria-hidden="true">
-                        ⋮⋮
-                      </span>
-                      <span className="settings-source-item__name">{name}</span>
-                      {idx === 0 && (
-                        <span className="settings-source-item__tag">quick check first</span>
-                      )}
-                      <div className="settings-source-item__arrows">
-                        <button
-                          type="button"
-                          aria-label={`Move ${name} up`}
-                          disabled={idx === 0}
-                          onClick={() => moveSource(idx, idx - 1)}
-                        >
-                          ↑
-                        </button>
-                        <button
-                          type="button"
-                          aria-label={`Move ${name} down`}
-                          disabled={idx === settings.playback.sourcePriority.length - 1}
-                          onClick={() => moveSource(idx, idx + 1)}
-                        >
-                          ↓
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-                </div>
               </div>
 
               {/* Your Player */}

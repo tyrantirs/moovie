@@ -627,7 +627,6 @@ app.post('/api/auth/signup', rateLimit({ windowMs: 60 * 60_000, max: 5 }), async
   const user = {
     id: crypto.randomUUID(),
     name: username,
-    userCode,
     createdAt: new Date().toISOString(),
   };
 
@@ -640,7 +639,7 @@ app.post('/api/auth/signup', rateLimit({ windowMs: 60 * 60_000, max: 5 }), async
   );
 
   const token = signToken(user);
-  res.status(201).json({ user: { ...user, requiresPinReset: false }, token, userCode });
+  res.status(201).json({ user: { ...user, requiresPinReset: false }, token });
 });
 
 app.post('/api/auth/signin', rateLimit({ windowMs: 15 * 60_000, max: 10 }), async (req, res) => {
@@ -665,7 +664,6 @@ app.post('/api/auth/signin', rateLimit({ windowMs: 15 * 60_000, max: 10 }), asyn
   const user = {
     id: row.id,
     name: row.username,
-    userCode: row.user_code,
     createdAt: row.created_at,
     requiresPinReset: Number(row.pin_version || 0) < 1,
   };
@@ -684,12 +682,11 @@ app.post('/api/auth/pin', requireAuth, rateLimit({ windowMs: 15 * 60_000, max: 1
 });
 
 app.get('/api/auth/me', requireAuth, (req, res) => {
-  const row = db.prepare('SELECT id, username, user_code, created_at, pin_version FROM users WHERE id = ?').get(req.user.id);
+  const row = db.prepare('SELECT id, username, created_at, pin_version FROM users WHERE id = ?').get(req.user.id);
   if (!row) return res.status(404).json({ error: 'User not found.' });
   res.json({ user: {
     id: row.id,
     name: row.username,
-    userCode: row.user_code,
     createdAt: row.created_at,
     requiresPinReset: Number(row.pin_version || 0) < 1,
   } });
