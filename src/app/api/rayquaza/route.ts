@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { isRateLimited } from '@/lib/serverRateLimit';
+import { shieldGuard, reportShield } from '@/lib/shield';
 
 const RESOLVER = 'https://scrapper.rivestream.app/api/provider';
 const REQUEST_HEADERS = {
@@ -43,14 +44,17 @@ function proxiedUrl(url: string, referer: string, origin: string): string {
 }
 
 export async function GET(request: NextRequest) {
-  if (isRateLimited(request, 'rayquaza', 12, 60_000)) {
-    return NextResponse.json({ success: false, error: 'Too many resolver requests. Try again shortly.' }, { status: 429 });
-  }
   const params = request.nextUrl.searchParams;
   const id = params.get('id')?.trim() || '';
   const type = params.get('type') === 'tv' ? 'tv' : 'movie';
   const season = params.get('season') || '1';
   const episode = params.get('episode') || '1';
+  const blocked = await shieldGuard(request, 'rayquaza-resolve', { tmdbId: /^\d+$/.test(id) ? id : undefined, type });
+  if (blocked) return blocked;
+  if (isRateLimited(request, 'rayquaza', 12, 60_000)) {
+    void reportShield(request, 'rayquaza-resolve', { tmdbId: /^\d+$/.test(id) ? id : undefined, type, rateLimited: true });
+    return NextResponse.json({ success: false, error: 'Too many resolver requests. Try again shortly.' }, { status: 429 });
+  }
   if (!/^\d+$/.test(id) || (type === 'tv' && (!/^\d+$/.test(season) || !/^\d+$/.test(episode)))) {
     return NextResponse.json({ success: false, error: 'Invalid title or episode.' }, { status: 400 });
   }

@@ -1,2 +1,35 @@
+# Moovie Shield edge policy.
+# Fixes the default-config gap where non-browser clients (no Mozilla UA)
+# matched no rule and were ALLOWED straight through to /api/watch.
+# Real users on old/TV browsers must never be blocked here: known TV and
+# embedded browsers pass, and the non-browser DENY only covers API/playback
+# paths — unknown agents can still read normal pages.
 bots:
+  # Known scanner / HTTP-library agents: deny outright (no real browser does this).
+  - name: moovie-deny-scanner-agents
+    action: DENY
+    expression:
+      any:
+        - userAgent.matches("(?i:(sqlmap|nikto|nmap|masscan|zgrab|hydra|gobuster|ffuf|feroxbuster|dirbuster|burpsuite|curl|wget|python-requests|python-httpx|httpx|go-http-client|java/|okhttp|scrapy|libwww-perl|httpclient|node-fetch|undici|postmanruntime|insomnia|axios/|headlesschrome|headlesschromium|phantomjs|lightpanda))")
+
+  # Old / TV / embedded browsers: let them straight through (many cannot
+  # solve a proof-of-work JS challenge). Stream APIs remain guarded at the
+  # app layer (Origin/Referer/pace/enumeration scoring).
+  - name: moovie-allow-tv-and-embedded-browsers
+    action: ALLOW
+    user_agent_regex: "(?i)(Tizen|webOS|SmartTV|SMART-TV|HbbTV|AppleTV|CrKey|Android TV|Viera|NetCast|Opera TV|PlayStation|Xbox|Nintendo|SmartHub|Maple2010|LoveLive|GeeXboX|Enigma2|STB|SetTopBox)"
+
+  # Legit crawlers / link-preview fetches pass without a proof-of-work challenge.
+  # The app-level Shield still refuses them on stream APIs.
+  - name: moovie-allow-good-crawlers
+    action: ALLOW
+    user_agent_regex: "(?i)(Googlebot|bingbot|DuckDuckBot|Applebot|YandexBot|MojeekBot|KagiBot|Baiduspider|facebookexternalhit|Twitterbot|LinkedInBot|Slackbot|Discordbot|TelegramBot|WhatsApp)"
+
+  # Unknown non-browser agents: deny ONLY on API/playback paths where real
+  # browsers (incl. TVs above) are the only legitimate clients. Normal pages
+  # stay reachable for everything else.
+  - name: moovie-deny-non-browser-api
+    action: DENY
+    expression: '!userAgent.contains("Mozilla") && !userAgent.contains("Opera") && (path.startsWith("/api/") || path.startsWith("/stream") || path.startsWith("/watch"))'
+
   - import: (data)/meta/default-config.yaml

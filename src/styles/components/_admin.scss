@@ -236,3 +236,80 @@
   .admin-stats { grid-template-columns: 1fr; gap: 0.7rem; }
   .admin-stat { min-height: 120px; }
 }
+
+.admin-shield {
+  &__form {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.6rem;
+    padding: 1rem 1.5rem;
+    border-bottom: 1px solid var(--rule);
+
+    select {
+      padding: 0.55rem 0.7rem;
+      border: 1px solid var(--rule-strong);
+      border-radius: var(--r-pill);
+      background: rgba(11, 10, 8, 0.7);
+      color: var(--bone-200);
+      font: 500 var(--fs-xs) var(--font-ui);
+    }
+  }
+
+  &__ip {
+    flex: 1 1 260px;
+    padding: 0.6rem 0.9rem;
+    border: 1px solid var(--rule-strong);
+    border-radius: var(--r-pill);
+    background: rgba(11, 10, 8, 0.7);
+    color: var(--bone-50);
+    font: 500 var(--fs-xs) var(--font-mono);
+
+    &:focus { outline: none; border-color: var(--ember); }
+    &::placeholder { color: var(--bone-500); }
+  }
+
+  &__mono { font-family: var(--font-mono); }
+
+  &__meta {
+    color: var(--bone-400);
+    font-size: var(--fs-xs);
+  }
+
+  &__ua {
+    display: block;
+    max-width: 520px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: var(--font-mono);
+    font-size: 0.65rem;
+  }
+
+  &__actions {
+    display: flex;
+    gap: 0.5rem;
+    justify-self: end;
+  }
+
+  &__events {
+    padding: 1rem 1.5rem 1.35rem;
+    border-top: 1px solid var(--rule);
+
+    h3 { color: var(--bone-100); font: 600 var(--fs-sm) var(--font-ui); margin-bottom: 0.6rem; }
+  }
+
+  &__event {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    align-items: baseline;
+    padding: 0.3rem 0;
+    color: var(--bone-400);
+    font-size: var(--fs-xs);
+
+    strong { color: var(--bone-100); }
+    time { color: var(--bone-500); font-family: var(--font-mono); font-size: 0.65rem; }
+  }
+
+  .admin-form__error { margin: 1rem 1.5rem 0; }
+}

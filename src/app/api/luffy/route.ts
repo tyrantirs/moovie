@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { isRateLimited } from '@/lib/serverRateLimit';
+import { shieldGuard, reportShield, allowedCorsOrigin } from '@/lib/shield';
 
 const RESOLVER = 'https://scrapper.rivestream.app/api/provider';
 const REQUEST_HEADERS = {
@@ -42,32 +43,42 @@ function proxiedUrl(url: string, referer: string, origin: string, publicOrigin: 
   return proxy.toString();
 }
 
-function json(data: unknown, status = 200, headers?: HeadersInit) {
+function corsHeaders(request: NextRequest): Record<string, string> {
+  const origin = allowedCorsOrigin(request);
+  return origin
+    ? { 'Access-Control-Allow-Origin': origin, Vary: 'Origin' }
+    : { Vary: 'Origin' };
+}
+
+function json(request: NextRequest, data: unknown, status = 200, headers?: HeadersInit) {
   return NextResponse.json(data, {
     status,
-    headers: { 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store', ...Object.fromEntries(new Headers(headers).entries()) },
+    headers: { ...corsHeaders(request), 'Cache-Control': 'no-store', ...Object.fromEntries(new Headers(headers).entries()) },
   });
 }
 
-export function OPTIONS() {
+export function OPTIONS(request: NextRequest) {
   return new NextResponse(null, {
     status: 204,
-    headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, OPTIONS', 'Access-Control-Allow-Headers': 'Accept, Content-Type' },
+    headers: { ...corsHeaders(request), 'Access-Control-Allow-Methods': 'GET, OPTIONS', 'Access-Control-Allow-Headers': 'Accept, Content-Type' },
   });
 }
 
 export async function GET(request: NextRequest) {
   const publicOrigin = 'https://lightspeed.moovie.fun';
-  if (isRateLimited(request, 'luffy', 12, 60_000)) {
-    return json({ success: false, error: 'Too many resolver requests. Try again shortly.' }, 429);
-  }
   const params = request.nextUrl.searchParams;
   const id = params.get('id')?.trim() || '';
   const type = params.get('type') === 'tv' ? 'tv' : 'movie';
   const season = params.get('season') || '1';
   const episode = params.get('episode') || '1';
+  const blocked = await shieldGuard(request, 'luffy-resolve', { tmdbId: /^\d+$/.test(id) ? id : undefined, type });
+  if (blocked) return blocked;
+  if (isRateLimited(request, 'luffy', 12, 60_000)) {
+    void reportShield(request, 'luffy-resolve', { tmdbId: /^\d+$/.test(id) ? id : undefined, type, rateLimited: true });
+    return json(request, { success: false, error: 'Too many resolver requests. Try again shortly.' }, 429);
+  }
   if (!/^\d+$/.test(id) || (type === 'tv' && (!/^\d+$/.test(season) || !/^\d+$/.test(episode)))) {
-    return json({ success: false, error: 'Invalid title or episode.' }, 400);
+    return json(request, { success: false, error: 'Invalid title or episode.' }, 400);
   }
   const upstream = new URL(RESOLVER);
   upstream.searchParams.set('provider', 'citadel');
@@ -79,13 +90,13 @@ export async function GET(request: NextRequest) {
   upstream.searchParams.set('cb', String(Date.now()));
   try {
     const response = await fetch(upstream, { headers: REQUEST_HEADERS, cache: 'no-store', signal: AbortSignal.timeout(4500) });
-    if (!response.ok) return json({ success: false, error: `Citadel resolver returned ${response.status}.` }, 502);
+    if (!response.ok) return json(request, { success: false, error: `Citadel resolver returned ${response.status}.` }, 502);
     const payload = await response.json();
     const resolverData = payload?.data?.data ?? payload?.data;
     const sources = resolverData?.sources;
-    if (!Array.isArray(sources) || sources.length === 0) return json({ success: false });
+    if (!Array.isArray(sources) || sources.length === 0) return json(request, { success: false });
     const selected = sources[0];
-    if (typeof selected?.url !== 'string') return json({ success: false });
+    if (typeof selected?.url !== 'string') return json(request, { success: false });
     const context = getWrappedSource(selected.url);
     const captions = Array.isArray(resolverData?.captions) ? resolverData.captions : [];
     const subtitles = captions.filter((caption: any) => typeof caption?.file === 'string').map((caption: any, index: number) => ({
@@ -94,7 +105,7 @@ export async function GET(request: NextRequest) {
       url: proxiedUrl(caption.file, context.referer, context.origin, publicOrigin),
       default: index === 0,
     }));
-    return json({
+    return json(request, {
       success: true,
       mode: 'hls',
       streamUrl: proxiedUrl(context.url, context.referer, context.origin, publicOrigin),
@@ -102,6 +113,6 @@ export async function GET(request: NextRequest) {
       subtitles,
     });
   } catch {
-    return json({ success: false, error: 'Citadel resolver timed out or is unavailable.' }, 502);
+    return json(request, { success: false, error: 'Citadel resolver timed out or is unavailable.' }, 502);
   }
 }

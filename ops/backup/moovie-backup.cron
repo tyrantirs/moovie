@@ -1,0 +1,1 @@
+30 3 * * * root /usr/local/libexec/moovie-backup >>/var/log/moovie-backup.log 2>&1

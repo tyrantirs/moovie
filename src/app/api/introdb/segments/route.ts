@@ -1,8 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { shieldGuard } from '@/lib/shield';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET(request: NextRequest) {
+  const blocked = await shieldGuard(request, 'introdb');
+  if (blocked) return blocked;
   const params = request.nextUrl.searchParams;
   const imdbId = String(params.get('imdbId') || '').trim();
   const type = params.get('type');

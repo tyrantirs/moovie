@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { lookup } from 'node:dns/promises';
 import { isIP } from 'node:net';
 import { isRateLimited } from '@/lib/serverRateLimit';
+import { shieldGuard, reportShield, allowedCorsOrigin, classifyProxyTarget } from '@/lib/shield';
 
 const DEFAULT_REFERER = 'https://www.rivestream.app/';
 const DEFAULT_ORIGIN = 'https://www.rivestream.app';
@@ -71,12 +72,24 @@ async function fetchPublicTarget(url: URL, init: RequestInit): Promise<Response>
 }
 
 export async function GET(request: NextRequest) {
+  const rawTarget = request.nextUrl.searchParams.get('url') || '';
+  const probe = classifyProxyTarget(rawTarget);
+  const blocked = await shieldGuard(request, 'rayquaza-proxy', { probe: probe === 'private-target' ? 'private-target' : undefined });
+  if (blocked) return blocked;
   if (isRateLimited(request, 'rayquaza-proxy', 600, 60_000)) {
+    void reportShield(request, 'rayquaza-proxy', { rateLimited: true });
     return new NextResponse('Too many stream requests. Try again shortly.', { status: 429 });
   }
   const params = request.nextUrl.searchParams;
-  const target = await isSafePublicUrl(params.get('url') || '');
-  if (!target) return new NextResponse('Invalid upstream URL', { status: 400 });
+  const target = await isSafePublicUrl(rawTarget);
+  if (!target) {
+    if (probe === 'private-target') {
+      void reportShield(request, 'rayquaza-proxy', { probe: 'private-target' });
+    } else if (rawTarget) {
+      void reportShield(request, 'rayquaza-proxy', { probe: 'rejected-target' });
+    }
+    return new NextResponse('Invalid upstream URL', { status: 400 });
+  }
   const referer = params.get('referer') || DEFAULT_REFERER;
   const origin = params.get('origin') || DEFAULT_ORIGIN;
   try {
@@ -93,8 +106,9 @@ export async function GET(request: NextRequest) {
     });
     const contentType = upstream.headers.get('content-type') || '';
     const looksLikePlaylist = /mpegurl/i.test(contentType) || /\.m3u8(?:$|\?)/i.test(target.pathname);
+    const corsOrigin = allowedCorsOrigin(request);
     const headers = new Headers({
-      'Access-Control-Allow-Origin': '*',
+      ...(corsOrigin ? { 'Access-Control-Allow-Origin': corsOrigin, Vary: 'Origin' } : { Vary: 'Origin' }),
       'Cache-Control': 'no-store',
       'Content-Type': contentType || (looksLikePlaylist ? 'application/vnd.apple.mpegurl' : 'application/octet-stream'),
     });
@@ -110,10 +124,12 @@ export async function GET(request: NextRequest) {
     }
     return new NextResponse(upstream.body, { status: upstream.status, headers });
   } catch {
-    return new NextResponse('Upstream stream unavailable', { status: 502, headers: { 'Access-Control-Allow-Origin': '*' } });
+    const corsOrigin = allowedCorsOrigin(request);
+    return new NextResponse('Upstream stream unavailable', { status: 502, headers: corsOrigin ? { 'Access-Control-Allow-Origin': corsOrigin, Vary: 'Origin' } : { Vary: 'Origin' } });
   }
 }
 
-export async function OPTIONS() {
-  return new NextResponse(null, { status: 204, headers: { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, OPTIONS', 'Access-Control-Allow-Headers': 'Range, Content-Type' } });
+export function OPTIONS(request: NextRequest) {
+  const corsOrigin = allowedCorsOrigin(request);
+  return new NextResponse(null, { status: 204, headers: { ...(corsOrigin ? { 'Access-Control-Allow-Origin': corsOrigin } : {}), Vary: 'Origin', 'Access-Control-Allow-Methods': 'GET, OPTIONS', 'Access-Control-Allow-Headers': 'Range, Content-Type' } });
 }

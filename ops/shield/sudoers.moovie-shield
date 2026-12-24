@@ -1,0 +1,4 @@
+# Allows the Shield guard (user moovie-shield) to test + reload nginx after
+# regenerating /etc/nginx/moovie-blocklist.conf, and to sync site-wide blocks
+# into ufw. Nothing else.
+moovie-shield ALL=(root) NOPASSWD: /usr/sbin/nginx -t, /usr/sbin/nginx -s reload, /usr/sbin/ufw deny from *, /usr/sbin/ufw delete deny from *

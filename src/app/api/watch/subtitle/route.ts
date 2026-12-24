@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { isRateLimited } from '@/lib/serverRateLimit';
+import { shieldGuard, reportShield } from '@/lib/shield';
 import {
   TITAN_CDN_HOST,
   TITAN_CLOUDFLARE_HOST,
@@ -30,7 +31,10 @@ function isAllowedSubtitleUrl(rawUrl: string): URL | null {
 }
 
 async function handleSubtitle(request: NextRequest, method: 'GET' | 'HEAD') {
+  const blocked = await shieldGuard(request, 'watch-subtitle');
+  if (blocked) return blocked;
   if (isRateLimited(request, 'watch-subtitle-proxy', 120, 60_000)) {
+    void reportShield(request, 'watch-subtitle', { rateLimited: true });
     return NextResponse.json({ error: 'Too many subtitle requests.' }, { status: 429 });
   }
   const rawUrl = request.nextUrl.searchParams.get('url') || '';

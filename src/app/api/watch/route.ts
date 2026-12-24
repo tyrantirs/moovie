@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { normalizeUpstreamCdnUrls } from '@/lib/cdnHosts';
 import { isRateLimited } from '@/lib/serverRateLimit';
+import { shieldGuard, reportShield } from '@/lib/shield';
 
 const STREAMLY_API_BASE = 'https://streamlyfun.nl/api/partner/stream';
 const ALLOWED_TYPES = new Set(['movie', 'tv', 'anime']);
@@ -27,13 +28,16 @@ function proxySubtitleTracks(payload: any) {
 }
 
 export async function GET(request: NextRequest) {
-  if (isRateLimited(request, 'watch', 30, 60_000)) {
-    return NextResponse.json({ success: false, error: 'Too many stream requests. Try again shortly.' }, { status: 429 });
-  }
   const { searchParams } = request.nextUrl;
   const tmdbId = searchParams.get('tmdbId')?.trim() || '';
   const rawType = (searchParams.get('type') || 'movie').toLowerCase();
   const type = ALLOWED_TYPES.has(rawType) ? rawType : 'movie';
+  const blocked = await shieldGuard(request, 'watch', { tmdbId: /^\d+$/.test(tmdbId) ? tmdbId : undefined, type });
+  if (blocked) return blocked;
+  if (isRateLimited(request, 'watch', 30, 60_000)) {
+    void reportShield(request, 'watch', { tmdbId: /^\d+$/.test(tmdbId) ? tmdbId : undefined, type, rateLimited: true });
+    return NextResponse.json({ success: false, error: 'Too many stream requests. Try again shortly.' }, { status: 429 });
+  }
   const season = searchParams.get('season')?.trim() || '1';
   const episode = searchParams.get('episode')?.trim() || '1';
 

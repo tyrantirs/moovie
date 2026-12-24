@@ -10,6 +10,7 @@ import Database from 'better-sqlite3';
 import express from 'express';
 import jwt from 'jsonwebtoken';
 import { WebSocketServer } from 'ws';
+import { shieldMiddleware, shieldReport, shieldCallGuard, shieldClientIp, shieldIsBlocked } from './shield.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 // Load deployment-only settings from server/.env without adding a runtime dependency.
@@ -17,7 +18,7 @@ try {
   const localEnv = fs.readFileSync(path.join(__dirname, '.env'), 'utf8');
   for (const line of localEnv.split(/\r?\n/)) {
     const match = line.match(/^\s*([A-Z_][A-Z0-9_]*)\s*=\s*(.*?)\s*$/);
-    if (!match || !['JWT_SECRET', 'ADMIN_CODE', 'DEPLOY_SECRET', 'CORS_ORIGINS', 'KLIPY_API_KEY', 'OPENSUBTITLES_API_KEY', 'HOST', 'PORT', 'DB_DIR'].includes(match[1]) || process.env[match[1]]) continue;
+    if (!match || !['JWT_SECRET', 'ADMIN_CODE', 'DEPLOY_SECRET', 'CORS_ORIGINS', 'KLIPY_API_KEY', 'OPENSUBTITLES_API_KEY', 'HOST', 'PORT', 'DB_DIR', 'SHIELD_SECRET', 'SHIELD_URL', 'SHIELD_STATE_FILE'].includes(match[1]) || process.env[match[1]]) continue;
     process.env[match[1]] = match[2].replace(/^(?:"([\s\S]*)"|'([\s\S]*)')$/, (_whole, doubleQuoted, singleQuoted) => doubleQuoted ?? singleQuoted);
   }
 } catch { /* A local env file is optional. */ }
@@ -347,13 +348,17 @@ function rateLimit({ windowMs, max, scope = 'path', key = (req) => req.ip || req
     res.set('RateLimit-Limit', String(max));
     res.set('RateLimit-Remaining', String(Math.max(0, max - bucket.count)));
     res.set('RateLimit-Reset', String(Math.ceil(bucket.resetAt / 1000)));
-    if (bucket.count > max) return res.status(429).json({ error: 'Too many requests. Please try again later.' });
+    if (bucket.count > max) {
+      void shieldReport(req, 'api', { rateLimited: true });
+      return res.status(429).json({ error: 'Too many requests. Please try again later.' });
+    }
     if (rateBuckets.size > 1000) {
       for (const [key, value] of rateBuckets) if (value.resetAt <= now) rateBuckets.delete(key);
     }
     next();
   };
 }
+app.use(shieldMiddleware);
 app.use('/api', rateLimit({ windowMs: 60_000, max: 180, scope: 'api' }));
 
 function broadcastRoomEvent(roomId, payload) {
@@ -434,6 +439,13 @@ function removeVoicePeer(ws) {
 
 wss.on('connection', (ws, req) => {
   try {
+    const wsIp = shieldClientIp(req);
+    const wsUa = String(req.headers['user-agent'] || '');
+    if (shieldIsBlocked(wsIp) || wsUa.trim().length < 8 || /(curl|wget|python|go-http-client|okhttp|scrapy|sqlmap|headless)/i.test(wsUa)) {
+      void shieldReport(req, 'ws', {});
+      ws.close(1008, 'Blocked');
+      return;
+    }
     const url = new URL(req.url || '/ws', 'http://localhost');
     const room = url.searchParams.get('room');
     const token = url.searchParams.get('token');
@@ -491,8 +503,10 @@ app.post('/api/admin/access', rateLimit({ windowMs: 5 * 60_000, max: 8 }), async
   const row = db.prepare('SELECT code_hash FROM admin_credentials WHERE id = 1').get();
   const valid = /^\d{6}$/.test(code) && row ? await bcrypt.compare(code, row.code_hash) : false;
   if (!valid) {
+    void shieldReport(req, 'auth', { authFail: true, adminFail: true });
     return res.status(401).json({ error: 'That code is not correct.' });
   }
+  void shieldReport(req, 'admin-unlock', {});
   const token = jwt.sign({ role: 'admin' }, JWT_SECRET, { expiresIn: '8h' });
   res.json({ token });
 });
@@ -545,6 +559,46 @@ app.put('/api/admin/users/:id/moderator', requireAdmin, (req, res) => {
       isModerator: Boolean(user.is_moderator),
     },
   });
+});
+
+// ── Moovie Shield admin (proxies to the guard daemon) ───────────────────────
+app.get('/api/admin/shield/blocked', requireAdmin, async (_req, res) => {
+  try { res.json(await shieldCallGuard('GET', '/admin/blocked')); }
+  catch (err) { res.status(502).json({ error: err.message || 'Shield unavailable.' }); }
+});
+
+app.get('/api/admin/shield/events', requireAdmin, async (req, res) => {
+  try {
+    const limit = Math.min(200, Math.max(1, Number(req.query.limit || 50)));
+    res.json(await shieldCallGuard('GET', `/admin/events?limit=${limit}`));
+  } catch (err) { res.status(502).json({ error: err.message || 'Shield unavailable.' }); }
+});
+
+app.post('/api/admin/shield/block', requireAdmin, async (req, res) => {
+  try {
+    const data = await shieldCallGuard('POST', '/admin/block', {
+      ip: String(req.body?.ip || ''),
+      scope: req.body?.scope === 'api' ? 'api' : 'site',
+      durationHours: req.body?.durationHours,
+      reason: String(req.body?.reason || 'manual-block').slice(0, 120),
+    });
+    res.json(data);
+  } catch (err) { res.status(400).json({ error: err.message || 'Could not block.' }); }
+});
+
+app.post('/api/admin/shield/unblock', requireAdmin, async (req, res) => {
+  try { res.json(await shieldCallGuard('POST', '/admin/unblock', { ip: String(req.body?.ip || '') })); }
+  catch (err) { res.status(400).json({ error: err.message || 'Could not unblock.' }); }
+});
+
+app.post('/api/admin/shield/whitelist', requireAdmin, async (req, res) => {
+  try {
+    res.json(await shieldCallGuard('POST', '/admin/whitelist', {
+      ip: String(req.body?.ip || ''),
+      enabled: req.body?.enabled !== false,
+      note: String(req.body?.note || '').slice(0, 120),
+    }));
+  } catch (err) { res.status(400).json({ error: err.message || 'Could not update whitelist.' }); }
 });
 
 // ── GitHub Auto-Deploy Webhook ───────────────────────────────────────────────
@@ -653,11 +707,13 @@ app.post('/api/auth/signin', rateLimit({ windowMs: 15 * 60_000, max: 10 }), asyn
 
   const row = db.prepare('SELECT * FROM users WHERE username = ? COLLATE NOCASE').get(username);
   if (!row || !row.pin) {
+    void shieldReport(req, 'auth', { authFail: true });
     return res.status(401).json({ error: 'Invalid username or PIN.' });
   }
 
   const ok = await bcrypt.compare(pin, row.pin);
   if (!ok) {
+    void shieldReport(req, 'auth', { authFail: true });
     return res.status(401).json({ error: 'Invalid username or PIN.' });
   }
 

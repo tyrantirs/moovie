@@ -1,0 +1,23 @@
+[Unit]
+Description=Moovie Shield guard (scrape/leech protection + Discord alerts)
+After=network.target nginx.service
+Wants=network.target
+
+[Service]
+Type=simple
+User=moovie-shield
+Group=moovie-shield
+EnvironmentFile=/etc/moovie-shield/shield.env
+ExecStart=/usr/bin/node /usr/local/lib/moovie-shield/guard.mjs
+Restart=on-failure
+RestartSec=3
+ProtectSystem=strict
+# nginx -t and ufw (run via sudo) need to open pid/log/lock/state files even
+# under ProtectSystem=strict; the blocklist itself lives in the state dir.
+ReadWritePaths=/var/lib/moovie-shield /var/log/nginx /etc/ufw /run
+PrivateTmp=true
+ProtectHome=true
+NoNewPrivileges=false
+
+[Install]
+WantedBy=multi-user.target
