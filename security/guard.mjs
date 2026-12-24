@@ -34,7 +34,7 @@ const NGINX_RELOAD_CMD = process.env.SHIELD_NGINX_RELOAD_CMD || 'sudo -n /usr/sb
 const NGINX_LOG = process.env.SHIELD_NGINX_LOG || '/var/log/nginx/access.log';
 const ACTION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const SOFT_WINDOW_MS = 10 * 60 * 1000;
-const SOFT_BLOCK_MS = 24 * 60 * 60 * 1000;
+const SOFT_BLOCK_MS = 60 * 60 * 1000; // temporary blocks: 1h (never lock out end users)
 
 const STRICT_KINDS = new Set(['watch', 'watch-subtitle', 'luffy-resolve', 'rayquaza-resolve', 'introdb', 'vumeto']);
 const RESOLVE_KINDS = new Set(['luffy-resolve', 'rayquaza-resolve']);
@@ -541,8 +541,13 @@ async function evaluate(event) {
   // Hard: scanner paths anywhere.
   let decodedPath = reqPath;
   try { decodedPath = decodeURIComponent(reqPath); } catch { /* keep raw */ }
+  const browserLike = BROWSER_LIKE_UA.test(ua) && !BOT_UA.test(ua) && !GOOD_CRAWLER.test(ua);
   if (SCANNER_PATH.test(decodedPath) || decodedPath.includes('/../') || decodedPath.includes('..%2f')) {
-    hardHit = hard('scanner-path', decodedPath.slice(0, 200), 'site', true);
+    if (browserLike) {
+      add('scanner-path-browser', 30, { oncePerWindow: true });
+    } else {
+      hardHit = hard('scanner-path', decodedPath.slice(0, 200), 'site', true);
+    }
   }
 
   // Hard: SSH brute-force bans reported by fail2ban.
@@ -561,11 +566,7 @@ async function evaluate(event) {
   const goodCrawler = GOOD_CRAWLER.test(ua);
   if (!hardHit && kind !== 'edge') {
     if (ua.trim().length < 8) {
-      if (SEGMENT_KINDS.has(kind)) {
-        add('missing-ua-segment', 20, { oncePerWindow: true });
-      } else {
-        hardHit = hard('missing-ua', 'No / empty User-Agent', 'api', true);
-      }
+      add(SEGMENT_KINDS.has(kind) ? 'missing-ua-segment' : 'missing-ua', SEGMENT_KINDS.has(kind) ? 20 : 50, { oncePerWindow: true });
     } else if (BOT_UA.test(ua) || goodCrawler) {
       hardHit = goodCrawler
         ? hard('crawler-api', ua.slice(0, 160), 'api', false)
@@ -584,10 +585,12 @@ async function evaluate(event) {
   const foreignReferer = Boolean(refererHost && !ALLOWED_HOSTS.has(refererHost));
   const sensitivePath = ['watch', 'resolve', 'proxy', 'rayquaza'].includes(pathClassFor(normalized));
   if (!hardHit && foreignOrigin && (STRICT_KINDS.has(kind) || SEGMENT_KINDS.has(kind) || (kind === 'edge' && sensitivePath))) {
-    hardHit = hard('foreign-origin', `Origin ${originHost} is not moovie.fun`, 'api', false);
+    if (browserLike) add('foreign-origin', 50, { oncePerWindow: true });
+    else hardHit = hard('foreign-origin', `Origin ${originHost} is not moovie.fun`, 'api', false);
   }
   if (!hardHit && foreignReferer && (STRICT_KINDS.has(kind) || (kind === 'edge' && sensitivePath))) {
-    hardHit = hard('foreign-referer', `Referer ${refererHost} is not moovie.fun`, 'api', false);
+    if (browserLike) add('foreign-referer', 50, { oncePerWindow: true });
+    else hardHit = hard('foreign-referer', `Referer ${refererHost} is not moovie.fun`, 'api', false);
   } else if (!hardHit && foreignReferer && SEGMENT_KINDS.has(kind)) {
     add('foreign-referer-segment', 50, { oncePerWindow: true });
   }
@@ -617,7 +620,7 @@ async function evaluate(event) {
 
   // Soft: authentication failures.
   if (!hardHit && meta.authFail) {
-    add('auth-failure', meta.adminFail ? 34 : 15);
+    add(meta.adminFail ? 'admin-failure' : 'auth-failure', meta.adminFail ? 34 : 15);
   }
 
   // Soft: rate-limit hits (reported by apps / nginx 429).
@@ -638,7 +641,7 @@ async function evaluate(event) {
     const key = `${meta.type || kind}:${meta.tmdbId}`;
     if (!counter.ids.has(key)) counter.ids.set(key, now);
     distinctIds = counter.ids.size;
-    if (distinctIds >= 60) {
+    if (distinctIds >= 100) {
       const entry = applyBlock({
         ip, scope: 'api', permanent: false, reason: 'enumeration',
         detail: `${distinctIds} distinct titles in 10 minutes`, score: 100,
@@ -656,7 +659,7 @@ async function evaluate(event) {
   const paceKind = kind === 'watch' || kind === 'vumeto' || RESOLVE_KINDS.has(kind);
   if (paceKind) {
     counter.pace.push(now);
-    if (counter.pace.length >= 40) {
+    if (counter.pace.length >= 60) {
       const entry = applyBlock({
         ip, scope: 'api', permanent: false, reason: 'burst',
         detail: `${counter.pace.length} stream requests in 60 seconds`, score: 100,
@@ -690,7 +693,12 @@ async function evaluate(event) {
   }
 
   const total = windowScore(counter);
-  if (total >= 100) {
+  const signinOnly = reasons.length > 0 && reasons.every((r) => r === 'auth-failure');
+  // End users (browser-like UA) are never IP-banned by accumulated soft
+  // signals — the offending requests are rejected at the app layer and the
+  // owner gets a Discord warning. Only extreme-volume enumeration/burst
+  // (handled above, 1h) and unambiguous tooling (hard rules) can block.
+  if (total >= 100 && !signinOnly && !browserLike) {
     const entry = applyBlock({
       ip, scope: 'api', permanent: false, reason: reasons.join('+') || 'score-threshold',
       detail: `Score ${total}/100 in 10 minutes`, score: total,

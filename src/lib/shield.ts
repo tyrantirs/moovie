@@ -176,7 +176,6 @@ export async function shieldGuard(request: NextRequest, kind: ShieldKind, meta: 
   const localHard =
     SCANNER_PATH.test(decodedPath) ||
     BOT_UA.test(ua) ||
-    (missingUa && STRICT_KINDS.has(kind) && kind !== 'introdb') ||
     foreignOrigin ||
     (foreignReferer && STRICT_KINDS.has(kind)) ||
     (missingOriginReferer && RESOLVE_KINDS.has(kind) && !BROWSER_LIKE_UA.test(ua));

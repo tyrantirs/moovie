@@ -125,6 +125,12 @@ export async function shieldMiddleware(req, res, next) {
     const botHit = BOT_UA.test(ua);
 
     if (pathOnly === '/api/vumeto') {
+      const allowedHosts = new Set((process.env.SHIELD_ALLOWED_HOSTS || 'moovie.fun,www.moovie.fun,lightspeed.moovie.fun').split(',').map((h) => h.trim().toLowerCase()).filter(Boolean));
+      const originHost = (() => { try { return new URL(String(req.headers.origin || '')).hostname.toLowerCase(); } catch { return null; } })();
+      if (originHost && !allowedHosts.has(originHost)) {
+        void shieldReport(req, 'vumeto', {});
+        return res.status(403).json({ success: false, error: 'Blocked.' });
+      }
       const result = await shieldReport(req, 'vumeto', {
         tmdbId: String(req.query.tmdbId || ''),
         type: String(req.query.type || ''),

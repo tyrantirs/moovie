@@ -30,20 +30,20 @@ Browser / scraper
 
 | Signal | Result |
 | --- | --- |
-| Scanner paths (`/.env`, `/.git`, `/wp-*`, `phpmyadmin`, `*.php`, `actuator`, …) | Permanent, site-wide (nginx `deny`) |
-| Bot / script User-Agent (`curl`, `wget`, `python-requests`, `go-http-client`, `scrapy`, `sqlmap`, headless, …) or missing UA | Permanent, site-wide |
+| Scanner paths (`/.env`, `/.git`, `/wp-*`, `phpmyadmin`, `*.php`, `actuator`, …) from script/scanner agents | Permanent, site-wide (nginx `deny`). From a browser-like UA: warning only, never an IP ban (shared-IP co-tenants) |
+| Bot / script User-Agent (`curl`, `wget`, `python-requests`, `go-http-client`, `scrapy`, `sqlmap`, headless, …) | Permanent, site-wide. Missing UA alone: soft score only (odd TV webviews) |
 | Known crawler UA hitting stream APIs | 24 h, stream-APIs only |
-| Foreign `Origin` on stream APIs (leeching via another site) | 24 h, stream-APIs only |
-| Foreign `Referer` on strict APIs | 24 h, stream-APIs only |
+| Foreign `Origin` on stream APIs (leeching via another site) | Request rejected; browser-like users warned only (never IP-banned), scripts 1 h API block |
+| Foreign `Referer` on strict APIs | Request rejected; browser-like users warned only, scripts 1 h API block |
 | No `Origin` **and** no `Referer` on resolve endpoints from a non-browser UA | 24 h, stream-APIs only (real/TV browsers get a soft score instead) |
 | Proxy probe for private/local/metadata targets (`169.254.169.254`, `localhost`, …) | Permanent, site-wide |
 | SSH brute-force (fail2ban ban) | Permanent, site-wide + port 22 ban via fail2ban |
 
-**Warn first, block at threshold (soft signals, score ≥ 100 in 10 min → 24 h API block)**
+**Warn first, block at threshold (soft signals, score ≥ 100 in 10 min → 1 h API block; browser-like users are never score-banned, sign-in failures never ban)**
 
 - Missing Origin+Referer from a browser UA, missing `Sec-Fetch-*`
-- ≥ 25 distinct titles / 10 min (enumeration); ≥ 60 blocks immediately
-- ≥ 15 stream requests / minute (burst); ≥ 40 blocks immediately
+- ≥ 25 distinct titles / 10 min (enumeration); ≥ 100 blocks for 1 h
+- ≥ 15 stream requests / minute (burst warn); ≥ 60 blocks for 1 h
 - Rate-limit hits, auth failures (sign-in typos are cheap: 15 pts; admin-code failures: 34 pts), rejected proxy targets, bad methods
 
 First soft event already sends a Discord **warning** (deduped per IP / 10 min).
