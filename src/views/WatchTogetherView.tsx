@@ -837,16 +837,9 @@ export function WatchTogetherView() {
           </div>
         ) : (
           <div className="container-lm wt-lobby">
-            <header className="wt-lobby__head">
-              <div>
-                <p className="eyebrow wt-lobby__eyebrow">The Moovie screening room</p>
-                <h1 className="wt-lobby__title display">Watch Together</h1>
-                <p className="wt-lobby__sub">Find a room, bring your friends, and watch in sync.</p>
-              </div>
-              {!user && (
+            {!user && <header className="wt-lobby__head">
                 <Button variant="primary" size="md" to="/sign-in?redirect=%2Fwatch-together">Sign in to join</Button>
-              )}
-            </header>
+            </header>}
 
             {showMediaPicker && (
               <section className="wt-lobby-picker" aria-label="Choose a movie or show for your party">

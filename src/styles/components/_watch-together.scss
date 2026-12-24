@@ -54,21 +54,6 @@
     margin-bottom: var(--s-5);
   }
 
-  &__eyebrow {
-    color: var(--ember);
-    margin-bottom: var(--s-2);
-  }
-
-  &__title {
-    font-size: clamp(2rem, 4vw, 2.85rem);
-    margin-bottom: var(--s-1);
-  }
-
-  &__sub {
-    color: var(--bone-300);
-    font-size: var(--fs-sm);
-  }
-
   &__filters {
     display: flex;
     flex-wrap: wrap;
