@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# fail2ban action helper: reports an SSH ban to the Shield guard so it also
-# gets a site-wide block + Discord alert. Usage: notify-fail2ban.sh ban <ip>
+# fail2ban action helper: reports an SSH ban for a Discord alert. The jail's
+# UFW action blocks only the OpenSSH application, not website traffic.
+# Usage: notify-fail2ban.sh ban <ip>
 set -u
 IP="${2:-${1:-}}"
 [ -n "$IP" ] || exit 0

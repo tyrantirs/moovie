@@ -40,8 +40,11 @@ const STRICT_KINDS = new Set(['watch', 'watch-subtitle', 'luffy-resolve', 'rayqu
 const RESOLVE_KINDS = new Set(['luffy-resolve', 'rayquaza-resolve']);
 const SEGMENT_KINDS = new Set(['luffy-proxy', 'rayquaza-proxy']);
 const ALL_KINDS = new Set([...STRICT_KINDS, ...SEGMENT_KINDS, 'edge', 'auth', 'ws', 'sshd-ban', 'api', 'admin-unlock']);
+const AUTO_BLOCK_HOURS = 24;
 
 const BOT_UA = /(curl|wget|python-requests|python-httpx|httpx|go-http-client|java\/|okhttp|scrapy|sqlmap|nikto|nmap|masscan|zgrab|hydra|gobuster|ffuf|feroxbuster|dirbuster|burpsuite|postman|insomnia|axios\/|node-fetch|undici|libwww-perl|httpclient|headlesschrome|headlesschromium|phantomjs|lightpanda|crawler|spider|\bbot\b)/i;
+const SCRIPT_UA = /(headlesschrome|headlesschromium|phantomjs|lightpanda|curl|wget|python-requests|python-httpx|httpx|go-http-client|scrapy|sqlmap|nikto|nmap|masscan|zgrab|hydra|gobuster|ffuf|feroxbuster|dirbuster|burpsuite|postman|insomnia|axios\/|node-fetch|undici|okhttp|java\/|libwww-perl|httpclient)/i;
+const BENIGN_PROBE_UA = /(wordpress\.com|jetpack)/i;
 const BROWSER_LIKE_UA = /(Mozilla|Opera|AppleWebKit|Tizen|webOS|SmartTV|SMART-TV|HbbTV|AppleTV|CrKey|Viera|NetCast|PlayStation|Xbox|Nintendo|Android TV)/i;
 const GOOD_CRAWLER = /(googlebot|bingbot|duckduckbot|applebot|yandexbot|mojeekbot|kagibot|baiduspider|facebookexternalhit|twitterbot|linkedinbot|slackbot|discordbot|telegrambot|whatsapp)/i;
 const SCANNER_PATH = /(^|\/)(\.env(\..*)?|\.git(\/|$)|wp-admin|wp-login|wp-content|xmlrpc\.php|phpmyadmin|pma\/|adminer|cgi-bin|actuator|solr\/|\.aws\/|\.dockerenv|\.svn\/|\.hg\/|vendor\/phpunit|eval-stdin|\.php(\?|$)|shell\.php|config\.php|backup.*\.(sql|zip|tar|gz)$|credentials|boot\.ini|win\.ini|\.DS_Store)/i;
@@ -158,6 +161,27 @@ function pruneExpired() {
       logEvent({ action: 'expire', ip, reason: entry.reason, scope: entry.scope, source: 'system' });
       changed = true;
     }
+  }
+  return changed;
+}
+
+function clearLegacyAutomaticSiteBlocks() {
+  let changed = false;
+  for (const [ip, entry] of Object.entries(state.entries)) {
+    // Older Shield versions converted stream volume, bot UA, scanner and SSH
+    // signals into permanent site-wide bans. Remove those at upgrade; current
+    // automatic bans are temporary and limited to streaming APIs.
+    if (entry.source === 'panel' || entry.source === 'discord') continue;
+    if (entry.scope !== 'site') continue;
+    delete state.entries[ip];
+    firewallSync(ip, false);
+    logEvent({ action: 'unblock', ip, reason: 'legacy-automatic-block-cleared', source: 'system' });
+    changed = true;
+  }
+  if (changed) {
+    saveState(true);
+    regenerateNginxBlocklist();
+    log('cleared legacy automatic site blocks; manual blocks were preserved');
   }
   return changed;
 }
@@ -322,32 +346,26 @@ async function sendDiscord(payload) {
   }
 }
 
-function buildEmbed({ title, color, ip, actionLabel, reason, detail, score, scope, permanent, expiresAt, kind, path: reqPath, ua, origin, referer, source, hits, url }) {
+function buildEmbed({ title, color, ip, actionLabel, reason, detail, origin, referer, source, url, path: reqPath, host }) {
   const fields = [
     { name: 'IP', value: `\`${ip}\``, inline: true },
     { name: 'Action', value: actionLabel, inline: true },
   ];
-  if (reason) fields.push({ name: 'Reason', value: String(reason).slice(0, 200), inline: false });
-  if (detail) fields.push({ name: 'Detail', value: String(detail).slice(0, 300), inline: false });
-  const meta = [];
-  if (scope) meta.push(`scope: ${scope}`);
-  if (permanent) meta.push('permanent');
-  else if (expiresAt) meta.push(`until ${expiresAt}`);
-  if (typeof score === 'number') meta.push(`score: ${score}`);
-  if (hits) meta.push(`hits: ${hits}`);
-  if (kind) meta.push(`kind: ${kind}`);
-  if (source) meta.push(`via: ${source}`);
-  if (meta.length) fields.push({ name: 'Info', value: meta.join(' · '), inline: false });
   const exactUrl = url ? String(url) : reqPath ? String(reqPath) : '';
-  if (exactUrl) fields.push({ name: '🎯 Exact URL targeted', value: exactUrl.slice(0, 500), inline: false });
-  else if (reqPath) fields.push({ name: 'Path', value: String(reqPath).slice(0, 200), inline: false });
+  const domainTargeted = host || hostOf(exactUrl);
+  if (domainTargeted) fields.push({ name: 'Domain targeted', value: String(domainTargeted), inline: true });
+  if (exactUrl) fields.push({ name: 'Requested URL', value: exactUrl.slice(0, 1000), inline: false });
+  const requestCount = countRequests(ip) + (source === 'app' ? 1 : 0);
+  fields.push({ name: 'Requests (last 10 min)', value: String(requestCount), inline: true });
+  const reasonText = [reason, detail].filter(Boolean).join(' — ');
+  if (reasonText) fields.push({ name: 'Reason', value: reasonText.slice(0, 500), inline: false });
   const originHost = origin ? hostOf(String(origin)) : null;
-  if (origin) {
-    const isForeign = originHost && !ALLOWED_HOSTS.has(originHost);
-    fields.push({ name: isForeign ? '🌐 Leech site (Origin)' : 'Origin', value: String(origin).slice(0, 300), inline: isForeign });
-  }
-  if (referer) fields.push({ name: '🔗 Referer (exact page URL)', value: String(referer).slice(0, 500), inline: false });
-  if (ua) fields.push({ name: 'User-Agent', value: String(ua).slice(0, 180), inline: false });
+  const refererHost = referer ? hostOf(String(referer)) : null;
+  const leechHost =
+    (originHost && !ALLOWED_HOSTS.has(originHost) && originHost) ||
+    (refererHost && !ALLOWED_HOSTS.has(refererHost) && refererHost);
+  if (leechHost) fields.push({ name: 'Scraper domain', value: String(leechHost).slice(0, 200), inline: true });
+  else if (exactUrl && !originHost && !refererHost) fields.push({ name: 'Scraper domain', value: 'None — direct call (no Origin/Referer)', inline: true });
 
   const blockedNow = Boolean(state.entries[ip]);
   const components = [];
@@ -384,30 +402,27 @@ const COLOR_WARN = 0xf5a623;
 const COLOR_OK = 0x2ea043;
 
 async function notifyBlock(entry, source) {
+  const manual = entry.source === 'panel' || entry.source === 'discord';
   await sendDiscord(buildEmbed({
-    title: entry.scope === 'site' ? 'Blocked (site-wide)' : 'Blocked (stream APIs)',
+    title: manual ? 'Manual IP block' : 'Automatic 24-hour API ban',
     color: COLOR_BLOCK,
     ip: entry.ip,
-    actionLabel: entry.permanent ? 'AUTO-BLOCKED — permanent' : 'AUTO-BLOCKED — temporary',
+    actionLabel: manual
+      ? entry.permanent ? 'MANUALLY BANNED — PERMANENT' : 'MANUAL TEMPORARY BAN'
+      : 'AUTO-BANNED — 24 HOURS',
     reason: entry.reason,
     detail: entry.detail,
-    score: entry.score,
-    scope: entry.scope,
-    permanent: entry.permanent,
-    expiresAt: entry.expiresAt,
-    kind: entry.kind,
     path: entry.path,
-    ua: entry.ua,
     url: entry.url,
+    host: entry.host,
     origin: entry.origin,
     referer: entry.referer,
     source,
-    hits: entry.hits,
   }));
   entry.notifiedAt = new Date().toISOString();
   saveState();
 }
-async function notifyWarn(event, score, reason, detail) {
+async function notifyWarn(event, reason, detail) {
   await sendDiscord(buildEmbed({
     title: 'Suspicious activity — warning',
     color: COLOR_WARN,
@@ -415,22 +430,52 @@ async function notifyWarn(event, score, reason, detail) {
     actionLabel: 'WARN — not blocked yet',
     reason,
     detail,
-    score,
-    kind: event.kind,
     path: event.path,
-    ua: event.ua,
     url: event.url,
+    host: event.host,
     origin: event.origin,
     referer: event.referer,
     source: event.source || 'auto',
   }));
 }
-async function notifyAction({ title, color, ip, actionLabel, reason, source, ua }) {
-  await sendDiscord(buildEmbed({ title, color, ip, actionLabel, reason, source, ua }));
+async function notifyAction({ title, color, ip, actionLabel, reason, source }) {
+  await sendDiscord(buildEmbed({ title, color, ip, actionLabel, reason, source }));
 }
 
 // ── Scoring ──────────────────────────────────────────────────────────────────
 const counters = new Map(); // ip -> {scores:[{ts,reason,score}], countedReasons:Map, ids:Map key->ts, pace:[ts]}
+const requestCountBuckets = new Map(); // IP -> 10-second nginx request buckets
+const REQUEST_BUCKET_MS = 10_000;
+const REQUEST_WINDOW_MS = 10 * 60 * 1000;
+function recordRequest(ip, now = Date.now()) {
+  let buckets = requestCountBuckets.get(ip);
+  if (!buckets) {
+    buckets = new Map();
+    requestCountBuckets.set(ip, buckets);
+  }
+  const current = Math.floor(now / REQUEST_BUCKET_MS);
+  buckets.set(current, (buckets.get(current) || 0) + 1);
+  const oldest = Math.floor((now - REQUEST_WINDOW_MS) / REQUEST_BUCKET_MS);
+  for (const bucket of buckets.keys()) if (bucket <= oldest) buckets.delete(bucket);
+  if (requestCountBuckets.size > 5000) {
+    let dropped = 0;
+    for (const key of requestCountBuckets.keys()) {
+      if (dropped >= 1000) break;
+      if (key !== ip) { requestCountBuckets.delete(key); dropped += 1; }
+    }
+  }
+}
+function countRequests(ip, now = Date.now()) {
+  const buckets = requestCountBuckets.get(ip);
+  if (!buckets) return 0;
+  const oldest = Math.floor((now - REQUEST_WINDOW_MS) / REQUEST_BUCKET_MS);
+  let count = 0;
+  for (const [bucket, total] of buckets) {
+    if (bucket > oldest) count += total;
+    else buckets.delete(bucket);
+  }
+  return count;
+}
 function counterFor(ip) {
   let c = counters.get(ip);
   if (!c) {
@@ -499,7 +544,6 @@ async function evaluate(event) {
     exactUrl = exactUrl.replace('/api/luffy/proxy', '/proxy').replace('/api/luffy', '/resolve');
   }
   const normalized = { ...event, ip, kind, ua, path: reqPath, origin, referer, meta, source, host, url: exactUrl };
-  const urlFields = { url: exactUrl, origin, referer, host };
 
   if (isWhitelisted(ip)) {
     logEvent({ action: 'allow-whitelisted', ip, kind, path: reqPath, source });
@@ -534,30 +578,37 @@ async function evaluate(event) {
     if (added > 0) { score += added; reasons.push(reason); }
   };
 
-  const hard = (reason, detail, scope, permanent = true) => ({ reason, detail, scope: scope || 'site', permanent });
+  const hard = (reason, detail) => ({ reason, detail });
 
   let hardHit = null;
 
   // Hard: scanner paths anywhere.
   let decodedPath = reqPath;
   try { decodedPath = decodeURIComponent(reqPath); } catch { /* keep raw */ }
-  const browserLike = BROWSER_LIKE_UA.test(ua) && !BOT_UA.test(ua) && !GOOD_CRAWLER.test(ua);
+  const browserLike = BROWSER_LIKE_UA.test(ua) && !GOOD_CRAWLER.test(ua);
   if (SCANNER_PATH.test(decodedPath) || decodedPath.includes('/../') || decodedPath.includes('..%2f')) {
-    if (browserLike) {
+    if (browserLike || BENIGN_PROBE_UA.test(ua)) {
       add('scanner-path-browser', 30, { oncePerWindow: true });
     } else {
-      hardHit = hard('scanner-path', decodedPath.slice(0, 200), 'site', true);
+      hardHit = hard('scanner-path', decodedPath.slice(0, 200));
     }
   }
 
-  // Hard: SSH brute-force bans reported by fail2ban.
-  if (!hardHit && kind === 'sshd-ban') {
-    hardHit = hard('ssh-bruteforce', 'Banned by fail2ban (SSH)', 'site', true);
+  // Fail2ban owns SSH bans. Keep the alert, but never extend an SSH ban to
+  // website visitors who happen to share that public IP.
+  if (kind === 'sshd-ban') {
+    logEvent({ action: 'ssh-ban-alert', ip, kind, path: reqPath, ua: ua.slice(0, 200), source });
+    await notifyAction({
+      title: 'SSH brute-force blocked by fail2ban', color: COLOR_WARN, ip,
+      actionLabel: 'SSH PORT ONLY — website access unchanged',
+      reason: 'Fail2ban blocked SSH attempts; no site-wide IP block was added.', source, ua,
+    });
+    return { action: 'allow', reason: 'ssh-ban-alert-only' };
   }
 
   // Hard: SSRF-style proxy probes against private/local targets.
   if (!hardHit && meta.probe === 'private-target') {
-    hardHit = hard('ssrf-probe', 'Proxy target was a private/local/metadata address', 'site', true);
+    hardHit = hard('ssrf-probe', 'Proxy target was a private/local/metadata address');
   } else if (!hardHit && meta.probe === 'rejected-target') {
     add('proxy-target-rejected', 60, { oncePerWindow: true });
   }
@@ -568,13 +619,20 @@ async function evaluate(event) {
     if (ua.trim().length < 8) {
       add(SEGMENT_KINDS.has(kind) ? 'missing-ua-segment' : 'missing-ua', SEGMENT_KINDS.has(kind) ? 20 : 50, { oncePerWindow: true });
     } else if (BOT_UA.test(ua) || goodCrawler) {
-      hardHit = goodCrawler
-        ? hard('crawler-api', ua.slice(0, 160), 'api', false)
-        : hard('bot-ua', ua.slice(0, 160), 'site', true);
+      if (goodCrawler) {
+        hardHit = hard('crawler-api', ua.slice(0, 160));
+      } else if (SCRIPT_UA.test(ua)) {
+        hardHit = hard('bot-ua', ua.slice(0, 160));
+      } else if (browserLike) {
+        add('bot-like-browser-ua', 30, { oncePerWindow: true });
+      } else {
+        hardHit = hard('bot-ua', ua.slice(0, 160));
+      }
     }
   } else if (!hardHit && kind === 'edge') {
-    if (BOT_UA.test(ua) && !goodCrawler) {
-      hardHit = hard('bot-ua', ua.slice(0, 160), 'site');
+    const edgeSensitive = ['watch', 'resolve', 'proxy', 'rayquaza'].includes(pathClassFor(normalized));
+    if (edgeSensitive && SCRIPT_UA.test(ua) && !goodCrawler) {
+      hardHit = hard('bot-ua', ua.slice(0, 160));
     }
   }
 
@@ -586,24 +644,20 @@ async function evaluate(event) {
   const sensitivePath = ['watch', 'resolve', 'proxy', 'rayquaza'].includes(pathClassFor(normalized));
   if (!hardHit && foreignOrigin && (STRICT_KINDS.has(kind) || SEGMENT_KINDS.has(kind) || (kind === 'edge' && sensitivePath))) {
     if (browserLike) add('foreign-origin', 50, { oncePerWindow: true });
-    else hardHit = hard('foreign-origin', `Origin ${originHost} is not moovie.fun`, 'api', false);
+    else hardHit = hard('foreign-origin', `Origin ${originHost} is not moovie.fun`);
   }
   if (!hardHit && foreignReferer && (STRICT_KINDS.has(kind) || (kind === 'edge' && sensitivePath))) {
     if (browserLike) add('foreign-referer', 50, { oncePerWindow: true });
-    else hardHit = hard('foreign-referer', `Referer ${refererHost} is not moovie.fun`, 'api', false);
+    else hardHit = hard('foreign-referer', `Referer ${refererHost} is not moovie.fun`);
   } else if (!hardHit && foreignReferer && SEGMENT_KINDS.has(kind)) {
     add('foreign-referer-segment', 50, { oncePerWindow: true });
   }
 
-  // Hard: resolve endpoints are only ever called by browser JS (always sends Origin)
-  // or from the moovie.fun page. Both missing = scripted leech.
+  // Missing Origin/Referer is common in embedded browsers. Score it for
+  // visibility, but don't turn that alone into a playback IP block.
   const missingOriginReferer = !origin && !referer;
   if (!hardHit && missingOriginReferer && RESOLVE_KINDS.has(kind)) {
-    if (BROWSER_LIKE_UA.test(ua)) {
-      add('missing-origin-referer', 60, { oncePerWindow: true });
-    } else {
-      hardHit = hard('missing-origin-referer', 'No Origin and no Referer on resolve request', 'api', false);
-    }
+    add('missing-origin-referer', BROWSER_LIKE_UA.test(ua) ? 60 : 35, { oncePerWindow: true });
   }
 
   // Soft: missing Origin+Referer elsewhere (some webviews strip them).
@@ -641,34 +695,16 @@ async function evaluate(event) {
     const key = `${meta.type || kind}:${meta.tmdbId}`;
     if (!counter.ids.has(key)) counter.ids.set(key, now);
     distinctIds = counter.ids.size;
-    if (distinctIds >= 100) {
-      const entry = applyBlock({
-        ip, scope: 'api', permanent: false, reason: 'enumeration',
-        detail: `${distinctIds} distinct titles in 10 minutes`, score: 100,
-        ua, path: reqPath, kind, source, ...urlFields,
-      });
-      logEvent({ action: 'block', ip, kind, path: reqPath, ua: ua.slice(0, 200), reason: 'enumeration', score: 100, scope: 'api', permanent: false, source, url: exactUrl });
-      await notifyBlock(entry, source);
-      return { action: 'blocked', reason: 'enumeration', scope: 'api', score: 100, entry };
-    }
-    if (distinctIds >= 25) add('enumeration', 50, { oncePerWindow: true });
+    if (distinctIds >= 100) add('enumeration-extreme', 50, { oncePerWindow: true });
+    else if (distinctIds >= 25) add('enumeration', 50, { oncePerWindow: true });
   }
 
-  // Soft/block: burst pace on stream-resolve traffic only. Subtitle probes,
-  // intro-segment lookups and HLS segments are legitimately frequent.
+  // Playback activity can be noisy (episode changes, retries, subtitle
+  // discovery). Warn on resolver bursts; the route-level rate limiter still
+  // returns 429s, but playback volume never creates an IP block.
   const paceKind = kind === 'watch' || kind === 'vumeto' || RESOLVE_KINDS.has(kind);
   if (paceKind) {
     counter.pace.push(now);
-    if (counter.pace.length >= 60) {
-      const entry = applyBlock({
-        ip, scope: 'api', permanent: false, reason: 'burst',
-        detail: `${counter.pace.length} stream requests in 60 seconds`, score: 100,
-        ua, path: reqPath, kind, source, ...urlFields,
-      });
-      logEvent({ action: 'block', ip, kind, path: reqPath, ua: ua.slice(0, 200), reason: 'burst', score: 100, scope: 'api', permanent: false, source, url: exactUrl });
-      await notifyBlock(entry, source);
-      return { action: 'blocked', reason: 'burst', scope: 'api', score: 100, entry };
-    }
     if (counter.pace.length >= 15) add('burst', 40, { oncePerWindow: true });
   }
 
@@ -681,38 +717,26 @@ async function evaluate(event) {
   }
 
   if (hardHit) {
-    const totalScore = Math.max(100, windowScore(counter));
     const entry = applyBlock({
-      ip, scope: hardHit.scope, permanent: hardHit.permanent !== false,
-      reason: hardHit.reason, detail: hardHit.detail, score: totalScore,
-      ua, path: reqPath, kind, source, ...urlFields,
+      ip, scope: 'api', permanent: false, durationHours: AUTO_BLOCK_HOURS,
+      reason: hardHit.reason, detail: hardHit.detail, score: Math.max(100, windowScore(counter)),
+      ua, path: reqPath, kind, source, url: exactUrl, origin, referer, host,
     });
-    logEvent({ action: 'block', ip, kind, path: reqPath, ua: ua.slice(0, 200), origin, referer, reason: hardHit.reason, score: totalScore, scope: entry.scope, permanent: entry.permanent, source, url: exactUrl });
+    logEvent({ action: 'block', ip, kind, path: reqPath, ua: ua.slice(0, 200), origin, referer, reason: hardHit.reason, score: entry.score, scope: entry.scope, permanent: false, expiresAt: entry.expiresAt, source, url: exactUrl });
     await notifyBlock(entry, source);
-    return { action: 'blocked', reason: hardHit.reason, scope: entry.scope, score: totalScore, entry };
+    return { action: 'blocked', reason: hardHit.reason, scope: 'api', score: entry.score, entry };
   }
 
   const total = windowScore(counter);
-  const signinOnly = reasons.length > 0 && reasons.every((r) => r === 'auth-failure');
-  // End users (browser-like UA) are never IP-banned by accumulated soft
-  // signals — the offending requests are rejected at the app layer and the
-  // owner gets a Discord warning. Only extreme-volume enumeration/burst
-  // (handled above, 1h) and unambiguous tooling (hard rules) can block.
-  if (total >= 100 && !signinOnly && !browserLike) {
-    const entry = applyBlock({
-      ip, scope: 'api', permanent: false, reason: reasons.join('+') || 'score-threshold',
-      detail: `Score ${total}/100 in 10 minutes`, score: total,
-      ua, path: reqPath, kind, source, ...urlFields,
-    });
-    logEvent({ action: 'block', ip, kind, path: reqPath, ua: ua.slice(0, 200), origin, referer, reason: entry.reason, score: total, scope: 'api', permanent: false, source, url: exactUrl });
-    await notifyBlock(entry, source);
-    return { action: 'blocked', reason: entry.reason, scope: 'api', score: total, entry };
-  }
+  // Playback volume and subtitle discovery can be noisy. They still produce
+  // warnings and route-level 429s, but never create an IP ban from score or
+  // request volume. Only a clear hard scraper/leech signal triggers the
+  // 24-hour API ban above.
 
   if (total >= 35) {
     logEvent({ action: 'warn', ip, kind, path: reqPath, ua: ua.slice(0, 200), origin, referer, reason: reasons.join('+'), score: total, source, url: exactUrl });
     if (shouldNotify(`warn:${ip}`, 10 * 60 * 1000)) {
-      await notifyWarn(normalized, total, reasons.join('+') || 'suspicious', distinctIds >= 25 ? `${distinctIds} distinct titles in 10 minutes` : '');
+      await notifyWarn(normalized, reasons.join('+') || 'suspicious', distinctIds >= 25 ? `${distinctIds} distinct titles in 10 minutes` : '');
     }
     return { action: 'warn', reason: reasons.join('+'), score: total };
   }
@@ -794,7 +818,9 @@ async function processLogLine(line) {
   if (origin === '-') origin = '';
   if (referer === '-') referer = '';
   if (ua === '-') ua = '';
-  if (!isValidIp(ip) || ALWAYS_WHITELISTED.has(ip)) return;
+  if (!isValidIp(ip)) return;
+  recordRequest(ip);
+  if (ALWAYS_WHITELISTED.has(ip)) return;
   const statusNum = Number(status);
   const pathOnly = String(uri).split('?')[0];
   const sensitive = pathOnly.startsWith('/api/') || pathOnly === '/resolve' || pathOnly === '/proxy';
@@ -1182,6 +1208,7 @@ async function handle(req, res) {
 
 loadState();
 pruneExpired();
+clearLegacyAutomaticSiteBlocks();
 saveState(true);
 regenerateNginxBlocklist();
 for (const entry of Object.values(state.entries)) {

@@ -1,5 +1,9 @@
 # Moovie Shield
 
+> **Operating policy for any AI/human working on Shield:
+> [`docs/SHIELD-AI-PROMPT.md`](SHIELD-AI-PROMPT.md)** — read it first.
+> Core rule: deny the resource and ban the tooling, never the viewer.
+
 Scrape / leech protection with Discord alerts and one-click Block / Unblock.
 
 ## How it works
@@ -18,10 +22,10 @@ Browser / scraper
   │     └─ server/shield.js → same guard endpoint
   │
   └─ moovie-shield.service (security/guard.mjs, localhost:4010)
-        ├─ scoring → auto-block → blocked.json (shared with both apps) + nginx deny list
+        ├─ scoring → request/API decisions → blocked.json (shared with both apps) + nginx deny list
         ├─ Discord webhook embeds with [Block] [Unblock] [Whitelist] URL buttons
         ├─ tails /var/log/nginx/access.log for edge denies / 429s Anubis stopped
-        └─ receives SSH bans from fail2ban → site-wide block + alert
+        └─ receives SSH bans from fail2ban → alert only (fail2ban blocks SSH port 22)
 ```
 
 ## Rules
@@ -30,20 +34,27 @@ Browser / scraper
 
 | Signal | Result |
 | --- | --- |
-| Scanner paths (`/.env`, `/.git`, `/wp-*`, `phpmyadmin`, `*.php`, `actuator`, …) from script/scanner agents | Permanent, site-wide (nginx `deny`). From a browser-like UA: warning only, never an IP ban (shared-IP co-tenants) |
-| Bot / script User-Agent (`curl`, `wget`, `python-requests`, `go-http-client`, `scrapy`, `sqlmap`, headless, …) | Permanent, site-wide. Missing UA alone: soft score only (odd TV webviews) |
-| Known crawler UA hitting stream APIs | 24 h, stream-APIs only |
-| Foreign `Origin` on stream APIs (leeching via another site) | Request rejected; browser-like users warned only (never IP-banned), scripts 1 h API block |
-| Foreign `Referer` on strict APIs | Request rejected; browser-like users warned only, scripts 1 h API block |
-| No `Origin` **and** no `Referer` on resolve endpoints from a non-browser UA | 24 h, stream-APIs only (real/TV browsers get a soft score instead) |
-| Proxy probe for private/local/metadata targets (`169.254.169.254`, `localhost`, …) | Permanent, site-wide |
-| SSH brute-force (fail2ban ban) | Permanent, site-wide + port 22 ban via fail2ban |
+| Scanner paths (`/.env`, `/wp-*`, `phpmyadmin`, `*.php`, `actuator`, …) | Request rejected; non-browser automation gets a 24 h stream-API block. Browser-like requests are never banned by this signal alone. |
+| Bot / script User-Agent (`curl`, `wget`, `python-requests`, `go-http-client`, `scrapy`, `sqlmap`, headless, …) | 24 h stream-API block **only on stream/sensitive paths**; homepage-only bots are not banned (Anubis already refuses them). Browser-like UAs are not banned by UA matching |
+| Known crawler UA hitting stream APIs | Request rejected; 24 h stream-API block |
+| Foreign `Origin` or `Referer` on stream APIs (leeching via another site) | Request rejected; non-browser leech traffic gets a 24 h stream-API block |
+| No `Origin` **and** no `Referer` on resolve endpoints | Soft signal only; embedded browsers can omit both |
+| Proxy probe for private/local/metadata targets (`169.254.169.254`, `localhost`, …) | Request rejected; 24 h stream-API block |
+| SSH brute-force (fail2ban ban) | UFW blocks the OpenSSH application (port 22); Discord alert only, no website ban |
 
-**Warn first, block at threshold (soft signals, score ≥ 100 in 10 min → 1 h API block; browser-like users are never score-banned, sign-in failures never ban)**
+**Playback volume never creates an IP block.** Watch, resolver, subtitle, and
+segment requests can be rejected individually or receive the route's normal
+429 rate limit response. Their volume and subtitle discovery only produce
+warnings. Clear scraper/leech signals create a 24-hour stream-API block;
+browser-like users are exempt from volume-based blocks. Permanent site blocks
+are reserved for explicit operator actions in the admin panel or signed
+Discord controls.
+
+**Warn on accumulated signals (score ≥ 35 in 10 min; sign-in failures never ban)**
 
 - Missing Origin+Referer from a browser UA, missing `Sec-Fetch-*`
-- ≥ 25 distinct titles / 10 min (enumeration); ≥ 100 blocks for 1 h
-- ≥ 15 stream requests / minute (burst warn); ≥ 60 blocks for 1 h
+- ≥ 25 distinct titles / 10 min (enumeration warning)
+- ≥ 15 stream resolver requests / minute (burst warning)
 - Rate-limit hits, auth failures (sign-in typos are cheap: 15 pts; admin-code failures: 34 pts), rejected proxy targets, bad methods
 
 First soft event already sends a Discord **warning** (deduped per IP / 10 min).
@@ -54,15 +65,16 @@ non-browser DENY only covers `/api/`, `/stream`, `/watch` paths. `http://`
 visitors are redirected to HTTPS by nginx, and `http://` Origin/Referer
 headers are accepted (checks are by hostname). Missing User-Agent on media
 segment fetches is only a soft score — TV webviews that omit it keep playing.
+Playback rate limits return 429 responses without adding the viewer's IP to
+the blocklist.
 Whitelisted IPs (incl. `127.0.0.1`) skip everything — whitelist your own IP
 in the admin panel before testing attacks from it.
 
 ## Discord controls
 
-Every alert embed shows the **exact URL targeted** (public form, e.g.
-`https://lightspeed.moovie.fun/resolve?id=550&type=movie`), the full
-**Origin** (labelled “Leech site” when foreign) and the full **Referer**
-page URL — so you can see exactly which site is leeching you.
+Each alert shows the IP, action, **exact requested URL**, request count from
+nginx in the last 10 minutes, and the reason. A foreign Origin or Referer adds
+the leeching site's hostname.
 
 A webhook cannot receive button callbacks, so alert embeds carry **URL
 buttons**: `Block IP`, `Unblock IP`, `Whitelist IP`, `Admin Panel`. They open
@@ -126,9 +138,11 @@ Unblock from shell (last resort): remove the IP from
   shared outside the server — both are full-access credentials.
 - `next start` binds `127.0.0.1` only; port 3000 must never be reachable
   from the internet (UFW + localhost bind + nginx-only ingress).
-- Blocking is per IP: expect scrapers to rotate IPs. Enumeration/burst
-  scoring catches rotation farms that keep hitting stream APIs fast or
-  sweep many distinct titles; manual CIDR blocks are available in `/admin`.
+- Automatic API blocks expire after 24 hours and cannot deny the rest of the
+  site. Operators can add permanent IP or CIDR blocks from `/admin` when the
+  evidence is clear.
+- On startup, Shield removes legacy automatic site-wide bans and keeps
+  operator-created blocks.
 
 
 ## P0 hardening (Dec 2026)

@@ -19,7 +19,6 @@ export type ShieldKind =
   | 'vumeto';
 
 const STRICT_KINDS = new Set<ShieldKind>(['watch', 'watch-subtitle', 'luffy-resolve', 'rayquaza-resolve', 'introdb', 'vumeto']);
-const RESOLVE_KINDS = new Set<ShieldKind>(['luffy-resolve', 'rayquaza-resolve']);
 const SEGMENT_KINDS = new Set<ShieldKind>(['luffy-proxy', 'rayquaza-proxy']);
 const JSON_KINDS = new Set<ShieldKind>(['watch', 'watch-subtitle', 'luffy-resolve', 'rayquaza-resolve', 'introdb', 'vumeto']);
 
@@ -171,14 +170,14 @@ export async function shieldGuard(request: NextRequest, kind: ShieldKind, meta: 
   try { decodedPath = decodeURIComponent(decodedPath); } catch { /* keep raw */ }
 
   const missingUa = ua.trim().length < 8;
+  const browserLike = BROWSER_LIKE_UA.test(ua);
   // Old TV / embedded browsers may send no UA on media fetches and may lack
   // Sec-Fetch / Referer headers — never hard-block those alone on segments.
   const localHard =
     SCANNER_PATH.test(decodedPath) ||
-    BOT_UA.test(ua) ||
+    (BOT_UA.test(ua) && !browserLike) ||
     foreignOrigin ||
-    (foreignReferer && STRICT_KINDS.has(kind)) ||
-    (missingOriginReferer && RESOLVE_KINDS.has(kind) && !BROWSER_LIKE_UA.test(ua));
+    (foreignReferer && STRICT_KINDS.has(kind));
 
   const secret = process.env.SHIELD_SECRET || '';
   const guardUrl = `${(process.env.SHIELD_URL || 'http://127.0.0.1:4010').replace(/\/$/, '')}/event`;
