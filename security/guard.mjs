@@ -41,6 +41,11 @@ const RESOLVE_KINDS = new Set(['luffy-resolve', 'rayquaza-resolve']);
 const SEGMENT_KINDS = new Set(['luffy-proxy', 'rayquaza-proxy']);
 const ALL_KINDS = new Set([...STRICT_KINDS, ...SEGMENT_KINDS, 'edge', 'auth', 'ws', 'sshd-ban', 'api', 'admin-unlock']);
 const AUTO_BLOCK_HOURS = 24;
+// Owner directive (Dec 2026): NO automatic IP bans. Detections warn in
+// Discord and the offending requests are refused at the app layer, but
+// nobody is IP-banned automatically. Manual blocks (panel/Discord
+// button) still work. Re-enable only on explicit owner instruction.
+const AUTO_BAN_ENABLED = process.env.SHIELD_AUTO_BAN === '1';
 
 const BOT_UA = /(curl|wget|python-requests|python-httpx|httpx|go-http-client|java\/|okhttp|scrapy|sqlmap|nikto|nmap|masscan|zgrab|hydra|gobuster|ffuf|feroxbuster|dirbuster|burpsuite|postman|insomnia|axios\/|node-fetch|undici|libwww-perl|httpclient|headlesschrome|headlesschromium|phantomjs|lightpanda|crawler|spider|\bbot\b)/i;
 const SCRIPT_UA = /(headlesschrome|headlesschromium|phantomjs|lightpanda|curl|wget|python-requests|python-httpx|httpx|go-http-client|scrapy|sqlmap|nikto|nmap|masscan|zgrab|hydra|gobuster|ffuf|feroxbuster|dirbuster|burpsuite|postman|insomnia|axios\/|node-fetch|undici|okhttp|java\/|libwww-perl|httpclient)/i;
@@ -182,6 +187,24 @@ function clearLegacyAutomaticSiteBlocks() {
     saveState(true);
     regenerateNginxBlocklist();
     log('cleared legacy automatic site blocks; manual blocks were preserved');
+  }
+  return changed;
+}
+
+function clearAutomaticBlocks() {
+  if (AUTO_BAN_ENABLED) return false;
+  let changed = false;
+  for (const [ip, entry] of Object.entries(state.entries)) {
+    if (entry.source === 'panel' || entry.source === 'discord') continue;
+    delete state.entries[ip];
+    if (entry.scope === 'site') firewallSync(ip, false);
+    logEvent({ action: 'unblock', ip, reason: 'auto-ban-disabled-cleared', source: 'system' });
+    changed = true;
+  }
+  if (changed) {
+    saveState(true);
+    regenerateNginxBlocklist();
+    log('cleared automatic blocks (auto-ban disabled by owner directive)');
   }
   return changed;
 }
@@ -716,6 +739,14 @@ async function evaluate(event) {
     }
   }
 
+  if (hardHit && !AUTO_BAN_ENABLED) {
+    logEvent({ action: 'warn', ip, kind, path: reqPath, ua: ua.slice(0, 200), origin, referer, reason: hardHit.reason, detail: hardHit.detail, score: 100, source, url: exactUrl, autoBanDisabled: true });
+    if (shouldNotify(`warn:${ip}`, 10 * 60 * 1000)) {
+      await notifyWarn(normalized, hardHit.reason, hardHit.detail);
+    }
+    return { action: 'warn', reason: hardHit.reason, score: 100, autoBanDisabled: true };
+  }
+
   if (hardHit) {
     const entry = applyBlock({
       ip, scope: 'api', permanent: false, durationHours: AUTO_BLOCK_HOURS,
@@ -1209,6 +1240,7 @@ async function handle(req, res) {
 loadState();
 pruneExpired();
 clearLegacyAutomaticSiteBlocks();
+clearAutomaticBlocks();
 saveState(true);
 regenerateNginxBlocklist();
 for (const entry of Object.values(state.entries)) {

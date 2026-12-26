@@ -26,11 +26,16 @@ NON-NEGOTIABLE RULES (in priority order)
    SEO (Google/Bing), link previews (Discord/Twitter/WhatsApp), uptime
    monitors, and accessibility tools. Block ENTITLEMENTS (stream APIs),
    not existence. Public pages stay readable by everyone.
-4. Temporary beats permanent. Automatic blocks: API-scope only, hours
-   (max 24h). Permanent/site-wide blocks require the owner's manual
-   action or an unambiguous attack on infrastructure (SSH brute force
-   -> fail2ban on port 22 only; SSRF probes -> API block). No automatic
-   permanent site-wide IP bans. Ever.
+4. NO AUTOMATIC BANNING (owner directive, Dec 2026 — overrides the
+   ladder below wherever they conflict). The guard detects and WARNINGS
+   in Discord; offending requests are refused per-request at the app
+   layer (script/headless/crawler UAs never receive stream URLs), but
+   NO IP is ever banned automatically — not for volume, not for UA, not
+   for scanner paths, not for origin abuse. IP blocks happen ONLY when
+   the owner explicitly says to ban an IP (panel / Discord button /
+   manual API). SSH brute force likewise: no fail2ban auto-bans (SSH is
+   key-only, so guessing is futile anyway). Re-enable automatic bans
+   only on an explicit owner instruction (SHIELD_AUTO_BAN=1).
 5. Volume is not abuse. Playback, episode-hopping, retries, subtitle
    probing and prefetching look noisy. Rate-limit per route (429) and
    warn in Discord; never IP-ban for volume/score alone.
@@ -100,9 +105,10 @@ BIG-PLATFORM REFERENCE (how Netflix & peers actually do it)
 
 ## Current implementation notes (Dec 2026)
 
-- Deployed policy already follows the ladder above: automatic blocks are
-  24h API-only; volume/score never bans; SSH is fail2ban-only (alerts in
-  Discord); browser-like foreign-origin/scanner signals warn only.
+- Deployed policy (owner directive, Dec 26 2026): automatic IP banning
+  is OFF everywhere (guard warn-only; fail2ban jail disabled). Manual
+  blocks via panel/Discord buttons still work. Stream requests from
+  script/headless/crawler UAs are still refused per-request.
 - Known residual risk: a determined scraper with a spoofed browser UA
   rotating IPs is bounded by per-route rate limits (429s) and Anubis,
   not by IP bans. The planned fix is P1: short-lived per-session signed

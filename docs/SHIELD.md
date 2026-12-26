@@ -4,6 +4,13 @@
 > [`docs/SHIELD-AI-PROMPT.md`](SHIELD-AI-PROMPT.md)** — read it first.
 > Core rule: deny the resource and ban the tooling, never the viewer.
 
+> **⚠️ AUTOMATIC BANNING IS DISABLED (owner directive, Dec 26 2026).**
+> Shield detects and warns in Discord, and refuses abusive *requests* at
+> the app layer, but bans **nobody** automatically. IP blocks are manual
+> only (panel / Discord button / admin API), until the owner explicitly
+> re-enables them (`SHIELD_AUTO_BAN=1`). The tables below describe the
+> detection scoring; "block" outcomes are warn-only while disabled.
+
 Scrape / leech protection with Discord alerts and one-click Block / Unblock.
 
 ## How it works

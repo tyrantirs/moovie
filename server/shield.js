@@ -6,6 +6,8 @@ import fs from 'node:fs';
 import { isIP } from 'node:net';
 
 const BOT_UA = /(curl|wget|python-requests|python-httpx|httpx|go-http-client|java\/|okhttp|scrapy|sqlmap|nikto|nmap|masscan|zgrab|hydra|gobuster|ffuf|feroxbuster|dirbuster|burpsuite|postman|insomnia|axios\/|node-fetch|undici|libwww-perl|httpclient|headlesschrome|headlesschromium|phantomjs|lightpanda|crawler|spider|\bbot\b)/i;
+const SCRIPT_UA = /(headlesschrome|headlesschromium|phantomjs|lightpanda|curl|wget|python-requests|python-httpx|httpx|go-http-client|scrapy|sqlmap|nikto|nmap|masscan|zgrab|hydra|gobuster|ffuf|feroxbuster|dirbuster|burpsuite|postman|insomnia|axios\/|node-fetch|undici|okhttp|java\/|libwww-perl|httpclient)/i;
+const CRAWLER_UA = /(googlebot|bingbot|duckduckbot|applebot|yandexbot|mojeekbot|kagibot|baiduspider|facebookexternalhit|twitterbot|linkedinbot|slackbot|discordbot|telegrambot|whatsapp)/i;
 const BROWSER_LIKE_UA = /(Mozilla|Opera|AppleWebKit|Tizen|webOS|SmartTV|SMART-TV|HbbTV|AppleTV|CrKey|Viera|NetCast|PlayStation|Xbox|Nintendo|Android TV)/i;
 const SCANNER_PATH = /(^|\/)(\.env(\..*)?|\.git(\/|$)|wp-admin|wp-login|wp-content|xmlrpc\.php|phpmyadmin|pma\/|adminer|cgi-bin|actuator|solr\/|\.aws\/|\.dockerenv|\.svn\/|\.hg\/|vendor\/phpunit|eval-stdin|\.php(\?|$)|shell\.php|config\.php|credentials)/i;
 const ALWAYS_WHITELISTED = new Set(['127.0.0.1', '::1']);
@@ -141,7 +143,7 @@ export async function shieldMiddleware(req, res, next) {
       if (result?.action === 'blocked') {
         return res.status(403).json({ success: false, error: 'Blocked.' });
       }
-      if (scannerHit || (botHit && ua.trim().length >= 8)) {
+      if (scannerHit || SCRIPT_UA.test(ua) || CRAWLER_UA.test(ua) || (botHit && ua.trim().length >= 8)) {
         return res.status(403).json({ success: false, error: 'Blocked.' });
       }
       return next();
