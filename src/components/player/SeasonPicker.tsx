@@ -54,7 +54,7 @@ export function SeasonPicker({ seasons, currentSeason, onSeasonChange }: {
           }
         }}
       >
-        Season {currentSeason}<span aria-hidden="true">⌄</span>
+        S{currentSeason}<span aria-hidden="true">⌄</span>
       </button>
       {open && (
         <div
@@ -90,7 +90,7 @@ export function SeasonPicker({ seasons, currentSeason, onSeasonChange }: {
               tabIndex={item.season_number === focusedSeason ? 0 : -1}
               onClick={() => selectSeason(item.season_number)}
             >
-              Season {item.season_number}
+              S{item.season_number}
             </button>
           ))}
         </div>
