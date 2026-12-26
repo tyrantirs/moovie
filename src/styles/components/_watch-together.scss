@@ -1122,3 +1122,12 @@
     background: rgba(255, 90, 31, 0.075);
   }
 }
+
+// Desktop room: stretch the chat panel to the full height of the player
+// column (video + controls) so both panels end at the same line. The
+// messages list scrolls inside the stretched panel.
+@media (min-width: 1081px) {
+  .wt-stage { align-items: stretch; }
+  .wt-chat { height: 100%; min-height: 500px; }
+  .wt-chat__messages { min-height: 0; }
+}
