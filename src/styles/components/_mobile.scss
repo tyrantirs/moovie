@@ -439,8 +439,8 @@
   .episode-navigator__list { grid-template-columns: minmax(0, 1fr); gap: var(--s-1); max-height: min(40svh, 320px); padding-right: 2px; overscroll-behavior: contain; }
   .episode-navigator .ep-row { min-height: 44px; padding: var(--s-2) var(--s-3); }
   .episode-navigator .ep-row__title { min-width: 0; font-size: var(--fs-xs); }
-  .season-picker__trigger { width: 120px; min-height: 42px; }
-  .season-picker__menu { width: 150px; max-height: min(34svh, 260px); overscroll-behavior: contain; }
+  .season-picker__trigger { width: auto; min-height: 42px; }
+  .season-picker__menu { width: 104px; max-height: min(34svh, 260px); overscroll-behavior: contain; }
 
   .wt-lobby { padding-top: var(--s-4); }
   .wt-lobby__head { gap: var(--s-3); }
@@ -590,7 +590,7 @@
     flex-basis: clamp(72px, 10cqw, 136px);
   }
   .moovie-player .season-picker__trigger {
-    width: clamp(100px, 12cqw, 148px);
+    width: auto;
     min-height: clamp(36px, 4.8cqh, 48px);
   }
   .moovie-player__back { font-size: clamp(0.75rem, 1.2cqw, 1rem); }

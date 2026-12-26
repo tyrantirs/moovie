@@ -299,7 +299,7 @@
 
   &__trigger {
     display: flex;
-    width: 110px;
+    width: auto;
     min-height: 38px;
     align-items: center;
     justify-content: space-between;
@@ -323,7 +323,7 @@
     top: calc(100% + var(--s-2));
     left: 0;
     display: flex;
-    width: 160px;
+    width: 104px;
     max-height: 180px;
     flex-direction: column;
     overflow-y: auto;
