@@ -1123,11 +1123,17 @@
   }
 }
 
-// Desktop room: stretch the chat panel to the full height of the player
-// column (video + controls) so both panels end at the same line. The
-// messages list scrolls inside the stretched panel.
+// Desktop room: size the chat panel to exactly the video frame height
+// (16:9 of the player column) — ending where the video ends, above the
+// direct/embed source pills and controls below it. The stage is the
+// query container so chat height can be derived from the stage width:
+// video height = (stage width − 380px chat column − gap) × 9/16.
 @media (min-width: 1081px) {
-  .wt-stage { align-items: stretch; }
-  .wt-chat { height: 100%; min-height: 500px; }
+  .wt-stage { container-type: inline-size; }
+  .wt-chat {
+    height: clamp(500px, 72vh, 740px); /* fallback without container units */
+    height: calc((100cqw - 380px - var(--s-4)) * 9 / 16);
+    min-height: 300px;
+  }
   .wt-chat__messages { min-height: 0; }
 }
