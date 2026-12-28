@@ -44,12 +44,17 @@ export interface PlaybackCommand {
   action: 'play' | 'pause' | 'seek';
   position: number;
   rate?: number;
+  /** When false, do not seek — apply rate/play-state only (buffer-free drift correction). */
+  seek?: boolean;
+  /** Multiplier on the viewer's own playback rate (1 restores it). */
+  rateAdjust?: number;
 }
 
 export interface PlaybackStateEvent {
   action: 'play' | 'pause' | 'seeked';
   position: number;
   rate: number;
+  heartbeat?: boolean;
 }
 
 export interface MooviePlayerProps {
@@ -421,7 +426,7 @@ export function MooviePlayer({
     lastSyncReportRef.current = now;
     const v = videoRef.current;
     if (!v) return;
-    onPlaybackStateChange({ action: 'play', position: v.currentTime || 0, rate: v.playbackRate || 1 });
+    onPlaybackStateChange({ action: 'play', position: v.currentTime || 0, rate: v.playbackRate || 1, heartbeat: true });
   };
 
   // Remote playback commands (Watch Together host sync). Seeks are only
@@ -434,10 +439,11 @@ export function MooviePlayer({
     const apply = () => {
       applyingRemoteRef.current = true;
       try {
-        if (Number.isFinite(playbackCommand.position)) {
+        if (playbackCommand.seek !== false && Number.isFinite(playbackCommand.position)) {
           try { v.currentTime = Math.max(0, playbackCommand.position); } catch { /* not seekable yet */ }
         }
-        if (playbackCommand.rate) v.playbackRate = playbackCommand.rate;
+        if (playbackCommand.rateAdjust) v.playbackRate = playbackRate * playbackCommand.rateAdjust;
+        else if (playbackCommand.rate) v.playbackRate = playbackCommand.rate;
         if (playbackCommand.action === 'play') void v.play().catch(() => {});
         else if (playbackCommand.action === 'pause') v.pause();
       } catch {

@@ -555,7 +555,7 @@ wss.on('connection', (ws, req) => {
         const serverNow = Date.now();
         db.prepare('UPDATE wt_rooms SET playback = ?, playback_state = ?, updated_at = ? WHERE UPPER(id) = UPPER(?)')
           .run(JSON.stringify({ state, position, rate, updatedAt: serverNow }), state, new Date(serverNow).toISOString(), roomId);
-        broadcastRoomEvent(roomId, { type: 'playback', roomId, action, position, rate, serverNow, senderUserId: ws.userId });
+        broadcastRoomEvent(roomId, { type: 'playback', roomId, action, position, rate, serverNow, senderUserId: ws.userId, heartbeat: msg.heartbeat === true });
       } else if (msg?.type === 'voice_join' && msg.roomId && msg.peerId) {
         removeVoicePeer(ws);
         const roomId = String(msg.roomId).trim().toUpperCase().slice(0, 64);

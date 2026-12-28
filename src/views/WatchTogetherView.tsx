@@ -27,6 +27,7 @@ import {
   type WatchTogetherRoom,
 } from '@/lib/watchTogether';
 import { apiRequest, getWsUrl } from '@/lib/apiClient';
+import { planSyncCommand } from '@/lib/watchSync';
 
 interface PickerItem {
   id: number;
@@ -79,6 +80,9 @@ export function WatchTogetherView() {
   const cmdSeqRef = useRef(0);
   const guestPosRef = useRef(0);
   const guestPlayingRef = useRef(false);
+  const lastAdjustRef = useRef(1);
+  const lastHardSeekRef = useRef(0);
+  const lastReportAtRef = useRef(0);
   const activeRoomRef = useRef<WatchTogetherRoom | null>(null);
   const userIdRef = useRef<string | undefined>(undefined);
   const userNameRef = useRef<string>('Guest');
@@ -119,27 +123,51 @@ export function WatchTogetherView() {
     : activeRoom.hostName === displayName);
   const roomSyncEnabled = activeRoom?.settings?.sync !== false;
 
-  const applyRemotePlayback = useCallback((
-    action: 'play' | 'pause' | 'seek',
-    rawPosition: number,
-    rate: number | undefined,
-    serverNow?: number,
-  ) => {
+  // Buffer-free sync: small drift is corrected with a temporary rate
+  // nudge (no seek); hard seeks only for discrete host seeks and large
+  // drift, rate-limited, and skipped while this guest is stalled.
+  const applyRemotePlayback = useCallback((evt: {
+    action: 'play' | 'pause' | 'seek';
+    position: number;
+    rate?: number;
+    serverNow?: number;
+    heartbeat?: boolean;
+  }) => {
     const prefs = syncPrefsRef.current;
     if (!prefs.enabled) return;
     const room = activeRoomRef.current;
     if (!room || room.settings?.sync === false) return;
-    const extrapolated = action === 'pause'
-      ? rawPosition
-      : rawPosition + (serverNow ? Math.max(0, (Date.now() - serverNow) / 1000) * (rate || 1) : 0);
-    // Heartbeat plays while already playing in sync: ignore drift within tolerance.
-    if (action === 'play' && guestPlayingRef.current && Math.abs(extrapolated - guestPosRef.current) <= prefs.tolerance) return;
+    const target = evt.action === 'pause'
+      ? evt.position
+      : evt.position + (evt.serverNow ? Math.max(0, (Date.now() - evt.serverNow) / 1000) * (evt.rate || 1) : 0);
+    const plan = planSyncCommand({
+      action: evt.action,
+      heartbeat: !!evt.heartbeat,
+      target: Math.max(0, target),
+      guestPosition: guestPosRef.current,
+      guestPlaying: guestPlayingRef.current,
+      guestStale: Date.now() - lastReportAtRef.current > 6000,
+      toleranceSec: prefs.tolerance,
+      lastRateAdjust: lastAdjustRef.current,
+      now: Date.now(),
+      lastHardSeekAt: lastHardSeekRef.current,
+    });
+    if (plan.kind === 'ignore') return;
+    if (plan.hardSeek) lastHardSeekRef.current = Date.now();
+    lastAdjustRef.current = plan.rateAdjust;
     cmdSeqRef.current += 1;
-    setPlaybackCommand({ id: cmdSeqRef.current, action, position: Math.max(0, extrapolated), rate: rate || 1 });
+    setPlaybackCommand({
+      id: cmdSeqRef.current,
+      action: plan.action,
+      position: plan.position,
+      seek: plan.seek,
+      rateAdjust: plan.rateAdjust,
+    });
   }, []);
 
   const handlePlayerPlaybackState = useCallback((event: PlaybackStateEvent) => {
     guestPosRef.current = event.position;
+    lastReportAtRef.current = Date.now();
     if (event.action === 'play') guestPlayingRef.current = true;
     if (event.action === 'pause') guestPlayingRef.current = false;
     const room = activeRoomRef.current;
@@ -155,6 +183,7 @@ export function WatchTogetherView() {
       action: event.action === 'seeked' ? 'seek' : event.action,
       position: event.position,
       rate: event.rate,
+      heartbeat: event.heartbeat === true,
     }));
   }, []);
 
@@ -365,9 +394,9 @@ export function WatchTogetherView() {
             );
           } else if (event.type === 'playback' && typeof event.position === 'number') {
             if (event.senderUserId && userIdRef.current && event.senderUserId === userIdRef.current) return;
-            applyRemotePlayback(event.action, event.position, event.rate, event.serverNow);
+            applyRemotePlayback({ action: event.action, position: event.position, rate: event.rate, serverNow: event.serverNow, heartbeat: event.heartbeat === true });
           } else if (event.type === 'playback_snapshot' && event.playback) {
-            applyRemotePlayback(event.playback.state === 'playing' ? 'play' : 'pause', event.playback.position, event.playback.rate);
+            applyRemotePlayback({ action: event.playback.state === 'playing' ? 'play' : 'pause', position: event.playback.position, rate: event.playback.rate });
           } else if (event.type === 'presence' && Array.isArray(event.members)) {
             setMembers(event.members);
           } else if (event.type === 'host_changed' && event.room) {
