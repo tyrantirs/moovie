@@ -7,6 +7,7 @@ import { useAmbientColor } from '@/hooks/useAmbientColor';
 import { isMoovieServerUrl } from '@/lib/stream';
 import { MooviePlayer } from './MooviePlayer';
 import type { Episode, TVShowDetails } from '@/types/tmdb';
+import type { DirectPlayerServer } from './PlayerSourceControls';
 
 interface StreamFrameProps {
   embedUrl: string;
@@ -30,6 +31,7 @@ interface StreamFrameProps {
   onSeasonChange?: (season: number) => void;
   onSelectEpisode?: (episode: number) => void;
   onUnavailable?: () => void;
+  onActiveServerChange?: (server: DirectPlayerServer) => void;
 }
 
 const LOADING_MESSAGES = [
@@ -61,6 +63,7 @@ export function StreamFrame({
   onSeasonChange,
   onSelectEpisode,
   onUnavailable,
+  onActiveServerChange,
 }: StreamFrameProps) {
   const useMooviePlayer = isMoovieServerUrl(embedUrl);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -154,6 +157,7 @@ export function StreamFrame({
               onSelectEpisode={onSelectEpisode}
               onReady={() => setIsLoading(false)}
               onUnavailable={onUnavailable}
+              onActiveServerChange={onActiveServerChange}
             />
           ) : (
             embedUrl &&

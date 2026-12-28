@@ -102,9 +102,19 @@
   border-radius: var(--r-md);
   background: var(--ink-800);
 
-  &__group, &__servers { display: flex; align-items: center; gap: var(--s-1); }
+  &__group { display: flex; align-items: center; gap: var(--s-1); }
+  &__servers {
+    display: flex;
+    align-items: center;
+    gap: var(--s-1);
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+    &::-webkit-scrollbar { display: none; }
+  }
   button {
     display: inline-flex;
+    flex: 0 0 auto;
     min-height: 34px;
     align-items: center;
     justify-content: center;
@@ -119,8 +129,17 @@
     &:hover { background: var(--surface-tint); color: var(--bone-50); }
     &:focus-visible { outline: 2px solid var(--ember); outline-offset: 2px; }
     &.is-active { border-color: var(--rule-strong); background: var(--surface-tint); color: var(--bone-50); }
+    &.is-playing { border-color: rgba(255, 90, 31, 0.5); background: rgba(255, 90, 31, 0.1); color: var(--ember); }
   }
   &__group .is-active { color: var(--ember); }
+  &__playing-dot {
+    width: 7px;
+    height: 7px;
+    flex: 0 0 auto;
+    border-radius: 50%;
+    background: var(--ember);
+    animation: player-source-dot-pulse 1.6s ease-in-out infinite;
+  }
 }
 
 .stream-page__external-frame {
@@ -1937,6 +1956,23 @@
       cursor: not-allowed;
     }
   }
+}
+
+.moovie-player__popover-pills--servers {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    &::-webkit-scrollbar { display: none; }
+    .moovie-player__pill { flex: 0 0 auto; }
+  }
+
+@keyframes player-source-dot-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.35; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .player-source-controls__playing-dot { animation: none; }
 }
 
 @keyframes moovie-settings-view-shift {

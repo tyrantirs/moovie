@@ -35,6 +35,7 @@ import {
   type ThumbnailCue,
 } from '@/lib/streamVtt';
 import { fetchAnimeStream, fetchPartnerStream, fetchRayquazaStream, type AnimeServerId, type PartnerStreamResponse, type StreamSubtitleTrack } from '@/lib/stream';
+import type { DirectPlayerServer } from './PlayerSourceControls';
 import type { PlayerControlId, SubtitleSettings } from '@/lib/settings';
 import type { Episode, TVShowDetails } from '@/types/tmdb';
 
@@ -60,6 +61,7 @@ export interface MooviePlayerProps {
   onSelectEpisode?: (episode: number) => void;
   onReady?: () => void;
   onUnavailable?: () => void;
+  onActiveServerChange?: (server: DirectPlayerServer) => void;
 }
 
 const SUBTITLE_FONT_MAP: Record<string, string> = {
@@ -306,6 +308,7 @@ export function MooviePlayer({
   onSelectEpisode,
   onReady,
   onUnavailable,
+  onActiveServerChange,
 }: MooviePlayerProps) {
   const router = useRouter();
   const { settings, ready: settingsReady, updateSettings } = useSettings();
@@ -384,6 +387,26 @@ export function MooviePlayer({
   const [videoError, setVideoError] = useState(false);
   const [activeServer, setActiveServer] = useState<'arceus' | 'giratina' | 'rayquaza' | 'dialga' | 'palkia'>('arceus');
   const [animeAudio, setAnimeAudio] = useState<'sub' | 'dub'>('sub');
+  const serverPillsRef = useRef<HTMLDivElement>(null);
+
+  // Tell the surrounding source panels which server is actually playing
+  // (auto-fallbacks switch it without the preferred-server state changing).
+  useEffect(() => {
+    onActiveServerChange?.(activeServer);
+  }, [activeServer, onActiveServerChange]);
+
+  // Keep the active server pill visible in the horizontally scrollable row.
+  useEffect(() => {
+    if (!settingsOpen || settingsView !== 'server') return;
+    const container = serverPillsRef.current;
+    const btn = container?.querySelector<HTMLElement>('.moovie-player__pill.is-active');
+    if (!container || !btn) return;
+    const cRect = container.getBoundingClientRect();
+    const bRect = btn.getBoundingClientRect();
+    if (bRect.left >= cRect.left && bRect.right <= cRect.right) return;
+    const target = container.scrollLeft + (bRect.left - cRect.left) - (container.clientWidth - bRect.width) / 2;
+    container.scrollTo({ left: Math.max(0, target), behavior: 'smooth' });
+  }, [settingsOpen, settingsView, activeServer]);
   const giratinaTriedRef = useRef(false);
   const [isBuffering, setIsBuffering] = useState(false);
   const [autoplayBlocked, setAutoplayBlocked] = useState(false);
@@ -2028,7 +2051,7 @@ export function MooviePlayer({
           </div>}
 
           {settingsView === 'server' && <div className="moovie-player__popover-group">
-            <div className="moovie-player__popover-pills">
+            <div ref={serverPillsRef} className="moovie-player__popover-pills moovie-player__popover-pills--servers">
               <button
                 type="button"
                 className={`moovie-player__pill ${activeServer === 'arceus' ? 'is-active' : ''}`}

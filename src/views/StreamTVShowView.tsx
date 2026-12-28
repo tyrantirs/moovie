@@ -49,6 +49,7 @@ export function StreamTVShowView({
   const [serverIndex, setServerIndex] = useState(0);
   const [sourceMode, setSourceMode] = useState<'direct' | 'embed'>('direct');
   const [directServer, setDirectServer] = useState<DirectPlayerServer>('arceus');
+  const [playingServer, setPlayingServer] = useState<DirectPlayerServer | null>(null);
   const [embedProvider, setEmbedProvider] = useState<EmbedPlayerProvider>('vidgold');
   const [loading, setLoading] = useState(true);
   const [loadingEps, setLoadingEps] = useState(false);
@@ -287,6 +288,7 @@ export function StreamTVShowView({
                     episodesLoading={loadingEps}
                     onSeasonChange={setEpisodeListSeason}
                     onSelectEpisode={(nextEpisode) => goTo(episodeListSeason, nextEpisode)}
+                    onActiveServerChange={setPlayingServer}
                     onUnavailable={() => {
                       setEmbedProvider('vidgold');
                       setSourceMode('embed');
@@ -298,7 +300,7 @@ export function StreamTVShowView({
                     <iframe className="stream-frame__external-iframe" src={externalEmbedUrl} title={`${show.name} S${activeSeason}E${activeEpisode} on ${embedProvider === 'vidgold' ? 'Vidgold' : embedProvider === 'vidrift' ? 'Vidrift' : 'VidMario'}`} allow="autoplay *; fullscreen *; encrypted-media *; picture-in-picture *" allowFullScreen referrerPolicy="strict-origin-when-cross-origin" />
                   </div>
                 )}
-                <PlayerSourceControls mode={sourceMode} directServer={directServer} embedProvider={embedProvider} onModeChange={setSourceMode} onDirectServerChange={setDirectServer} onEmbedProviderChange={setEmbedProvider} showAnimeServers={show.original_language === 'ja' && show.genres.some((g) => g.id === 16)} />
+                <PlayerSourceControls mode={sourceMode} directServer={directServer} embedProvider={embedProvider} onModeChange={setSourceMode} onDirectServerChange={setDirectServer} onEmbedProviderChange={setEmbedProvider} playingServer={playingServer} showAnimeServers={show.original_language === 'ja' && show.genres.some((g) => g.id === 16)} />
                 <div className="stream-page__episode-mobile">
                   <EpisodeNavigator
                     seasons={show.seasons}

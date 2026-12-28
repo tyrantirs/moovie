@@ -34,6 +34,7 @@ export function StreamMovieView({ id }: { id: string }) {
   const [serverIndex, setServerIndex] = useState(0);
   const [sourceMode, setSourceMode] = useState<'direct' | 'embed'>('direct');
   const [directServer, setDirectServer] = useState<DirectPlayerServer>('arceus');
+  const [playingServer, setPlayingServer] = useState<DirectPlayerServer | null>(null);
   const [embedProvider, setEmbedProvider] = useState<EmbedPlayerProvider>('vidgold');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -177,6 +178,7 @@ export function StreamMovieView({ id }: { id: string }) {
                     isAnime={movie.original_language === 'ja' && movie.genres.some((g) => g.id === 16)}
                     releaseYear={movie.release_date?.slice(0, 4)}
                     backHref={`/movie/${id}`}
+                    onActiveServerChange={setPlayingServer}
                     onUnavailable={() => {
                       setEmbedProvider('vidgold');
                       setSourceMode('embed');
@@ -188,7 +190,7 @@ export function StreamMovieView({ id }: { id: string }) {
                     <iframe className="stream-frame__external-iframe" src={externalEmbedUrl} title={`${movie.title} on ${embedProvider === 'vidgold' ? 'Vidgold' : embedProvider === 'vidrift' ? 'Vidrift' : 'VidMario'}`} allow="autoplay *; fullscreen *; encrypted-media *; picture-in-picture *" allowFullScreen referrerPolicy="strict-origin-when-cross-origin" />
                   </div>
                 )}
-                <PlayerSourceControls mode={sourceMode} directServer={directServer} embedProvider={embedProvider} onModeChange={setSourceMode} onDirectServerChange={setDirectServer} onEmbedProviderChange={setEmbedProvider} showAnimeServers={movie.original_language === 'ja' && movie.genres.some((g) => g.id === 16)} />
+                <PlayerSourceControls mode={sourceMode} directServer={directServer} embedProvider={embedProvider} onModeChange={setSourceMode} onDirectServerChange={setDirectServer} onEmbedProviderChange={setEmbedProvider} playingServer={playingServer} showAnimeServers={movie.original_language === 'ja' && movie.genres.some((g) => g.id === 16)} />
               </div>
               <WatchSuggestions items={suggestions} hasMore={suggestionsHasMore} loadingMore={suggestionsLoading} onLoadMore={loadMoreSuggestions} />
             </div>
