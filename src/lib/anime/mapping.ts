@@ -46,9 +46,9 @@ interface AniListMedia {
 }
 
 const SEARCH_QUERY = `
-query ($search: String, $type: MediaType) {
+query ($search: String) {
   Page(perPage: 10) {
-    media(search: $search, type: $type, sort: POPULARITY_DESC, isAdult: false) {
+    media(search: $search, type: ANIME, sort: POPULARITY_DESC, isAdult: false) {
       id
       idMal
       title { romaji english native }
@@ -81,8 +81,8 @@ const CACHE_MS = 60 * 60 * 1000;
 async function searchAniList(search: string, type: 'tv' | 'movie'): Promise<AniListMedia[]> {
   const data = await anilistGraphQL<{ Page?: { media?: AniListMedia[] } }>(SEARCH_QUERY, {
     search,
-    type: type === 'movie' ? 'MOVIE' : 'ANIME',
   });
+  void type;
   return data.Page?.media ?? [];
 }
 

@@ -55,12 +55,12 @@ export async function GET(request: NextRequest) {
   const deadlineTimer = setTimeout(() => deadline.abort(), 20_000);
   try {
     let mapping: AnimeMapping | null = null;
+    try {
+      mapping = await resolveAnimeMapping({ tmdbId, title, type, season, episode });
+    } catch {
+      mapping = null;
+    }
     if (server.needsMapping) {
-      try {
-        mapping = await resolveAnimeMapping({ tmdbId, title, type, season, episode });
-      } catch {
-        mapping = null;
-      }
       if (!mapping) {
         return NextResponse.json(
           { success: false, error: `${server.label} could not map this title on AniList. Try another server.` },

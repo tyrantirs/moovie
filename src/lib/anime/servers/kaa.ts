@@ -73,7 +73,7 @@ export async function resolveKaa(
   if (!show?.slug) throw new Error('KAA show not found');
 
   // 2) Episode list (windowed by ep=): find the episode ref.
-  const epCandidates = uniqueNumbers([input.absoluteEpisode, input.episode]);
+  const epCandidates = uniqueNumbers([mapping?.epNum ?? input.episode, input.episode, input.absoluteEpisode]);
   let episodeRef: KaaEpisodeRef | null = null;
   for (const ep of epCandidates) {
     const res = await fetch(`${KAA_BASE}/api/show/${show.slug}/episodes?ep=${ep}&lang=ja-JP`, {
