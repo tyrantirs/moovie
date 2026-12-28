@@ -16,9 +16,10 @@ export type ShieldKind =
   | 'rayquaza-resolve'
   | 'rayquaza-proxy'
   | 'introdb'
+  | 'anilist'
   | 'vumeto';
 
-const STRICT_KINDS = new Set<ShieldKind>(['watch', 'watch-subtitle', 'luffy-resolve', 'rayquaza-resolve', 'introdb', 'vumeto']);
+const STRICT_KINDS = new Set<ShieldKind>(['watch', 'watch-subtitle', 'luffy-resolve', 'rayquaza-resolve', 'introdb', 'anilist', 'vumeto']);
 const SEGMENT_KINDS = new Set<ShieldKind>(['luffy-proxy', 'rayquaza-proxy']);
 const JSON_KINDS = new Set<ShieldKind>(['watch', 'watch-subtitle', 'luffy-resolve', 'rayquaza-resolve', 'introdb', 'vumeto']);
 
