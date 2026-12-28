@@ -238,9 +238,15 @@ export interface ExperimentalSettings {
 
 export type AnimeSource = 'tmdb' | 'anilist';
 
+export interface WatchTogetherSettings {
+  syncEnabled: boolean;
+  toleranceSec: number;
+}
+
 export interface AppSettings {
   theme: ThemeId;
   animeSource: AnimeSource;
+  watchTogether: WatchTogetherSettings;
   playback: PlaybackSettings;
   subtitles: SubtitleSettings;
   experimental: ExperimentalSettings;
@@ -253,6 +259,10 @@ export const DEFAULT_SOURCE_PRIORITY = movieServers.map((s) => s.name);
 export const DEFAULT_SETTINGS: AppSettings = {
   theme: 'signature',
   animeSource: 'anilist',
+  watchTogether: {
+    syncEnabled: true,
+    toleranceSec: 1.5,
+  },
   playback: {
     lowDataMode: false,
     hoverPreviews: false,
@@ -318,6 +328,12 @@ export function loadSettings(): AppSettings {
     experimental: {
       ...DEFAULT_SETTINGS.experimental,
       ...(saved.experimental || {}),
+    },
+    watchTogether: {
+      syncEnabled: saved.watchTogether?.syncEnabled !== false,
+      toleranceSec: [0.5, 1.5, 3].includes(saved.watchTogether?.toleranceSec ?? 1.5)
+        ? (saved.watchTogether!.toleranceSec as number)
+        : 1.5,
     },
   };
 }

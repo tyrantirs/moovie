@@ -14,8 +14,24 @@ export interface WatchTogetherRoom {
   episode: number;
   serverIndex: number;
   playbackState: 'playing' | 'paused';
+  hostUserId?: string | null;
+  settings?: { sync: boolean };
   updatedAt: string;
   createdAt: string;
+}
+
+export interface WatchTogetherMember {
+  userId: string;
+  username: string;
+  isHost: boolean;
+  connectedAt: number | null;
+}
+
+export interface WatchTogetherPlayback {
+  state: 'playing' | 'paused';
+  position: number;
+  rate: number;
+  serverNow: number;
 }
 
 export interface WatchTogetherMessage {
@@ -34,7 +50,19 @@ const CHANNEL_NAME = 'lm:watch-together';
 
 type BroadcastEvent =
   | { type: 'room_updated'; room: WatchTogetherRoom }
-  | { type: 'message_added'; message: WatchTogetherMessage };
+  | { type: 'message_added'; message: WatchTogetherMessage }
+  | { type: 'presence'; roomId: string; members: WatchTogetherMember[] }
+  | { type: 'host_changed'; roomId: string; room: WatchTogetherRoom }
+  | { type: 'playback_snapshot'; roomId: string; playback: WatchTogetherPlayback }
+  | {
+      type: 'playback';
+      roomId: string;
+      action: 'play' | 'pause' | 'seek';
+      position: number;
+      rate: number;
+      serverNow: number;
+      senderUserId?: string;
+    };
 
 function createChannel(): BroadcastChannel | null {
   if (typeof window === 'undefined' || typeof BroadcastChannel === 'undefined') return null;

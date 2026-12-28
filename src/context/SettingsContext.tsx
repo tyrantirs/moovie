@@ -50,6 +50,10 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
           },
           subtitles: { ...DEFAULT_SETTINGS.subtitles, ...res.settings.subtitles },
           experimental: { ...DEFAULT_SETTINGS.experimental, ...res.settings.experimental },
+          watchTogether: {
+            syncEnabled: res.settings.watchTogether?.syncEnabled !== false,
+            toleranceSec: [0.5, 1.5, 3].includes(res.settings.watchTogether?.toleranceSec ?? 1.5) ? (res.settings.watchTogether!.toleranceSec as number) : 1.5,
+          },
         };
         setSettings(merged);
         saveSettings(merged);

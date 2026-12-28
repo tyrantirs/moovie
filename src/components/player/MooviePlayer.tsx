@@ -39,6 +39,19 @@ import type { DirectPlayerServer } from './PlayerSourceControls';
 import type { PlayerControlId, SubtitleSettings } from '@/lib/settings';
 import type { Episode, TVShowDetails } from '@/types/tmdb';
 
+export interface PlaybackCommand {
+  id: number;
+  action: 'play' | 'pause' | 'seek';
+  position: number;
+  rate?: number;
+}
+
+export interface PlaybackStateEvent {
+  action: 'play' | 'pause' | 'seeked';
+  position: number;
+  rate: number;
+}
+
 export interface MooviePlayerProps {
   title?: string;
   backdropPath?: string;
@@ -62,6 +75,8 @@ export interface MooviePlayerProps {
   onReady?: () => void;
   onUnavailable?: () => void;
   onActiveServerChange?: (server: DirectPlayerServer) => void;
+  playbackCommand?: PlaybackCommand | null;
+  onPlaybackStateChange?: (event: PlaybackStateEvent) => void;
 }
 
 const SUBTITLE_FONT_MAP: Record<string, string> = {
@@ -309,6 +324,8 @@ export function MooviePlayer({
   onReady,
   onUnavailable,
   onActiveServerChange,
+  playbackCommand = null,
+  onPlaybackStateChange,
 }: MooviePlayerProps) {
   const router = useRouter();
   const { settings, ready: settingsReady, updateSettings } = useSettings();
@@ -387,6 +404,56 @@ export function MooviePlayer({
   const [videoError, setVideoError] = useState(false);
   const [activeServer, setActiveServer] = useState<'arceus' | 'giratina' | 'rayquaza' | 'dialga' | 'palkia'>('arceus');
   const [animeAudio, setAnimeAudio] = useState<'sub' | 'dub'>('sub');
+  const applyingRemoteRef = useRef(false);
+  const lastSyncReportRef = useRef(0);
+
+  const reportPlayback = (action: PlaybackStateEvent['action']) => {
+    if (applyingRemoteRef.current || !onPlaybackStateChange) return;
+    const v = videoRef.current;
+    if (!v) return;
+    onPlaybackStateChange({ action, position: v.currentTime || 0, rate: v.playbackRate || 1 });
+  };
+
+  const reportHeartbeat = () => {
+    if (applyingRemoteRef.current || !onPlaybackStateChange) return;
+    const now = Date.now();
+    if (now - lastSyncReportRef.current < 5000) return;
+    lastSyncReportRef.current = now;
+    const v = videoRef.current;
+    if (!v) return;
+    onPlaybackStateChange({ action: 'play', position: v.currentTime || 0, rate: v.playbackRate || 1 });
+  };
+
+  // Remote playback commands (Watch Together host sync). Seeks are only
+  // issued by the parent when drift exceeds tolerance, so applying them
+  // directly is safe; `seek` preserves the current play state.
+  useEffect(() => {
+    if (!playbackCommand) return;
+    const v = videoRef.current;
+    if (!v) return;
+    const apply = () => {
+      applyingRemoteRef.current = true;
+      try {
+        if (Number.isFinite(playbackCommand.position)) {
+          try { v.currentTime = Math.max(0, playbackCommand.position); } catch { /* not seekable yet */ }
+        }
+        if (playbackCommand.rate) v.playbackRate = playbackCommand.rate;
+        if (playbackCommand.action === 'play') void v.play().catch(() => {});
+        else if (playbackCommand.action === 'pause') v.pause();
+      } catch {
+        // ignore apply errors (stream not ready)
+      } finally {
+        window.setTimeout(() => { applyingRemoteRef.current = false; }, 800);
+      }
+    };
+    if (v.readyState >= 1) {
+      apply();
+      return;
+    }
+    const onMeta = () => apply();
+    v.addEventListener('loadedmetadata', onMeta, { once: true });
+    return () => v.removeEventListener('loadedmetadata', onMeta);
+  }, [playbackCommand]);
   const serverPillsRef = useRef<HTMLDivElement>(null);
 
   // Tell the surrounding source panels which server is actually playing
@@ -1705,6 +1772,7 @@ export function MooviePlayer({
           onPlay={() => {
             setIsPlaying(true);
             setAutoplayBlocked(false);
+            reportPlayback('play');
           }}
           onPlaying={() => {
             setIsPlaying(true);
@@ -1714,6 +1782,7 @@ export function MooviePlayer({
             setIsPlaying(false);
             setIsBuffering(false);
             persistPlaybackProgress();
+            reportPlayback('pause');
           }}
           onWaiting={() => setIsBuffering(true)}
           onSeeking={() => {
@@ -1730,6 +1799,7 @@ export function MooviePlayer({
             const v = videoRef.current;
             if (v) lastTimeRef.current = v.currentTime;
             setIsBuffering(false);
+            reportPlayback('seeked');
           }}
           onCanPlay={() => setIsBuffering(false)}
           onTimeUpdate={() => {
@@ -1740,6 +1810,7 @@ export function MooviePlayer({
             if (Date.now() - lastProgressSaveAtRef.current >= 5000) {
               persistPlaybackProgress(v);
             }
+            reportHeartbeat();
             if (v.buffered.length > 0 && v.duration > 0) {
               const end = v.buffered.end(v.buffered.length - 1);
               setBufferedPercent(Math.min(100, (end / v.duration) * 100));

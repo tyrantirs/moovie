@@ -157,6 +157,11 @@ const roomColumns = db.prepare('PRAGMA table_info(wt_rooms)').all().map((column)
 if (!roomColumns.includes('host_user_id')) {
   db.exec('ALTER TABLE wt_rooms ADD COLUMN host_user_id TEXT');
 }
+{ // Playback sync state + room settings (added Dec 2026)
+  const cols = db.prepare('PRAGMA table_info(wt_rooms)').all().map((c) => c.name);
+  if (!cols.includes('playback')) db.exec('ALTER TABLE wt_rooms ADD COLUMN playback TEXT');
+  if (!cols.includes('settings')) db.exec('ALTER TABLE wt_rooms ADD COLUMN settings TEXT');
+}
 // Preserve ownership for older private rooms where the host name matches an account.
 db.exec(`
   UPDATE wt_rooms
@@ -273,6 +278,15 @@ function requireAdmin(req, res, next) {
   }
 }
 
+function parseRoomSettings(raw) {
+  try {
+    const parsed = raw ? JSON.parse(raw) : null;
+    return { sync: parsed?.sync !== false };
+  } catch {
+    return { sync: true };
+  }
+}
+
 function mapRoom(row) {
   if (!row) return null;
   return {
@@ -289,6 +303,8 @@ function mapRoom(row) {
     episode: row.episode,
     serverIndex: row.server_index,
     playbackState: row.playback_state,
+    hostUserId: row.host_user_id || null,
+    settings: parseRoomSettings(row.settings),
     updatedAt: row.updated_at,
     createdAt: row.created_at,
   };
@@ -360,6 +376,58 @@ function rateLimit({ windowMs, max, scope = 'path', key = (req) => req.ip || req
 }
 app.use(shieldMiddleware);
 app.use('/api', rateLimit({ windowMs: 60_000, max: 180, scope: 'api' }));
+
+function roomMembers(roomId) {
+  const target = String(roomId).toUpperCase();
+  const byUser = new Map();
+  for (const client of wss.clients) {
+    if (client.readyState !== 1 || client.roomId !== target || !client.userId) continue;
+    if (!byUser.has(client.userId)) {
+      byUser.set(client.userId, { userId: client.userId, connectedAt: client.connectedAt || null });
+    }
+  }
+  const room = db.prepare('SELECT host_user_id FROM wt_rooms WHERE UPPER(id) = UPPER(?)').get(target);
+  const usernameStmt = db.prepare('SELECT username FROM users WHERE id = ?');
+  return [...byUser.values()]
+    .map((m) => ({
+      userId: m.userId,
+      username: usernameStmt.get(m.userId)?.username || 'Guest',
+      isHost: room?.host_user_id === m.userId,
+      connectedAt: m.connectedAt,
+    }))
+    .sort((a, b) => (a.isHost === b.isHost ? a.username.localeCompare(b.username) : a.isHost ? -1 : 1));
+}
+
+function broadcastPresence(roomId) {
+  const target = String(roomId).toUpperCase();
+  broadcastRoomEvent(target, { type: 'presence', roomId: target, members: roomMembers(target) });
+}
+
+function effectivePlayback(row) {
+  if (!row?.playback) return null;
+  try {
+    const parsed = JSON.parse(row.playback);
+    const now = Date.now();
+    const state = parsed.state === 'paused' ? 'paused' : 'playing';
+    const rate = Number.isFinite(parsed.rate) ? parsed.rate : 1;
+    const base = Number.isFinite(parsed.position) ? parsed.position : 0;
+    const position = state === 'playing' && parsed.updatedAt
+      ? Math.max(0, base + ((now - parsed.updatedAt) / 1000) * rate)
+      : Math.max(0, base);
+    return { state, position, rate, serverNow: now };
+  } catch {
+    return null;
+  }
+}
+
+function sendPlaybackSnapshot(ws, roomId) {
+  const target = String(roomId).toUpperCase();
+  const row = db.prepare('SELECT playback FROM wt_rooms WHERE UPPER(id) = UPPER(?)').get(target);
+  const playback = effectivePlayback(row);
+  if (playback && ws.readyState === 1) {
+    ws.send(JSON.stringify({ type: 'playback_snapshot', roomId: target, playback }));
+  }
+}
 
 function broadcastRoomEvent(roomId, payload) {
   const target = roomId.toUpperCase();
@@ -457,6 +525,11 @@ wss.on('connection', (ws, req) => {
       return;
     }
     ws.roomId = room ? room.toUpperCase() : null;
+    ws.connectedAt = Date.now();
+    if (ws.roomId) {
+      broadcastPresence(ws.roomId);
+      sendPlaybackSnapshot(ws, ws.roomId);
+    }
   } catch {
     ws.roomId = null;
   }
@@ -467,6 +540,22 @@ wss.on('connection', (ws, req) => {
         const roomId = String(msg.roomId).toUpperCase();
         if (!socketCanAccessRoom(ws, roomId)) return;
         ws.roomId = roomId;
+        broadcastPresence(roomId);
+        sendPlaybackSnapshot(ws, roomId);
+      } else if (msg?.type === 'playback' && msg.roomId) {
+        const roomId = String(msg.roomId).trim().toUpperCase().slice(0, 64);
+        if (!socketCanAccessRoom(ws, roomId)) return;
+        const room = db.prepare('SELECT host_user_id, settings, playback_state FROM wt_rooms WHERE UPPER(id) = UPPER(?)').get(roomId);
+        if (!room || room.host_user_id !== ws.userId) return;
+        if (parseRoomSettings(room.settings).sync === false) return;
+        const action = msg.action === 'pause' ? 'pause' : msg.action === 'seek' ? 'seek' : 'play';
+        const position = Number.isFinite(Number(msg.position)) ? Math.min(10 * 60 * 60, Math.max(0, Number(msg.position))) : 0;
+        const rate = Math.min(4, Math.max(0.25, Number(msg.rate) || 1));
+        const state = action === 'pause' ? 'paused' : action === 'seek' ? (room.playback_state || 'playing') : 'playing';
+        const serverNow = Date.now();
+        db.prepare('UPDATE wt_rooms SET playback = ?, playback_state = ?, updated_at = ? WHERE UPPER(id) = UPPER(?)')
+          .run(JSON.stringify({ state, position, rate, updatedAt: serverNow }), state, new Date(serverNow).toISOString(), roomId);
+        broadcastRoomEvent(roomId, { type: 'playback', roomId, action, position, rate, serverNow, senderUserId: ws.userId });
       } else if (msg?.type === 'voice_join' && msg.roomId && msg.peerId) {
         removeVoicePeer(ws);
         const roomId = String(msg.roomId).trim().toUpperCase().slice(0, 64);
@@ -491,7 +580,10 @@ wss.on('connection', (ws, req) => {
       // ignore malformed messages
     }
   });
-  ws.on('close', () => removeVoicePeer(ws));
+  ws.on('close', () => {
+    removeVoicePeer(ws);
+    if (ws.roomId) setTimeout(() => broadcastPresence(ws.roomId), 0);
+  });
 });
 
 app.get('/api/health', (_req, res) => {
@@ -1268,6 +1360,16 @@ app.patch('/api/rooms/:id', requireAuth, rateLimit({ windowMs: 60_000, max: 30 }
   if (!existing) return res.status(404).json({ error: 'Room not found.' });
   if (!canAccessRoom(existing, req)) return res.status(404).json({ error: 'Room not found.' });
 
+  let nextSettingsRaw = existing.settings;
+  if (req.body?.settings !== undefined) {
+    if (existing.host_user_id !== req.user.id) {
+      return res.status(403).json({ error: 'Only the host can change group settings.' });
+    }
+    const merged = { ...parseRoomSettings(existing.settings) };
+    if (typeof req.body.settings?.sync === 'boolean') merged.sync = req.body.settings.sync;
+    nextSettingsRaw = JSON.stringify(merged);
+  }
+
   const next = {
     title: req.body?.title !== undefined ? String(req.body.title) : existing.title,
     isPublic: req.body?.isPublic !== undefined ? (req.body.isPublic ? 1 : 0) : existing.is_public,
@@ -1286,7 +1388,7 @@ app.patch('/api/rooms/:id', requireAuth, rateLimit({ windowMs: 60_000, max: 30 }
     UPDATE wt_rooms SET
       title = ?, is_public = ?, media_type = ?, media_id = ?, media_title = ?,
       poster_path = ?, backdrop_path = ?, season = ?, episode = ?,
-      server_index = ?, playback_state = ?, updated_at = ?
+      server_index = ?, playback_state = ?, settings = ?, updated_at = ?
     WHERE id = ?
   `).run(
     next.title,
@@ -1300,6 +1402,7 @@ app.patch('/api/rooms/:id', requireAuth, rateLimit({ windowMs: 60_000, max: 30 }
     next.episode,
     next.serverIndex,
     next.playbackState,
+    nextSettingsRaw,
     new Date().toISOString(),
     existing.id
   );
@@ -1307,6 +1410,35 @@ app.patch('/api/rooms/:id', requireAuth, rateLimit({ windowMs: 60_000, max: 30 }
   const room = mapRoom(db.prepare('SELECT * FROM wt_rooms WHERE id = ?').get(existing.id));
   broadcastRoomEvent(existing.id, { type: 'room_updated', room });
   res.json({ room });
+});
+
+app.get('/api/rooms/:id/members', requireAuth, (req, res) => {
+  const room = db.prepare('SELECT * FROM wt_rooms WHERE UPPER(id) = UPPER(?)').get(req.params.id);
+  if (!room || !canAccessRoom(room, req)) return res.status(404).json({ error: 'Room not found.' });
+  res.json({ roomId: String(room.id).toUpperCase(), members: roomMembers(room.id) });
+});
+
+app.post('/api/rooms/:id/transfer-host', requireAuth, rateLimit({ windowMs: 60_000, max: 10 }), (req, res) => {
+  const room = db.prepare('SELECT * FROM wt_rooms WHERE UPPER(id) = UPPER(?)').get(req.params.id);
+  if (!room || !canAccessRoom(room, req)) return res.status(404).json({ error: 'Room not found.' });
+  if (room.host_user_id !== req.user.id) {
+    return res.status(403).json({ error: 'Only the current host can transfer hosting.' });
+  }
+  const targetUserId = String(req.body?.userId || '');
+  const members = roomMembers(room.id);
+  const target = members.find((m) => m.userId === targetUserId);
+  if (!target) {
+    return res.status(400).json({ error: 'That person is not connected in this room right now.' });
+  }
+  if (target.userId === req.user.id) {
+    return res.status(400).json({ error: 'You are already the host.' });
+  }
+  db.prepare('UPDATE wt_rooms SET host_user_id = ?, host_name = ?, updated_at = ? WHERE id = ?')
+    .run(target.userId, target.username, new Date().toISOString(), room.id);
+  const updated = mapRoom(db.prepare('SELECT * FROM wt_rooms WHERE id = ?').get(room.id));
+  broadcastRoomEvent(room.id, { type: 'host_changed', roomId: String(room.id).toUpperCase(), room: updated });
+  broadcastPresence(room.id);
+  res.json({ room: updated });
 });
 
 app.get('/api/rooms/:id/messages', requireAuth, (req, res) => {

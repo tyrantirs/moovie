@@ -560,6 +560,47 @@ export function SettingsView() {
 
             <div className="settings-section">
               <div className="settings-section__head">
+                <h2>Watch Together</h2>
+                <p>Room playback sync and drift tolerance, applied in watch parties.</p>
+              </div>
+              <div className="settings-list">
+                <ToggleRow
+                  title="Sync playback in rooms"
+                  description="Keep everyone in a Watch Together room at the same moment. When you host, your play, pause and seek are broadcast; as a guest, host actions are applied locally."
+                  checked={settings.watchTogether.syncEnabled}
+                  onChange={(v) =>
+                    updateSettings((prev) => ({
+                      ...prev,
+                      watchTogether: { ...prev.watchTogether, syncEnabled: v },
+                    }))
+                  }
+                />
+                <div className="settings-row">
+                  <div className="settings-row__info">
+                    <h3>Sync tolerance</h3>
+                    <p>How much drift is allowed before your player re-seeks to the host position.</p>
+                  </div>
+                  <select
+                    className="settings-select"
+                    value={String(settings.watchTogether.toleranceSec)}
+                    onChange={(e) =>
+                      updateSettings((prev) => ({
+                        ...prev,
+                        watchTogether: { ...prev.watchTogether, toleranceSec: Number(e.target.value) },
+                      }))
+                    }
+                    aria-label="Watch Together sync tolerance"
+                  >
+                    <option value="0.5">Strict (0.5s)</option>
+                    <option value="1.5">Balanced (1.5s)</option>
+                    <option value="3">Relaxed (3s)</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <div className="settings-section">
+              <div className="settings-section__head">
                 <h2>Anime catalogue</h2>
                 <p>Choose the data source for the Anime section.</p>
               </div>

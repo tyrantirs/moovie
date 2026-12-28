@@ -7,13 +7,14 @@ import { SiteHeader } from '@/components/navigation/SiteHeader';
 import { SiteFooter } from '@/components/navigation/SiteFooter';
 import { Button } from '@/components/primitives';
 import { useAuth } from '@/context/AuthContext';
+import { useSettings } from '@/context/SettingsContext';
 import { useToast } from '@/context/ToastContext';
 import { fetchMovie } from '@/lib/api/movies';
 import { fetchTvShow } from '@/lib/api/tv';
 import { fetchMultiSearch } from '@/lib/api/search';
 import { getWebImage } from '@/lib/image';
 import { buildStreamUrl, buildVidgoldEmbedUrl, buildVidmarioEmbedUrl, buildVidriftEmbedUrl } from '@/lib/stream';
-import { MooviePlayer } from '@/components/player/MooviePlayer';
+import { MooviePlayer, type PlaybackCommand, type PlaybackStateEvent } from '@/components/player/MooviePlayer';
 import { PlayerSourceControls, type EmbedPlayerProvider } from '@/components/player/PlayerSourceControls';
 import {
   addRoomMessage,
@@ -21,6 +22,7 @@ import {
   getRoomMessages,
   saveRoom,
   subscribeWatchTogether,
+  type WatchTogetherMember,
   type WatchTogetherMessage,
   type WatchTogetherRoom,
 } from '@/lib/watchTogether';
@@ -69,6 +71,18 @@ export function WatchTogetherView() {
   }, [activeRoom?.mediaId, activeRoom?.mediaType]);
 
   const [chatInput, setChatInput] = useState('');
+  const [panelTab, setPanelTab] = useState<'chat' | 'people' | 'settings'>('chat');
+  const [members, setMembers] = useState<WatchTogetherMember[]>([]);
+  const [playbackCommand, setPlaybackCommand] = useState<PlaybackCommand | null>(null);
+  const [titleDraft, setTitleDraft] = useState('');
+  const wsRef = useRef<WebSocket | null>(null);
+  const cmdSeqRef = useRef(0);
+  const guestPosRef = useRef(0);
+  const guestPlayingRef = useRef(false);
+  const activeRoomRef = useRef<WatchTogetherRoom | null>(null);
+  const userIdRef = useRef<string | undefined>(undefined);
+  const userNameRef = useRef<string>('Guest');
+  const syncPrefsRef = useRef({ enabled: true, tolerance: 1.5 });
   const chatMessagesRef = useRef<HTMLDivElement>(null);
 
   const [reloadKey, setReloadKey] = useState(0);
@@ -85,6 +99,109 @@ export function WatchTogetherView() {
   const [searching, setSearching] = useState(false);
 
   const displayName = user?.name || 'Guest';
+
+  const { settings } = useSettings();
+  useEffect(() => { activeRoomRef.current = activeRoom; }, [activeRoom]);
+  useEffect(() => { userIdRef.current = user?.id; userNameRef.current = user?.name || 'Guest'; }, [user?.id, user?.name]);
+  useEffect(() => {
+    syncPrefsRef.current = {
+      enabled: settings.watchTogether.syncEnabled,
+      tolerance: settings.watchTogether.toleranceSec,
+    };
+  }, [settings.watchTogether.syncEnabled, settings.watchTogether.toleranceSec]);
+  useEffect(() => {
+    if (activeRoom) setTitleDraft(activeRoom.title);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeRoom?.id]);
+
+  const isHost = !!activeRoom && (activeRoom.hostUserId
+    ? activeRoom.hostUserId === user?.id
+    : activeRoom.hostName === displayName);
+  const roomSyncEnabled = activeRoom?.settings?.sync !== false;
+
+  const applyRemotePlayback = useCallback((
+    action: 'play' | 'pause' | 'seek',
+    rawPosition: number,
+    rate: number | undefined,
+    serverNow?: number,
+  ) => {
+    const prefs = syncPrefsRef.current;
+    if (!prefs.enabled) return;
+    const room = activeRoomRef.current;
+    if (!room || room.settings?.sync === false) return;
+    const extrapolated = action === 'pause'
+      ? rawPosition
+      : rawPosition + (serverNow ? Math.max(0, (Date.now() - serverNow) / 1000) * (rate || 1) : 0);
+    // Heartbeat plays while already playing in sync: ignore drift within tolerance.
+    if (action === 'play' && guestPlayingRef.current && Math.abs(extrapolated - guestPosRef.current) <= prefs.tolerance) return;
+    cmdSeqRef.current += 1;
+    setPlaybackCommand({ id: cmdSeqRef.current, action, position: Math.max(0, extrapolated), rate: rate || 1 });
+  }, []);
+
+  const handlePlayerPlaybackState = useCallback((event: PlaybackStateEvent) => {
+    guestPosRef.current = event.position;
+    if (event.action === 'play') guestPlayingRef.current = true;
+    if (event.action === 'pause') guestPlayingRef.current = false;
+    const room = activeRoomRef.current;
+    if (!room) return;
+    const host = room.hostUserId ? room.hostUserId === userIdRef.current : room.hostName === userNameRef.current;
+    if (!host) return;
+    if (!syncPrefsRef.current.enabled || room.settings?.sync === false) return;
+    const ws = wsRef.current;
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    ws.send(JSON.stringify({
+      type: 'playback',
+      roomId: room.id,
+      action: event.action === 'seeked' ? 'seek' : event.action,
+      position: event.position,
+      rate: event.rate,
+    }));
+  }, []);
+
+  const handleTransferHost = async (member: WatchTogetherMember) => {
+    if (!activeRoom) return;
+    try {
+      const res = await apiRequest<{ room: WatchTogetherRoom }>(`/api/rooms/${activeRoom.id}/transfer-host`, {
+        method: 'POST',
+        body: JSON.stringify({ userId: member.userId }),
+      });
+      setActiveRoom(res.room);
+      setRooms((prev) => prev.map((r) => (r.id === res.room.id ? res.room : r)));
+      addToast(`Host transferred to ${member.username}.`, 'success');
+    } catch (err) {
+      addToast(err instanceof Error ? err.message : 'Could not transfer host.', 'error');
+    }
+  };
+
+  const saveGroupTitle = async () => {
+    const next = titleDraft.trim();
+    if (!activeRoom || !next || next === activeRoom.title) return;
+    await updateActiveRoom({ title: next });
+    addToast('Room name saved.', 'success');
+  };
+
+  const toggleGroupSync = async (enabled: boolean) => {
+    if (!activeRoom) return;
+    try {
+      const res = await apiRequest<{ room: WatchTogetherRoom }>(`/api/rooms/${activeRoom.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ settings: { sync: enabled } }),
+      });
+      setActiveRoom(res.room);
+      setRooms((prev) => prev.map((r) => (r.id === res.room.id ? res.room : r)));
+    } catch (err) {
+      addToast(err instanceof Error ? err.message : 'Could not update group settings.', 'error');
+    }
+  };
+
+  useEffect(() => {
+    if (!activeRoom || panelTab !== 'people') return;
+    let cancelled = false;
+    apiRequest<{ members: WatchTogetherMember[] }>(`/api/rooms/${activeRoom.id}/members`)
+      .then((res) => { if (!cancelled) setMembers(res.members || []); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [activeRoom?.id, panelTab]);
 
   useEffect(() => {
     if (!ready) return;
@@ -227,6 +344,7 @@ export function WatchTogetherView() {
     let ws: WebSocket | null = null;
     try {
       ws = new WebSocket(wsUrl);
+      wsRef.current = ws;
       ws.onmessage = (e) => {
         try {
           const event = JSON.parse(e.data);
@@ -245,6 +363,17 @@ export function WatchTogetherView() {
             setMessages((prev) =>
               prev.some((m) => m.id === event.message.id) ? prev : [...prev, event.message]
             );
+          } else if (event.type === 'playback' && typeof event.position === 'number') {
+            if (event.senderUserId && userIdRef.current && event.senderUserId === userIdRef.current) return;
+            applyRemotePlayback(event.action, event.position, event.rate, event.serverNow);
+          } else if (event.type === 'playback_snapshot' && event.playback) {
+            applyRemotePlayback(event.playback.state === 'playing' ? 'play' : 'pause', event.playback.position, event.playback.rate);
+          } else if (event.type === 'presence' && Array.isArray(event.members)) {
+            setMembers(event.members);
+          } else if (event.type === 'host_changed' && event.room) {
+            setActiveRoom(event.room);
+            setRooms((prev) => prev.map((r) => (r.id === event.room.id ? event.room : r)));
+            addToast(`Hosting transferred to ${event.room.hostName}.`, 'info');
           }
         } catch {
           // ignore malformed WS frames
@@ -256,6 +385,7 @@ export function WatchTogetherView() {
 
     return () => {
       unsubLocal();
+      wsRef.current = null;
       ws?.close();
     };
   }, [activeRoom?.id]);
@@ -667,6 +797,8 @@ export function WatchTogetherView() {
                         preferredServer={activeRoom.serverIndex === 1 ? 'giratina' : 'arceus'}
                         season={activeRoom.season}
                         episode={activeRoom.episode}
+                        playbackCommand={playbackCommand}
+                        onPlaybackStateChange={handlePlayerPlaybackState}
                         onUnavailable={() => {
                           if (activeRoom.serverIndex >= 2) return;
                           addToast('Direct servers unavailable — switched to Vidgold.', 'info');
@@ -777,9 +909,12 @@ export function WatchTogetherView() {
                     onEmbedProviderChange={(provider: EmbedPlayerProvider) => updateActiveRoom({ serverIndex: provider === 'vidgold' ? 2 : provider === 'vidrift' ? 3 : 4 })}
                   />
                 </div>
-                <div className="wt-chat__header">
-                  <span className="wt-chat__title">Live Chat</span>
+                <div className="wt-chat__tabs" role="tablist" aria-label="Room panel">
+                  <button type="button" role="tab" aria-selected={panelTab === 'chat'} className={`wt-source-tab ${panelTab === 'chat' ? 'is-active' : ''}`} onClick={() => setPanelTab('chat')}>Chat</button>
+                  <button type="button" role="tab" aria-selected={panelTab === 'people'} className={`wt-source-tab ${panelTab === 'people' ? 'is-active' : ''}`} onClick={() => setPanelTab('people')}>People{members.length > 0 ? ` (${members.length})` : ''}</button>
+                  <button type="button" role="tab" aria-selected={panelTab === 'settings'} className={`wt-source-tab ${panelTab === 'settings' ? 'is-active' : ''}`} onClick={() => setPanelTab('settings')}>Settings</button>
                 </div>
+                {panelTab === 'chat' && (<>
 
                 <div className="wt-chat__messages" ref={chatMessagesRef}>
                   {messages.length === 0 ? (
@@ -832,6 +967,87 @@ export function WatchTogetherView() {
                     Send
                   </Button>
                 </form>
+                </>)}
+
+                {panelTab === 'people' && (
+                  <div className="wt-chat__panel-scroll" role="tabpanel" aria-label="People in this room">
+                    {members.length === 0 ? (
+                      <p className="meta">No one is connected yet. People appear here as they join.</p>
+                    ) : members.map((member) => (
+                      <div key={member.userId} className="wt-member">
+                        <span className="wt-member__avatar" aria-hidden="true">{member.username.slice(0, 1).toUpperCase()}</span>
+                        <div className="wt-member__info">
+                          <span className="wt-member__name">{member.username}{member.userId === user?.id ? ' (you)' : ''}</span>
+                          {member.isHost && <span className="wt-member__badge">Host</span>}
+                        </div>
+                        {isHost && !member.isHost && member.userId !== user?.id && (
+                          <button type="button" className="wt-member__transfer" onClick={() => void handleTransferHost(member)}>Make host</button>
+                        )}
+                      </div>
+                    ))}
+                    <p className="meta">{isHost ? 'Transfer hosting to hand playback control to someone else.' : 'Only the host can transfer hosting.'}</p>
+                  </div>
+                )}
+
+                {panelTab === 'settings' && (
+                  <div className="wt-chat__panel-scroll" role="tabpanel" aria-label="Group settings">
+                    <div className="wt-group-setting">
+                      <label htmlFor="wt-group-title">Room name</label>
+                      <input
+                        id="wt-group-title"
+                        className="wt-input"
+                        value={titleDraft}
+                        disabled={!isHost}
+                        onChange={(e) => setTitleDraft(e.target.value)}
+                        maxLength={80}
+                      />
+                      {isHost && (
+                        <Button size="sm" variant="outline" onClick={() => void saveGroupTitle()} disabled={!titleDraft.trim() || titleDraft.trim() === activeRoom.title}>
+                          Save name
+                        </Button>
+                      )}
+                    </div>
+                    <div className="wt-group-setting wt-group-setting--row">
+                      <div>
+                        <p>Visibility</p>
+                        <span className="meta">{activeRoom.isPublic ? 'Anyone with the link can join.' : 'Only invited people can join.'}</span>
+                      </div>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={activeRoom.isPublic}
+                        aria-label="Room visibility"
+                        disabled={!isHost}
+                        className={`wt-group-switch ${activeRoom.isPublic ? 'is-on' : ''}`}
+                        onClick={() => void updateActiveRoom({ isPublic: !activeRoom.isPublic }, `${displayName} made the room ${!activeRoom.isPublic ? 'public' : 'private'}.`)}
+                      >
+                        <span />
+                      </button>
+                    </div>
+                    <div className="wt-group-setting wt-group-setting--row">
+                      <div>
+                        <p>Sync playback</p>
+                        <span className="meta">Host play, pause and seek apply to everyone in the room.</span>
+                      </div>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={roomSyncEnabled}
+                        aria-label="Sync playback"
+                        disabled={!isHost}
+                        className={`wt-group-switch ${roomSyncEnabled ? 'is-on' : ''}`}
+                        onClick={() => void toggleGroupSync(!roomSyncEnabled)}
+                      >
+                        <span />
+                      </button>
+                    </div>
+                    <div className="wt-group-setting">
+                      <p>Invite</p>
+                      <Button size="sm" variant="outline" onClick={() => void handleCopyInvite()}>Copy invite link</Button>
+                    </div>
+                    {!isHost && <p className="meta">Only the host can change group settings.</p>}
+                  </div>
+                )}
               </aside>
             </div>
           </div>
