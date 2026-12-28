@@ -138,7 +138,6 @@
     flex: 0 0 auto;
     border-radius: 50%;
     background: var(--ember);
-    animation: player-source-dot-pulse 1.6s ease-in-out infinite;
   }
 }
 
@@ -1966,14 +1965,6 @@
     .moovie-player__pill { flex: 0 0 auto; }
   }
 
-@keyframes player-source-dot-pulse {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.35; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .player-source-controls__playing-dot { animation: none; }
-}
 
 @keyframes moovie-settings-view-shift {
   from { opacity: 0; transform: translateX(7px); }
