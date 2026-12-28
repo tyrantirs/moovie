@@ -236,8 +236,11 @@ export interface ExperimentalSettings {
   preloadNextEpisode: boolean;
 }
 
+export type AnimeSource = 'tmdb' | 'anilist';
+
 export interface AppSettings {
   theme: ThemeId;
+  animeSource: AnimeSource;
   playback: PlaybackSettings;
   subtitles: SubtitleSettings;
   experimental: ExperimentalSettings;
@@ -249,6 +252,7 @@ export const DEFAULT_SOURCE_PRIORITY = movieServers.map((s) => s.name);
 
 export const DEFAULT_SETTINGS: AppSettings = {
   theme: 'signature',
+  animeSource: 'anilist',
   playback: {
     lowDataMode: false,
     hoverPreviews: false,
@@ -290,6 +294,7 @@ export function loadSettings(): AppSettings {
   if (!saved) return DEFAULT_SETTINGS;
   return {
     theme: saved.theme || DEFAULT_SETTINGS.theme,
+    animeSource: saved.animeSource === 'tmdb' ? 'tmdb' : 'anilist',
     playback: {
       ...DEFAULT_SETTINGS.playback,
       ...(saved.playback || {}),

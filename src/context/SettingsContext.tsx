@@ -42,6 +42,7 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
         const merged: AppSettings = {
           ...DEFAULT_SETTINGS,
           ...res.settings,
+          animeSource: res.settings.animeSource === 'tmdb' ? 'tmdb' : 'anilist',
           playback: {
             ...DEFAULT_SETTINGS.playback,
             ...res.settings.playback,

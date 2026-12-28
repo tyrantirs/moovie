@@ -286,6 +286,7 @@ export function SettingsView() {
           )}
 
           {activeTab === 'playback' && (
+            <>
             <div className="settings-section">
               <div className="settings-section__head">
                 <h2>Playback</h2>
@@ -556,6 +557,35 @@ export function SettingsView() {
                 </div>
               </div>
             </div>
+
+            <div className="settings-section">
+              <div className="settings-section__head">
+                <h2>Anime catalogue</h2>
+                <p>Choose the data source for the Anime section.</p>
+              </div>
+              <div className="settings-list">
+                <div className="settings-row">
+                  <div className="settings-row__info">
+                    <h3>Anime source</h3>
+                  </div>
+                  <select
+                    className="settings-select"
+                    value={settings.animeSource}
+                    onChange={(e) =>
+                      updateSettings((prev) => ({
+                        ...prev,
+                        animeSource: e.target.value as typeof prev.animeSource,
+                      }))
+                    }
+                    aria-label="Anime catalogue source"
+                  >
+                    <option value="tmdb">TMDB</option>
+                    <option value="anilist">AniList (default)</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+            </>
           )}
 
           {activeTab === 'subtitles' && (
