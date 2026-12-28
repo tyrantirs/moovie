@@ -39,6 +39,14 @@ interface PickerItem {
 
 const PAGE_SIZE = 20;
 
+const CHAT_EMOJIS = [
+  '😀', '😁', '😂', '🤣', '😊', '😍', '😘', '😎', '🤩', '😏', '😌', '😴',
+  '😭', '😢', '😮', '😱', '😡', '🤔', '🙄', '😬', '🥹', '🫠', '💀', '👀',
+  '❤️', '💔', '💯', '🔥', '✨', '🎉', '🎬', '🍿', '🎥', '👍', '👎', '👏',
+  '🙏', '💪', '🤝', '🙌', '👋', '🫡', '🤯', '😱', '🥳', '😇', '🤗', '🫶',
+  '⭐', '💥', '🏆', '🚀', '🌙', '☕', '🍜', '🐱', '🐶',
+];
+
 function formatPlaybackTime(seconds: number): string {
   const total = Math.max(0, Math.floor(seconds || 0));
   const h = Math.floor(total / 3600);
@@ -82,6 +90,8 @@ export function WatchTogetherView() {
   }, [activeRoom?.mediaId, activeRoom?.mediaType]);
 
   const [chatInput, setChatInput] = useState('');
+  const [emojiOpen, setEmojiOpen] = useState(false);
+  const chatInputRef = useRef<HTMLInputElement>(null);
   const [ownPosition, setOwnPosition] = useState(0);
   const [panelTab, setPanelTab] = useState<'chat' | 'people' | 'settings'>('chat');
   const [members, setMembers] = useState<WatchTogetherMember[]>([]);
@@ -696,6 +706,23 @@ export function WatchTogetherView() {
     await sendChatText(`🕒 ${displayName} is at ${formatPlaybackTime(guestPosRef.current)}`);
   };
 
+  const insertEmoji = (emoji: string) => {
+    const input = chatInputRef.current;
+    if (!input) {
+      setChatInput((prev) => prev + emoji);
+      return;
+    }
+    const start = input.selectionStart ?? chatInput.length;
+    const end = input.selectionEnd ?? chatInput.length;
+    const next = chatInput.slice(0, start) + emoji + chatInput.slice(end);
+    setChatInput(next);
+    requestAnimationFrame(() => {
+      input.focus();
+      const pos = start + emoji.length;
+      try { input.setSelectionRange(pos, pos); } catch { /* ignore */ }
+    });
+  };
+
   const syncOff = !settings.watchTogether.syncEnabled;
   const togglePersonalSync = () => {
     updateSettings((prev) => ({
@@ -1014,8 +1041,34 @@ export function WatchTogetherView() {
                   </div>
                 )}
 
+                {emojiOpen && (
+                  <div className="wt-chat__emoji-picker" role="group" aria-label="Emoji picker">
+                    {CHAT_EMOJIS.map((emoji) => (
+                      <button
+                        key={emoji}
+                        type="button"
+                        className="wt-chat__emoji"
+                        onClick={() => insertEmoji(emoji)}
+                        aria-label={`Insert ${emoji}`}
+                      >
+                        {emoji}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
                 <form className="wt-chat__form" onSubmit={handleSendChat}>
+                  <button
+                    type="button"
+                    className="wt-chat__emoji-btn"
+                    aria-label="Insert emoji"
+                    aria-expanded={emojiOpen}
+                    onClick={() => setEmojiOpen((v) => !v)}
+                  >
+                    😀
+                  </button>
                   <input
+                    ref={chatInputRef}
                     type="text"
                     className="wt-input"
                     placeholder="Type a message…"
