@@ -50,10 +50,10 @@ async function getAniListToken(): Promise<string | null> {
 }
 
 const QUERY = `
-query ($page: Int, $perPage: Int, $sort: [MediaSort], $format: MediaFormat) {
+query ($page: Int, $perPage: Int, $sort: [MediaSort], $format: MediaFormat, $genre_in: [String], $startDate_greater: FuzzyDateInt, $startDate_lesser: FuzzyDateInt) {
   Page(page: $page, perPage: $perPage) {
     pageInfo { hasNextPage currentPage lastPage }
-    media(type: ANIME, sort: $sort, format: $format, isAdult: false) {
+    media(type: ANIME, sort: $sort, format: $format, genre_in: $genre_in, startDate_greater: $startDate_greater, startDate_lesser: $startDate_lesser, isAdult: false) {
       id
       title { romaji english native }
       format
@@ -137,6 +137,21 @@ export async function GET(request: NextRequest) {
   const list = LISTS[listName] || LISTS.trending;
   const page = Math.min(500, Math.max(1, Number(request.nextUrl.searchParams.get('page') || 1) || 1));
 
+  // Optional filters (validated against allow-lists; invalid values ignored)
+  const ALLOWED_GENRES = new Set(['Action', 'Adventure', 'Comedy', 'Drama', 'Fantasy', 'Horror', 'Mahou Shoujo', 'Mecha', 'Music', 'Mystery', 'Psychological', 'Romance', 'Sci-Fi', 'Slice of Life', 'Sports', 'Supernatural', 'Thriller']);
+  const genres = (request.nextUrl.searchParams.get('genres') || '')
+    .split(',').map((g) => g.trim()).filter((g) => ALLOWED_GENRES.has(g)).slice(0, 5);
+  const ALLOWED_FORMATS = new Set(['TV', 'TV_SHORT', 'MOVIE', 'OVA', 'ONA', 'SPECIAL']);
+  const formatParam = request.nextUrl.searchParams.get('format') || '';
+  const format = ALLOWED_FORMATS.has(formatParam) ? formatParam : list.format;
+  const ALLOWED_SORTS = new Set(['POPULARITY_DESC', 'SCORE_DESC', 'TRENDING_DESC', 'START_DATE_DESC', 'START_DATE_ASC']);
+  const sortParam = request.nextUrl.searchParams.get('sort') || '';
+  const sort = ALLOWED_SORTS.has(sortParam) ? [sortParam] : list.sort;
+  const yearMinRaw = parseInt(request.nextUrl.searchParams.get('yearMin') || '', 10);
+  const yearMaxRaw = parseInt(request.nextUrl.searchParams.get('yearMax') || '', 10);
+  const yearMin = Number.isFinite(yearMinRaw) ? Math.min(2100, Math.max(1950, yearMinRaw)) : null;
+  const yearMax = Number.isFinite(yearMaxRaw) ? Math.min(2100, Math.max(1950, yearMaxRaw)) : null;
+
   try {
     const token = await getAniListToken();
     const res = await fetch(ANILIST_GRAPHQL, {
@@ -148,7 +163,19 @@ export async function GET(request: NextRequest) {
       },
       body: JSON.stringify({
         query: QUERY,
-        variables: { page, perPage: 24, sort: list.sort, format: list.format },
+        // AniList rejects explicit nulls for genre_in/startDate_* variables
+        // ("Illegal operator and value combination") — omit unset filters.
+        // AniList startDate filters are exclusive YYYYMMDD ints; client
+        // ranges are inclusive years, so widen by the boundary year.
+        variables: {
+          page,
+          perPage: 24,
+          sort,
+          format,
+          ...(genres.length ? { genre_in: genres } : {}),
+          ...(yearMin !== null ? { startDate_greater: yearMin * 10000 - 1 } : {}),
+          ...(yearMax !== null ? { startDate_lesser: (yearMax + 1) * 10000 + 1 } : {}),
+        },
       }),
       signal: AbortSignal.timeout(15_000),
     });

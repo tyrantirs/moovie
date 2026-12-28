@@ -4,10 +4,13 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { SiteHeader } from '@/components/navigation/SiteHeader';
 import { SiteFooter } from '@/components/navigation/SiteFooter';
 import { AnimeCard } from '@/components/cards/AnimeCard';
+import { AnimeFilterPanel, ANIME_YEAR_RANGES, type AnimeFilters } from '@/components/discover/AnimeFilterPanel';
 import { Button, Skeleton } from '@/components/primitives';
 import { ErrorState } from '@/components/feedback/ErrorState';
 
 type AnimeList = 'trending' | 'popular' | 'top' | 'movies';
+
+const INITIAL_FILTERS: AnimeFilters = { genres: [], format: 'all', sort: 'default', year: 'all' };
 
 interface AnimeItem {
   anilistId: number;
@@ -37,6 +40,7 @@ const TABS: Array<{ label: string; value: AnimeList }> = [
 
 export function AnimeView() {
   const [list, setList] = useState<AnimeList>('trending');
+  const [filters, setFilters] = useState<AnimeFilters>(INITIAL_FILTERS);
   const [page, setPage] = useState(1);
   const [lastPage, setLastPage] = useState(1);
   const [hasNextPage, setHasNextPage] = useState(false);
@@ -48,7 +52,14 @@ export function AnimeView() {
     setLoading(true);
     setError(false);
     try {
-      const res = await fetch(`/api/anilist?list=${list}&page=${page}`, {
+      const params = new URLSearchParams({ list, page: String(page) });
+      if (filters.genres.length) params.set('genres', filters.genres.join(','));
+      if (list !== 'movies' && filters.format !== 'all') params.set('format', filters.format);
+      if (filters.sort !== 'default') params.set('sort', filters.sort);
+      const yearRange = ANIME_YEAR_RANGES[filters.year];
+      if (yearRange?.min) params.set('yearMin', String(yearRange.min));
+      if (yearRange?.max) params.set('yearMax', String(yearRange.max));
+      const res = await fetch(`/api/anilist?${params.toString()}`, {
         headers: { Accept: 'application/json' },
         cache: 'no-store',
       });
@@ -62,7 +73,7 @@ export function AnimeView() {
     } finally {
       setLoading(false);
     }
-  }, [list, page]);
+  }, [filters, list, page]);
 
   useEffect(() => {
     const t = window.setTimeout(load, 150);
@@ -100,57 +111,67 @@ export function AnimeView() {
           </div>
         </header>
 
-        {loading ? (
-          <div className="catalog__grid">
-            {Array.from({ length: 12 }).map((_, i) => (
-              <Skeleton key={i} shape="poster" />
-            ))}
-          </div>
-        ) : error ? (
-          <ErrorState onRetry={load} />
-        ) : items.length === 0 ? (
-          <div className="catalog__empty meta">No anime found for this list.</div>
-        ) : (
-          <>
-            <div className="catalog__grid">
-              {items.map((item) => (
-                <AnimeCard
-                  key={item.anilistId}
-                  title={item.title}
-                  imageUrl={item.coverImage}
-                  rating={item.averageScore}
-                  year={item.year}
-                  formatLabel={item.format === 'MOVIE' ? 'Movie' : null}
-                  href={item.tmdbId
-                    ? (item.tmdbType === 'movie' ? `/movie/${item.tmdbId}` : `/tv-show/${item.tmdbId}`)
-                    : `/search?q=${encodeURIComponent(item.english || item.romaji || item.title)}&tab=anime`}
-                />
-              ))}
-            </div>
+        <div className="catalog__layout">
+          <AnimeFilterPanel
+            filters={filters}
+            formatLocked={list === 'movies'}
+            onChange={(next) => { setFilters(next); setPage(1); }}
+            onReset={() => { setFilters(INITIAL_FILTERS); setPage(1); }}
+          />
+          <div>
+            {loading ? (
+              <div className="catalog__grid">
+                {Array.from({ length: 12 }).map((_, i) => (
+                  <Skeleton key={i} shape="poster" />
+                ))}
+              </div>
+            ) : error ? (
+              <ErrorState onRetry={load} />
+            ) : items.length === 0 ? (
+              <div className="catalog__empty meta">No anime matched those filters.</div>
+            ) : (
+              <>
+                <div className="catalog__grid">
+                  {items.map((item) => (
+                    <AnimeCard
+                      key={item.anilistId}
+                      title={item.title}
+                      imageUrl={item.coverImage}
+                      rating={item.averageScore}
+                      year={item.year}
+                      formatLabel={item.format === 'MOVIE' ? 'Movie' : null}
+                      href={item.tmdbId
+                        ? (item.tmdbType === 'movie' ? `/movie/${item.tmdbId}` : `/tv-show/${item.tmdbId}`)
+                        : `/search?q=${encodeURIComponent(item.english || item.romaji || item.title)}&tab=anime`}
+                    />
+                  ))}
+                </div>
 
-            <div className="catalog__pagination">
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={page <= 1}
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
-              >
-                Previous
-              </Button>
-              <span className="meta">
-                Page {page} / {lastPage}
-              </span>
-              <Button
-                variant="outline"
-                size="sm"
-                disabled={!hasNextPage}
-                onClick={() => setPage((p) => p + 1)}
-              >
-                Next
-              </Button>
-            </div>
-          </>
-        )}
+                <div className="catalog__pagination">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={page <= 1}
+                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  >
+                    Previous
+                  </Button>
+                  <span className="meta">
+                    Page {page} / {lastPage}
+                  </span>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    disabled={!hasNextPage}
+                    onClick={() => setPage((p) => p + 1)}
+                  >
+                    Next
+                  </Button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
       </main>
       <SiteFooter />
     </>
