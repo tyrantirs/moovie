@@ -59,11 +59,12 @@ async function getAniListToken(): Promise<string | null> {
 // present-but-null alongside status_not (results collapse to ~0), so the
 // query is built with ONLY the filters actually in use. Variables for
 // absent filters are likewise omitted entirely.
-function buildQuery(flags: { format: boolean; genres: boolean; yearMin: boolean; yearMax: boolean; releasedOnly: boolean }): string {
+function buildQuery(flags: { format: boolean; genres: boolean; tags: boolean; yearMin: boolean; yearMax: boolean; releasedOnly: boolean }): string {
   const varDefs = ['$page: Int', '$perPage: Int', '$sort: [MediaSort]'];
   const args = ['type: ANIME', 'sort: $sort', 'isAdult: false'];
   if (flags.format) { varDefs.push('$format: MediaFormat'); args.push('format: $format'); }
   if (flags.genres) { varDefs.push('$genre_in: [String]'); args.push('genre_in: $genre_in'); }
+  if (flags.tags) { varDefs.push('$tag_in: [String]'); args.push('tag_in: $tag_in'); }
   if (flags.yearMin) { varDefs.push('$startDate_greater: FuzzyDateInt'); args.push('startDate_greater: $startDate_greater'); }
   if (flags.yearMax) { varDefs.push('$startDate_lesser: FuzzyDateInt'); args.push('startDate_lesser: $startDate_lesser'); }
   if (flags.releasedOnly) {
@@ -167,6 +168,9 @@ export async function GET(request: NextRequest) {
   const ALLOWED_GENRES = new Set(['Action', 'Adventure', 'Comedy', 'Drama', 'Fantasy', 'Horror', 'Mahou Shoujo', 'Mecha', 'Music', 'Mystery', 'Psychological', 'Romance', 'Sci-Fi', 'Slice of Life', 'Sports', 'Supernatural', 'Thriller']);
   const genres = (request.nextUrl.searchParams.get('genres') || '')
     .split(',').map((g) => g.trim()).filter((g) => ALLOWED_GENRES.has(g)).slice(0, 5);
+  const ALLOWED_TAGS = new Set(['Shounen', 'Seinen', 'Shoujo', 'Josei', 'Isekai', 'Magic', 'School', 'Mecha', 'Cyberpunk', 'Post-Apocalyptic', 'Time Travel', 'Space', 'Military', 'Samurai', 'Historical', 'Detective', 'Survival', 'Tragedy', 'Vampire', 'Zombie', 'Super Power', 'Demons', 'Swordplay', 'Gore', 'Urban Fantasy', 'Kaiju', 'Revenge', 'Anti-Hero']);
+  const tags = (request.nextUrl.searchParams.get('tags') || '')
+    .split(',').map((tg) => tg.trim()).filter((tg) => ALLOWED_TAGS.has(tg)).slice(0, 5);
   const ALLOWED_FORMATS = new Set(['TV', 'TV_SHORT', 'MOVIE', 'OVA', 'ONA', 'SPECIAL']);
   const formatParam = request.nextUrl.searchParams.get('format') || '';
   const format = ALLOWED_FORMATS.has(formatParam) ? formatParam : list.format;
@@ -183,7 +187,7 @@ export async function GET(request: NextRequest) {
   const releasedOnly = listName === 'popular' || listName === 'top' || listName === 'movies';
   const startDateLesser = yearMax !== null ? (yearMax + 1) * 10000 + 1 : null;
 
-  const cacheKey = `${listName}|${page}|${genres.join(',')}|${format}|${sort.join(',')}|${yearMin}|${yearMax}`;
+  const cacheKey = `${listName}|${page}|${genres.join(',')}|${tags.join(',')}|${format}|${sort.join(',')}|${yearMin}|${yearMax}`;
   const cached = responseCache.get(cacheKey);
   if (cached && Date.now() - cached.at < RESPONSE_CACHE_MS) {
     return NextResponse.json(cached.body, { headers: { 'Cache-Control': 'public, max-age=60, s-maxage=300' } });
@@ -199,7 +203,7 @@ export async function GET(request: NextRequest) {
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
       body: JSON.stringify({
-        query: buildQuery({ format: !!format, genres: genres.length > 0, yearMin: yearMin !== null, yearMax: yearMax !== null, releasedOnly }),
+        query: buildQuery({ format: !!format, genres: genres.length > 0, tags: tags.length > 0, yearMin: yearMin !== null, yearMax: yearMax !== null, releasedOnly }),
         // AniList rejects explicit nulls for genre_in/startDate_* variables
         // ("Illegal operator and value combination") — omit unset filters.
         // AniList startDate filters are exclusive YYYYMMDD ints; client
@@ -210,6 +214,7 @@ export async function GET(request: NextRequest) {
           sort,
           ...(format ? { format } : {}),
           ...(genres.length ? { genre_in: genres } : {}),
+          ...(tags.length ? { tag_in: tags } : {}),
           ...(yearMin !== null ? { startDate_greater: yearMin * 10000 - 1 } : {}),
           ...(startDateLesser !== null ? { startDate_lesser: startDateLesser } : {}),
           ...(releasedOnly ? { status_not: 'NOT_YET_RELEASED', episodes_greater: 0 } : {}),

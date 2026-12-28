@@ -4,11 +4,17 @@ import React, { useState } from 'react';
 import { GenreChips } from '@/components/discover/GenreChips';
 import type { Genre } from '@/types/tmdb';
 
-export const ANIME_GENRES = [
-  'Action', 'Adventure', 'Comedy', 'Drama', 'Fantasy', 'Horror', 'Mahou Shoujo',
-  'Mecha', 'Music', 'Mystery', 'Psychological', 'Romance', 'Sci-Fi',
-  'Slice of Life', 'Sports', 'Supernatural', 'Thriller',
+// Proper anime tags (AniList tag_in), not broad TMDB-style genres:
+// demographics + themes/story tags actually used to tag anime.
+export const ANIME_TAGS = [
+  'Shounen', 'Seinen', 'Shoujo', 'Josei', 'Isekai', 'Magic', 'School', 'Mecha',
+  'Cyberpunk', 'Post-Apocalyptic', 'Time Travel', 'Space', 'Military', 'Samurai',
+  'Historical', 'Detective', 'Survival', 'Tragedy', 'Vampire', 'Zombie',
+  'Super Power', 'Demons', 'Swordplay', 'Gore', 'Urban Fantasy', 'Kaiju',
+  'Revenge', 'Anti-Hero',
 ];
+
+export const ANIME_FILTER_GENRES = ANIME_TAGS;
 
 export const ANIME_FORMATS = [
   { value: 'all', label: 'All formats' },
@@ -39,13 +45,13 @@ export const ANIME_YEAR_RANGES: Record<string, { label: string; min?: number; ma
 };
 
 export interface AnimeFilters {
-  genres: string[];
+  tags: string[];
   format: string;
   sort: string;
   year: string;
 }
 
-const genreOptions: Genre[] = ANIME_GENRES.map((name, i) => ({ id: i + 1, name }));
+const genreOptions: Genre[] = ANIME_TAGS.map((name, i) => ({ id: i + 1, name }));
 
 export function AnimeFilterPanel({
   filters,
@@ -59,11 +65,11 @@ export function AnimeFilterPanel({
   onReset: () => void;
 }) {
   const [mobileOpen, setMobileOpen] = useState(false);
-  const genreIds = filters.genres
-    .map((name) => ANIME_GENRES.indexOf(name) + 1)
+  const genreIds = filters.tags
+    .map((name) => ANIME_TAGS.indexOf(name) + 1)
     .filter((id) => id > 0);
   const hasActiveFilters =
-    filters.genres.length > 0 ||
+    filters.tags.length > 0 ||
     (!formatLocked && filters.format !== 'all') ||
     filters.sort !== 'default' ||
     filters.year !== 'all';
@@ -94,8 +100,8 @@ export function AnimeFilterPanel({
           <GenreChips
             genres={genreOptions}
             value={genreIds}
-            label="Genres"
-            onChange={(ids) => patch({ genres: ids.map((id) => ANIME_GENRES[id - 1]).filter(Boolean) })}
+            label="Anime tags"
+            onChange={(ids) => patch({ tags: ids.map((id) => ANIME_TAGS[id - 1]).filter(Boolean) })}
           />
         </section>
 
