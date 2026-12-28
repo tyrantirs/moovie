@@ -7,6 +7,14 @@ export interface MultiSearchResult {
   movies: SearchMovie[];
   tv: SearchShow[];
   people: SearchPerson[];
+  anime: Array<{ type: 'movie' | 'tv'; item: SearchMovie | SearchShow }>;
+}
+
+const ANIMATION_GENRE_ID = 16;
+
+/** Anime = Animation genre (16) with Japanese original language. */
+export function isAnimeSearchResult(result: { genre_ids?: number[]; original_language?: string }): boolean {
+  return result.original_language === 'ja' && !!result.genre_ids?.includes(ANIMATION_GENRE_ID);
 }
 
 export async function fetchMultiSearch(
@@ -22,11 +30,17 @@ export async function fetchMultiSearch(
   });
 
   const results = res.data.results ?? [];
+  const movies = results.filter((r) => r.media_type === 'movie') as unknown as SearchMovie[];
+  const tv = results.filter((r) => r.media_type === 'tv') as unknown as SearchShow[];
   return {
     page: res.data.page,
     total_pages: res.data.total_pages,
-    movies: results.filter((r) => r.media_type === 'movie') as unknown as SearchMovie[],
-    tv: results.filter((r) => r.media_type === 'tv') as unknown as SearchShow[],
+    movies,
+    tv,
     people: results.filter((r) => r.media_type === 'person') as unknown as SearchPerson[],
+    anime: [
+      ...movies.filter(isAnimeSearchResult).map((item) => ({ type: 'movie' as const, item })),
+      ...tv.filter(isAnimeSearchResult).map((item) => ({ type: 'tv' as const, item })),
+    ],
   };
 }

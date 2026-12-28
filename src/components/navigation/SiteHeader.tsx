@@ -8,7 +8,7 @@ import { useCommandPalette } from '@/context/CommandPaletteContext';
 import { useAuth } from '@/context/AuthContext';
 import { CommunityChat } from '@/components/chat/CommunityChat';
 import { WatchTogetherIcon } from '@/components/svg/Icons';
-import { fetchMultiSearch } from '@/lib/api/search';
+import { fetchMultiSearch, isAnimeSearchResult } from '@/lib/api/search';
 
 interface NavItem {
   label: string;
@@ -126,8 +126,8 @@ export function SiteHeader() {
         const result = await fetchMultiSearch(term);
         if (cancelled) return;
         setMobileSearchResults([
-          ...result.movies.slice(0, 4).map((item) => ({ id: item.id, type: 'movie' as const, title: item.title || item.original_title || 'Untitled', subtitle: 'Movie', imagePath: item.poster_path })),
-          ...result.tv.slice(0, 4).map((item) => ({ id: item.id, type: 'tv' as const, title: item.name || item.original_name || 'Untitled', subtitle: 'Series', imagePath: item.poster_path })),
+          ...result.movies.slice(0, 4).map((item) => ({ id: item.id, type: 'movie' as const, title: item.title || item.original_title || 'Untitled', subtitle: isAnimeSearchResult(item) ? 'Anime' : 'Movie', imagePath: item.poster_path })),
+          ...result.tv.slice(0, 4).map((item) => ({ id: item.id, type: 'tv' as const, title: item.name || item.original_name || 'Untitled', subtitle: isAnimeSearchResult(item) ? 'Anime' : 'Series', imagePath: item.poster_path })),
           ...result.people.slice(0, 2).map((item) => ({ id: item.id, type: 'person' as const, title: item.name, subtitle: item.known_for_department || 'Person', imagePath: item.profile_path })),
         ]);
       } catch {

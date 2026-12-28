@@ -5,7 +5,7 @@ import { createPortal } from 'react-dom';
 import { useRouter } from 'next/navigation';
 import { useCommandPalette } from '@/context/CommandPaletteContext';
 import { addSearchTerm, getSearchHistory } from '@/lib/history';
-import { fetchMultiSearch } from '@/lib/api/search';
+import { fetchMultiSearch, isAnimeSearchResult } from '@/lib/api/search';
 
 type LiveResult = { id: number; type: 'movie' | 'tv' | 'person'; title: string; detail?: string };
 
@@ -105,8 +105,8 @@ export function CommandPalette() {
         const result = await fetchMultiSearch(term);
         if (cancelled) return;
         setLiveResults([
-          ...result.movies.slice(0, 4).map((item) => ({ id: item.id, type: 'movie' as const, title: item.title || item.original_title || 'Untitled', detail: 'Movie' })),
-          ...result.tv.slice(0, 4).map((item) => ({ id: item.id, type: 'tv' as const, title: item.name || item.original_name || 'Untitled', detail: 'Series' })),
+          ...result.movies.slice(0, 4).map((item) => ({ id: item.id, type: 'movie' as const, title: item.title || item.original_title || 'Untitled', detail: isAnimeSearchResult(item) ? 'Anime' : 'Movie' })),
+          ...result.tv.slice(0, 4).map((item) => ({ id: item.id, type: 'tv' as const, title: item.name || item.original_name || 'Untitled', detail: isAnimeSearchResult(item) ? 'Anime' : 'Series' })),
           ...result.people.slice(0, 3).map((item) => ({ id: item.id, type: 'person' as const, title: item.name, detail: item.known_for_department || 'Person' })),
         ]);
       } catch {

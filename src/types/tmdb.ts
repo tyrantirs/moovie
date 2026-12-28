@@ -330,6 +330,7 @@ export interface SearchMovie {
   title?: string;
   original_title?: string;
   poster_path: string | null;
+  original_language?: string;
   vote_average?: number;
   release_date?: string;
   genre_ids?: number[];
@@ -342,6 +343,7 @@ export interface SearchShow {
   name?: string;
   original_name?: string;
   poster_path: string | null;
+  original_language?: string;
   vote_average?: number;
   first_air_date?: string;
   genre_ids?: number[];
