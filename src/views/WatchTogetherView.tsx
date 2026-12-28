@@ -15,7 +15,7 @@ import { fetchMultiSearch } from '@/lib/api/search';
 import { getWebImage } from '@/lib/image';
 import { buildStreamUrl, buildVidgoldEmbedUrl, buildVidmarioEmbedUrl, buildVidriftEmbedUrl } from '@/lib/stream';
 import { MooviePlayer, type PlaybackCommand, type PlaybackStateEvent } from '@/components/player/MooviePlayer';
-import { PlayerSourceControls, type EmbedPlayerProvider } from '@/components/player/PlayerSourceControls';
+import { PlayerSourceControls, type DirectPlayerServer, type EmbedPlayerProvider } from '@/components/player/PlayerSourceControls';
 import {
   addRoomMessage,
   getRoomById,
@@ -38,6 +38,21 @@ interface PickerItem {
 }
 
 const PAGE_SIZE = 20;
+
+// Room serverIndex map: 0 Arceus, 1 Giratina, 2 Vidgold, 3 Vidrift,
+// 4 VidMario (embeds), 5 Rayquaza, 6 Dialga, 7 Palkia (anime direct).
+const DIRECT_SERVER_INDEX: Record<DirectPlayerServer, number> = {
+  arceus: 0,
+  giratina: 1,
+  rayquaza: 5,
+  dialga: 6,
+  palkia: 7,
+};
+const isEmbedServerIndex = (index: number) => index === 2 || index === 3 || index === 4;
+const directServerForIndex = (index: number): DirectPlayerServer =>
+  index === 1 ? 'giratina' : index === 5 ? 'rayquaza' : index === 6 ? 'dialga' : index === 7 ? 'palkia' : 'arceus';
+const embedProviderForIndex = (index: number): EmbedPlayerProvider =>
+  index === 3 ? 'vidrift' : index === 4 ? 'vidmario' : 'vidgold';
 
 const CHAT_EMOJIS = [
   '😀', '😁', '😂', '🤣', '😊', '😍', '😘', '😎', '🤩', '😏', '😌', '😴',
@@ -733,8 +748,8 @@ export function WatchTogetherView() {
 
   const embedUrl = useMemo(() => {
     if (!activeRoom) return '';
-    if (activeRoom.serverIndex >= 2) {
-      const provider = activeRoom.serverIndex === 3 ? 'vidrift' : activeRoom.serverIndex === 4 ? 'vidmario' : 'vidgold';
+    if (isEmbedServerIndex(activeRoom.serverIndex)) {
+      const provider = embedProviderForIndex(activeRoom.serverIndex);
       if (provider === 'vidrift') return buildVidriftEmbedUrl(activeRoom.mediaId, activeRoom.mediaType, activeRoom.season, activeRoom.episode);
       if (provider === 'vidmario') return buildVidmarioEmbedUrl(activeRoom.mediaId, activeRoom.mediaType, activeRoom.season, activeRoom.episode);
       return buildVidgoldEmbedUrl(activeRoom.mediaId, activeRoom.mediaType, activeRoom.season, activeRoom.episode);
@@ -863,7 +878,7 @@ export function WatchTogetherView() {
                     />
                   )}
                   <div className="wt-player-frame">
-                    {activeRoom.serverIndex < 2 ? (
+                    {!isEmbedServerIndex(activeRoom.serverIndex) ? (
                       <MooviePlayer
                         key={`${activeRoom.mediaId}-${activeRoom.mediaType}-${activeRoom.season}-${activeRoom.episode}-${activeRoom.serverIndex}`}
                         title={activeRoom.mediaTitle}
@@ -872,13 +887,14 @@ export function WatchTogetherView() {
                         mediaId={activeRoom.mediaId}
                         imdbId={activeRoomImdbId}
                         mediaType={activeRoom.mediaType}
-                        preferredServer={activeRoom.serverIndex === 1 ? 'giratina' : 'arceus'}
+                        preferredServer={directServerForIndex(activeRoom.serverIndex)}
+                        isAnime={activeRoom.serverIndex >= 5}
                         season={activeRoom.season}
                         episode={activeRoom.episode}
                         playbackCommand={playbackCommand}
                         onPlaybackStateChange={handlePlayerPlaybackState}
                         onUnavailable={() => {
-                          if (activeRoom.serverIndex >= 2) return;
+                          if (isEmbedServerIndex(activeRoom.serverIndex)) return;
                           addToast('Direct servers unavailable — switched to Vidgold.', 'info');
                           void updateActiveRoom({ serverIndex: 2 });
                         }}
@@ -899,11 +915,11 @@ export function WatchTogetherView() {
 
                 <div className="wt-source-controls-desktop">
                   <PlayerSourceControls
-                    mode={activeRoom.serverIndex >= 2 ? 'embed' : 'direct'}
-                    directServer={activeRoom.serverIndex === 1 ? 'giratina' : 'arceus'}
-                    embedProvider={activeRoom.serverIndex === 3 ? 'vidrift' : activeRoom.serverIndex === 4 ? 'vidmario' : 'vidgold'}
+                    mode={isEmbedServerIndex(activeRoom.serverIndex) ? 'embed' : 'direct'}
+                    directServer={directServerForIndex(activeRoom.serverIndex)}
+                    embedProvider={embedProviderForIndex(activeRoom.serverIndex)}
                     onModeChange={(mode) => updateActiveRoom({ serverIndex: mode === 'direct' ? 0 : 2 })}
-                    onDirectServerChange={(server) => updateActiveRoom({ serverIndex: server === 'arceus' ? 0 : 1 })}
+                    onDirectServerChange={(server) => updateActiveRoom({ serverIndex: DIRECT_SERVER_INDEX[server] })}
                     onEmbedProviderChange={(provider: EmbedPlayerProvider) => updateActiveRoom({ serverIndex: provider === 'vidgold' ? 2 : provider === 'vidrift' ? 3 : 4 })}
                   />
                 </div>
@@ -979,11 +995,11 @@ export function WatchTogetherView() {
               <aside className="wt-chat" aria-label="Room chat">
                 <div className="wt-source-controls-mobile">
                   <PlayerSourceControls
-                    mode={activeRoom.serverIndex >= 2 ? 'embed' : 'direct'}
-                    directServer={activeRoom.serverIndex === 1 ? 'giratina' : 'arceus'}
-                    embedProvider={activeRoom.serverIndex === 3 ? 'vidrift' : activeRoom.serverIndex === 4 ? 'vidmario' : 'vidgold'}
+                    mode={isEmbedServerIndex(activeRoom.serverIndex) ? 'embed' : 'direct'}
+                    directServer={directServerForIndex(activeRoom.serverIndex)}
+                    embedProvider={embedProviderForIndex(activeRoom.serverIndex)}
                     onModeChange={(mode) => updateActiveRoom({ serverIndex: mode === 'direct' ? 0 : 2 })}
-                    onDirectServerChange={(server) => updateActiveRoom({ serverIndex: server === 'arceus' ? 0 : 1 })}
+                    onDirectServerChange={(server) => updateActiveRoom({ serverIndex: DIRECT_SERVER_INDEX[server] })}
                     onEmbedProviderChange={(provider: EmbedPlayerProvider) => updateActiveRoom({ serverIndex: provider === 'vidgold' ? 2 : provider === 'vidrift' ? 3 : 4 })}
                   />
                 </div>

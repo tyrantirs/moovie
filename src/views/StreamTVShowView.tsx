@@ -300,7 +300,7 @@ export function StreamTVShowView({
                     <iframe className="stream-frame__external-iframe" src={externalEmbedUrl} title={`${show.name} S${activeSeason}E${activeEpisode} on ${embedProvider === 'vidgold' ? 'Vidgold' : embedProvider === 'vidrift' ? 'Vidrift' : 'VidMario'}`} allow="autoplay *; fullscreen *; encrypted-media *; picture-in-picture *" allowFullScreen referrerPolicy="strict-origin-when-cross-origin" />
                   </div>
                 )}
-                <PlayerSourceControls mode={sourceMode} directServer={directServer} embedProvider={embedProvider} onModeChange={setSourceMode} onDirectServerChange={setDirectServer} onEmbedProviderChange={setEmbedProvider} playingServer={playingServer} showAnimeServers={show.original_language === 'ja' && show.genres.some((g) => g.id === 16)} />
+                <PlayerSourceControls mode={sourceMode} directServer={directServer} embedProvider={embedProvider} onModeChange={setSourceMode} onDirectServerChange={setDirectServer} onEmbedProviderChange={setEmbedProvider} playingServer={playingServer} />
                 <div className="stream-page__episode-mobile">
                   <EpisodeNavigator
                     seasons={show.seasons}

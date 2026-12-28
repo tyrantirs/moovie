@@ -190,7 +190,7 @@ export function StreamMovieView({ id }: { id: string }) {
                     <iframe className="stream-frame__external-iframe" src={externalEmbedUrl} title={`${movie.title} on ${embedProvider === 'vidgold' ? 'Vidgold' : embedProvider === 'vidrift' ? 'Vidrift' : 'VidMario'}`} allow="autoplay *; fullscreen *; encrypted-media *; picture-in-picture *" allowFullScreen referrerPolicy="strict-origin-when-cross-origin" />
                   </div>
                 )}
-                <PlayerSourceControls mode={sourceMode} directServer={directServer} embedProvider={embedProvider} onModeChange={setSourceMode} onDirectServerChange={setDirectServer} onEmbedProviderChange={setEmbedProvider} playingServer={playingServer} showAnimeServers={movie.original_language === 'ja' && movie.genres.some((g) => g.id === 16)} />
+                <PlayerSourceControls mode={sourceMode} directServer={directServer} embedProvider={embedProvider} onModeChange={setSourceMode} onDirectServerChange={setDirectServer} onEmbedProviderChange={setEmbedProvider} playingServer={playingServer} />
               </div>
               <WatchSuggestions items={suggestions} hasMore={suggestionsHasMore} loadingMore={suggestionsLoading} onLoadMore={loadMoreSuggestions} />
             </div>

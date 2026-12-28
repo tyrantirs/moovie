@@ -54,19 +54,36 @@ async function fetchPublicTarget(url: URL, init: RequestInit): Promise<Response>
   return new Response('Too many upstream redirects', { status: 502 });
 }
 
-function rewritePlaylist(body: string, baseUrl: string, referer: string, origin: string): string {
+function rewritePlaylist(body: string, baseUrl: string, referer: string, origin: string, xorKey?: string): string {
   return body.split(/\r?\n/).map((line) => {
     const trimmed = line.trim();
     if (!trimmed) return line;
     if (trimmed.startsWith('#')) {
       return line.replace(/URI="([^"]+)"/g, (_match, uri: string) => {
-        try { return `URI="${signProxyUrl(new URL(uri, baseUrl).toString(), referer, origin, SIGN_TTL_SECONDS)}"`; }
+        try { return `URI="${signProxyUrl(new URL(uri, baseUrl).toString(), referer, origin, SIGN_TTL_SECONDS, xorKey)}"`; }
         catch { return `URI="${uri}"`; }
       });
     }
-    try { return signProxyUrl(new URL(trimmed, baseUrl).toString(), referer, origin, SIGN_TTL_SECONDS); }
+    try { return signProxyUrl(new URL(trimmed, baseUrl).toString(), referer, origin, SIGN_TTL_SECONDS, xorKey); }
     catch { return line; }
   }).join('\n');
+}
+
+// Palkia playlists arrive as base64 of repeating-XOR(playlistKey) bytes.
+// Decode when the signed target carries a key; return null when the body
+// is not an obfuscated playlist so callers can fall back to raw bytes.
+function decodeXorPlaylist(text: string, xorKeyB64: string): string | null {
+  try {
+    const key = Buffer.from(xorKeyB64, 'base64');
+    if (!key.length) return null;
+    const cipher = Buffer.from(text.trim(), 'base64');
+    const plain = Buffer.alloc(cipher.length);
+    for (let i = 0; i < cipher.length; i += 1) plain[i] = cipher[i] ^ key[i % key.length];
+    const decoded = plain.toString('utf8');
+    return decoded.startsWith('#EXTM3U') ? decoded : null;
+  } catch {
+    return null;
+  }
 }
 
 function rewriteVtt(body: string, baseUrl: string, referer: string, origin: string): string {
@@ -121,10 +138,19 @@ export async function GET(request: NextRequest) {
       if (value) headers.set(name, value);
     }
     if (upstream.ok && looksLikePlaylist) {
-      const body = rewritePlaylist(await upstream.text(), target.toString(), signed.referer, signed.origin);
+      const rawBody = await upstream.text();
+      let playlistBody = rawBody;
+      if (signed.xorKey && !rawBody.trimStart().startsWith('#EXTM3U')) {
+        playlistBody = decodeXorPlaylist(rawBody, signed.xorKey) ?? rawBody;
+      }
+      if (playlistBody.trimStart().startsWith('#EXTM3U')) {
+        const body = rewritePlaylist(playlistBody, target.toString(), signed.referer, signed.origin, signed.xorKey || undefined);
+        headers.delete('content-length');
+        headers.set('Content-Type', 'application/vnd.apple.mpegurl; charset=utf-8');
+        return new NextResponse(body, { status: upstream.status, headers });
+      }
       headers.delete('content-length');
-      headers.set('Content-Type', 'application/vnd.apple.mpegurl; charset=utf-8');
-      return new NextResponse(body, { status: upstream.status, headers });
+      return new NextResponse(playlistBody, { status: upstream.status, headers });
     }
     if (upstream.ok && looksLikeVtt) {
       const body = rewriteVtt(await upstream.text(), target.toString(), signed.referer, signed.origin);

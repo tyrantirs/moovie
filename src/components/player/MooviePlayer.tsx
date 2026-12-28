@@ -2137,7 +2137,6 @@ export function MooviePlayer({
                 Arceus
               </button>
               <button type="button" className={`moovie-player__pill ${activeServer === 'giratina' ? 'is-active' : ''}`} onClick={() => { setVideoError(false); setResolving(true); void fetchRayquazaStream(mediaId, mediaType, season, episode).then(({ data }) => { setStreamInfo(data); if (data?.success && data.streamUrl) { setActiveServer('giratina'); setStreamUrl(data.streamUrl); setIsBuffering(true); setSubtitleTracks(data.subtitles || []); setStreamKey((key) => key + 1); } else setVideoError(true); }).finally(() => setResolving(false)); }}>Giratina</button>
-              {isAnime && <>
                 <button
                   type="button"
                   className={`moovie-player__pill ${activeServer === 'rayquaza' ? 'is-active' : ''}`}
@@ -2159,9 +2158,8 @@ export function MooviePlayer({
                 >
                   Palkia
                 </button>
-              </>}
             </div>
-            {isAnime && (
+            {(isAnime || activeServer === 'rayquaza' || activeServer === 'dialga' || activeServer === 'palkia') && (
               <div className="moovie-player__popover-pills" role="group" aria-label="Audio language">
                 <button
                   type="button"

@@ -11,7 +11,7 @@ import { signProxyUrl } from '@/lib/anime/proxySign';
 // Anime direct servers (Pokemon-god names):
 //   rayquaza = MegaPlay (MAL page -> AES-decrypted sources)
 //   dialga   = KickAssAnime (krussdomi dual-audio master)
-//   palkia   = ReAnime/FlixCloud (not yet implemented, fails clean)
+//   palkia   = ReAnime/FlixCloud (WASM-unwrapped, XOR-obfuscated playlists)
 // All return a master playlist proxied through /api/stream/proxy with
 // the provider's Referer/Origin attached server-side.
 
@@ -79,7 +79,7 @@ export async function GET(request: NextRequest) {
       audio,
     };
     const result = await server.resolve(input, mapping as AnimeMapping, deadline.signal);
-    const streamUrl = signProxyUrl(result.masterUrl, result.referer, result.origin);
+    const streamUrl = signProxyUrl(result.masterUrl, result.referer, result.origin, 1800, result.xorPlaylistKey);
     return NextResponse.json({
       success: true,
       mode: 'hls',

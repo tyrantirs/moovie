@@ -27,6 +27,8 @@ export interface AnimeResolveResult {
   subtitles: AnimeSubtitleTrack[];
   hasDub: boolean;
   audioType: 'sub' | 'dub';
+  /** Base64 32-byte repeating XOR key for obfuscated playlists (Palkia). */
+  xorPlaylistKey?: string;
   intro?: { start: number; end: number } | null;
   outro?: { start: number; end: number } | null;
 }

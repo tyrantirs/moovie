@@ -13,7 +13,6 @@ export function PlayerSourceControls({
   onModeChange,
   onDirectServerChange,
   onEmbedProviderChange,
-  showAnimeServers = false,
   playingServer = null,
 }: {
   mode: PlayerSourceMode;
@@ -22,7 +21,6 @@ export function PlayerSourceControls({
   onModeChange: (mode: PlayerSourceMode) => void;
   onDirectServerChange: (server: DirectPlayerServer) => void;
   onEmbedProviderChange: (provider: EmbedPlayerProvider) => void;
-  showAnimeServers?: boolean;
   /** Server actually playing right now (reported by the player on fallback). */
   playingServer?: DirectPlayerServer | null;
 }) {
@@ -73,11 +71,9 @@ export function PlayerSourceControls({
         <div ref={serversRef} className="player-source-controls__servers" role="group" aria-label="Direct server">
           {serverButton('arceus', 'Arceus', directServer === 'arceus', playingServer === 'arceus', () => onDirectServerChange('arceus'))}
           {serverButton('giratina', 'Giratina', directServer === 'giratina', playingServer === 'giratina', () => onDirectServerChange('giratina'))}
-          {showAnimeServers && <>
-            {serverButton('rayquaza', 'Rayquaza', directServer === 'rayquaza', playingServer === 'rayquaza', () => onDirectServerChange('rayquaza'))}
-            {serverButton('dialga', 'Dialga', directServer === 'dialga', playingServer === 'dialga', () => onDirectServerChange('dialga'))}
-            {serverButton('palkia', 'Palkia', directServer === 'palkia', playingServer === 'palkia', () => onDirectServerChange('palkia'))}
-          </>}
+          {serverButton('rayquaza', 'Rayquaza', directServer === 'rayquaza', playingServer === 'rayquaza', () => onDirectServerChange('rayquaza'))}
+          {serverButton('dialga', 'Dialga', directServer === 'dialga', playingServer === 'dialga', () => onDirectServerChange('dialga'))}
+          {serverButton('palkia', 'Palkia', directServer === 'palkia', playingServer === 'palkia', () => onDirectServerChange('palkia'))}
         </div>
       ) : (
         <div ref={serversRef} className="player-source-controls__servers" role="group" aria-label="Embed provider">

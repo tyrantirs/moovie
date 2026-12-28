@@ -8,17 +8,20 @@ export interface SignedProxyTarget {
   url: string;
   referer: string;
   origin: string;
+  /** Base64 repeating XOR key for obfuscated playlists (Palkia), if any. */
+  xorKey: string;
 }
 
 function proxySecret(): string {
   return process.env.STREAM_PROXY_SECRET || process.env.SHIELD_SECRET || '';
 }
 
-export function signProxyUrl(upstream: string, referer: string, origin: string, ttlSeconds = 1800): string {
+export function signProxyUrl(upstream: string, referer: string, origin: string, ttlSeconds = 1800, xorKey?: string): string {
   const payload = Buffer.from(JSON.stringify({
     u: upstream,
     r: referer,
     o: origin,
+    ...(xorKey ? { x: xorKey } : {}),
     e: Date.now() + ttlSeconds * 1000,
   })).toString('base64url');
   const sig = crypto.createHmac('sha256', proxySecret()).update(payload).digest('base64url');
@@ -34,9 +37,9 @@ export function verifyProxyParam(param: string | null): SignedProxyTarget | null
   const want = Buffer.from(expected);
   if (got.length !== want.length || !crypto.timingSafeEqual(got, want)) return null;
   try {
-    const data = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as { u?: string; r?: string; o?: string; e?: number };
+    const data = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as { u?: string; r?: string; o?: string; x?: string; e?: number };
     if (!data.u || typeof data.e !== 'number' || data.e <= Date.now()) return null;
-    return { url: data.u, referer: data.r || '', origin: data.o || '' };
+    return { url: data.u, referer: data.r || '', origin: data.o || '', xorKey: data.x || '' };
   } catch {
     return null;
   }
