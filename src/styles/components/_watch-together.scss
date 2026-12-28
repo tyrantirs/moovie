@@ -1274,3 +1274,21 @@
 
   &:disabled { opacity: 0.45; cursor: not-allowed; }
 }
+
+.wt-chat__sync-chip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-2);
+  padding: var(--s-2) var(--s-3);
+  border-top: 1px solid var(--rule);
+  background: rgba(255, 90, 31, 0.06);
+  color: var(--bone-300);
+  font-size: var(--fs-xs);
+
+  button {
+    color: var(--ember);
+    font-weight: 600;
+    &:hover { text-decoration: underline; }
+  }
+}

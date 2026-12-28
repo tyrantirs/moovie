@@ -39,6 +39,16 @@ interface PickerItem {
 
 const PAGE_SIZE = 20;
 
+function formatPlaybackTime(seconds: number): string {
+  const total = Math.max(0, Math.floor(seconds || 0));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  return h > 0
+    ? `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
+    : `${m}:${String(s).padStart(2, '0')}`;
+}
+
 function formatTime(iso: string): string {
   try {
     return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
@@ -72,6 +82,7 @@ export function WatchTogetherView() {
   }, [activeRoom?.mediaId, activeRoom?.mediaType]);
 
   const [chatInput, setChatInput] = useState('');
+  const [ownPosition, setOwnPosition] = useState(0);
   const [panelTab, setPanelTab] = useState<'chat' | 'people' | 'settings'>('chat');
   const [members, setMembers] = useState<WatchTogetherMember[]>([]);
   const [playbackCommand, setPlaybackCommand] = useState<PlaybackCommand | null>(null);
@@ -104,7 +115,7 @@ export function WatchTogetherView() {
 
   const displayName = user?.name || 'Guest';
 
-  const { settings } = useSettings();
+  const { settings, updateSettings } = useSettings();
   useEffect(() => { activeRoomRef.current = activeRoom; }, [activeRoom]);
   useEffect(() => { userIdRef.current = user?.id; userNameRef.current = user?.name || 'Guest'; }, [user?.id, user?.name]);
   useEffect(() => {
@@ -167,6 +178,7 @@ export function WatchTogetherView() {
 
   const handlePlayerPlaybackState = useCallback((event: PlaybackStateEvent) => {
     guestPosRef.current = event.position;
+    setOwnPosition(event.position);
     lastReportAtRef.current = Date.now();
     if (event.action === 'play') guestPlayingRef.current = true;
     if (event.action === 'pause') guestPlayingRef.current = false;
@@ -643,12 +655,8 @@ export function WatchTogetherView() {
     setSearchResults([]);
   };
 
-  const handleSendChat = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const sendChatText = async (text: string) => {
     if (!activeRoom) return;
-    const trimmed = chatInput.trim();
-    if (!trimmed) return;
-    setChatInput('');
     const isHost = displayName.toLowerCase() === activeRoom.hostName.toLowerCase();
     try {
       const res = await apiRequest<{ message: WatchTogetherMessage }>(
@@ -658,7 +666,7 @@ export function WatchTogetherView() {
           body: JSON.stringify({
             sender: displayName,
             senderRole: isHost ? 'host' : 'guest',
-            text: trimmed,
+            text,
           }),
         }
       );
@@ -669,10 +677,31 @@ export function WatchTogetherView() {
       addRoomMessage(activeRoom.id, {
         sender: displayName,
         senderRole: isHost ? 'host' : 'guest',
-        text: trimmed,
+        text,
       });
       setMessages(getRoomMessages(activeRoom.id));
     }
+  };
+
+  const handleSendChat = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!activeRoom) return;
+    const trimmed = chatInput.trim();
+    if (!trimmed) return;
+    setChatInput('');
+    await sendChatText(trimmed);
+  };
+
+  const handleShareTimestamp = async () => {
+    await sendChatText(`🕒 ${displayName} is at ${formatPlaybackTime(guestPosRef.current)}`);
+  };
+
+  const syncOff = !settings.watchTogether.syncEnabled;
+  const togglePersonalSync = () => {
+    updateSettings((prev) => ({
+      ...prev,
+      watchTogether: { ...prev.watchTogether, syncEnabled: syncOff },
+    }));
   };
 
   const embedUrl = useMemo(() => {
@@ -976,6 +1005,15 @@ export function WatchTogetherView() {
                   )}
                 </div>
 
+                {syncOff && (
+                  <div className="wt-chat__sync-chip">
+                    <span>Sync off · You&rsquo;re at {formatPlaybackTime(ownPosition)}</span>
+                    <button type="button" onClick={() => void handleShareTimestamp()}>
+                      Share in chat
+                    </button>
+                  </div>
+                )}
+
                 <form className="wt-chat__form" onSubmit={handleSendChat}>
                   <input
                     type="text"
@@ -1041,6 +1079,15 @@ export function WatchTogetherView() {
                         onClick={() => void updateActiveRoom({ isPublic: !activeRoom.isPublic }, `${displayName} made the room ${!activeRoom.isPublic ? 'public' : 'private'}.`)}
                       >
                         {activeRoom.isPublic ? 'Make Private' : 'Make Public'}
+                      </Button>
+                    </div>
+                    <div className="wt-group-setting wt-group-setting--row">
+                      <div>
+                        <p>Turn off sync</p>
+                        <span className="meta">{isHost ? 'Stop broadcasting your playback to the room and watch independently. Chat stays on.' : 'Watch at your own pace — host play/pause/seek won’t move your player. Chat stays on, and you can share your timestamp in chat.'}</span>
+                      </div>
+                      <Button size="sm" variant={syncOff ? 'primary' : 'outline'} onClick={togglePersonalSync}>
+                        {syncOff ? 'Sync is off — turn on' : 'Turn off sync'}
                       </Button>
                     </div>
                     <div className="wt-group-setting wt-group-setting--row">
