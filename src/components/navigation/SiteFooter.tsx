@@ -19,7 +19,7 @@ const columns: FooterCol[] = [
       { label: 'Home', href: '/' },
       { label: 'Movies', href: '/movies' },
       { label: 'TV Shows', href: '/tv-shows' },
-      { label: 'Actors', href: '/actors' },
+      { label: 'Anime', href: '/anime' },
       { label: 'Watchlist', href: '/watchlist' },
       { label: 'Watch Together', href: '/watch-together' },
     ],

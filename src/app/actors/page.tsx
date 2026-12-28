@@ -1,10 +1,8 @@
-import type { Metadata } from 'next';
-import { ActorsView } from '@/views/ActorsView';
+import { redirect } from 'next/navigation';
 
-export const metadata: Metadata = {
-  title: 'Actors',
-};
-
+// Actors section replaced by Anime (Dec 2026). Keep old links/bookmarks
+// working by sending /actors to the new section; individual /actor/[id]
+// profile pages remain reachable from cast lists.
 export default function ActorsPage() {
-  return <ActorsView />;
+  redirect('/anime');
 }

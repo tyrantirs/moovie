@@ -41,9 +41,9 @@ const primaryNav: NavItem[] = [
     num: 3,
   },
   {
-    label: 'Actors',
-    path: '/actors',
-    match: (p) => p === '/actors' || p.startsWith('/actor/'),
+    label: 'Anime',
+    path: '/anime',
+    match: (p) => p === '/anime',
     num: 4,
   },
   {

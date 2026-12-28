@@ -231,11 +231,11 @@ export function HomeView({ initialFeatured }: { initialFeatured: Movie[] }) {
                   tint="rgba(201, 167, 106, 0.3)"
                 />
                 <CollectionTile
-                  to="/actors"
-                  eyebrow="Talent"
-                  title="Actors & Filmmakers"
-                  description="Profiles, filmographies, and credits across screen history."
-                  imageUrl={actors[0]?.profile_path ? `${IMAGE_BASE}w780${actors[0].profile_path}` : ''}
+                  to="/anime"
+                  eyebrow="Animation"
+                  title="Anime"
+                  description="Japanese animation series and films, from classics to simulcasts."
+                  imageUrl={shows[1]?.backdrop_path ? `${IMAGE_BASE}w780${shows[1].backdrop_path}` : popular[0]?.backdrop_path ? `${IMAGE_BASE}w780${popular[0].backdrop_path}` : ''}
                   tint="rgba(107, 163, 104, 0.28)"
                 />
                 <CollectionTile

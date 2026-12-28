@@ -50,13 +50,13 @@ const JUMP_ITEMS: JumpItem[] = [
     ),
   },
   {
-    label: 'Actors',
-    path: '/actors',
+    label: 'Anime',
+    path: '/anime',
     hint: 'G A',
     icon: (
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
-        <circle cx="12" cy="8" r="4" />
-        <path d="M4 21a8 8 0 0 1 16 0" />
+        <path d="M12 3l1.8 4.6L18.5 9l-4.7 1.4L12 15l-1.8-4.6L5.5 9l4.7-1.4L12 3z" />
+        <path d="M19 15l.9 2.3L22 18l-2.1.7L19 21l-.9-2.3L16 18l2.1-.7L19 15z" />
       </svg>
     ),
   },
