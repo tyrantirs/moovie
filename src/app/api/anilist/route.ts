@@ -15,6 +15,12 @@ const ANILIST_GRAPHQL = 'https://graphql.anilist.co';
 const ANILIST_TOKEN_URL = 'https://anilist.co/api/v2/oauth/token';
 
 let tokenCache: { token: string; expiresAt: number } | null = null;
+
+// AniList responses are identical for every visitor: cache 5 minutes in
+// memory (plus the fastcdn nginx/Cloudflare edge cache in front of this
+// route) so AniList API calls stay far below rate limits.
+const RESPONSE_CACHE_MS = 5 * 60 * 1000;
+const responseCache = new Map<string, { at: number; body: unknown }>();
 let tokenPromise: Promise<string | null> | null = null;
 
 async function getAniListToken(): Promise<string | null> {
@@ -49,11 +55,26 @@ async function getAniListToken(): Promise<string | null> {
   return tokenPromise;
 }
 
-const QUERY = `
-query ($page: Int, $perPage: Int, $sort: [MediaSort], $format: MediaFormat, $genre_in: [String], $startDate_greater: FuzzyDateInt, $startDate_lesser: FuzzyDateInt) {
+// AniList's filter builder misbehaves when optional filter args are
+// present-but-null alongside status_not (results collapse to ~0), so the
+// query is built with ONLY the filters actually in use. Variables for
+// absent filters are likewise omitted entirely.
+function buildQuery(flags: { format: boolean; genres: boolean; yearMin: boolean; yearMax: boolean; releasedOnly: boolean }): string {
+  const varDefs = ['$page: Int', '$perPage: Int', '$sort: [MediaSort]'];
+  const args = ['type: ANIME', 'sort: $sort', 'isAdult: false'];
+  if (flags.format) { varDefs.push('$format: MediaFormat'); args.push('format: $format'); }
+  if (flags.genres) { varDefs.push('$genre_in: [String]'); args.push('genre_in: $genre_in'); }
+  if (flags.yearMin) { varDefs.push('$startDate_greater: FuzzyDateInt'); args.push('startDate_greater: $startDate_greater'); }
+  if (flags.yearMax) { varDefs.push('$startDate_lesser: FuzzyDateInt'); args.push('startDate_lesser: $startDate_lesser'); }
+  if (flags.releasedOnly) {
+    varDefs.push('$status_not: MediaStatus', '$episodes_greater: Int');
+    args.push('status_not: $status_not', 'episodes_greater: $episodes_greater');
+  }
+  return `
+query (${varDefs.join(', ')}) {
   Page(page: $page, perPage: $perPage) {
     pageInfo { hasNextPage currentPage lastPage }
-    media(type: ANIME, sort: $sort, format: $format, genre_in: $genre_in, startDate_greater: $startDate_greater, startDate_lesser: $startDate_lesser, isAdult: false) {
+    media(${args.join(', ')}) {
       id
       title { romaji english native }
       format
@@ -66,9 +87,13 @@ query ($page: Int, $perPage: Int, $sort: [MediaSort], $format: MediaFormat, $gen
       coverImage { large extraLarge }
       bannerImage
       genres
+      status
     }
   }
-}`;
+}
+`;
+}
+
 
 const LISTS: Record<string, { sort: string[]; format: string | null }> = {
   trending: { sort: ['TRENDING_DESC', 'POPULARITY_DESC'], format: null },
@@ -87,6 +112,7 @@ interface AniListMedia {
   popularity?: number | null;
   episodes?: number | null;
   duration?: number | null;
+  status?: string | null;
   coverImage?: { large?: string | null; extraLarge?: string | null } | null;
   bannerImage?: string | null;
   genres?: string[] | null;
@@ -151,6 +177,17 @@ export async function GET(request: NextRequest) {
   const yearMaxRaw = parseInt(request.nextUrl.searchParams.get('yearMax') || '', 10);
   const yearMin = Number.isFinite(yearMinRaw) ? Math.min(2100, Math.max(1950, yearMinRaw)) : null;
   const yearMax = Number.isFinite(yearMaxRaw) ? Math.min(2100, Math.max(1950, yearMaxRaw)) : null;
+  // Popular/Top/Movies show released titles only. AniList popularity is
+  // dominated by NOT_YET_RELEASED hype titles (many with null dates, which
+  // slip past date filters), so filter at query level via status/episodes.
+  const releasedOnly = listName === 'popular' || listName === 'top' || listName === 'movies';
+  const startDateLesser = yearMax !== null ? (yearMax + 1) * 10000 + 1 : null;
+
+  const cacheKey = `${listName}|${page}|${genres.join(',')}|${format}|${sort.join(',')}|${yearMin}|${yearMax}`;
+  const cached = responseCache.get(cacheKey);
+  if (cached && Date.now() - cached.at < RESPONSE_CACHE_MS) {
+    return NextResponse.json(cached.body, { headers: { 'Cache-Control': 'public, max-age=60, s-maxage=300' } });
+  }
 
   try {
     const token = await getAniListToken();
@@ -162,7 +199,7 @@ export async function GET(request: NextRequest) {
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
       body: JSON.stringify({
-        query: QUERY,
+        query: buildQuery({ format: !!format, genres: genres.length > 0, yearMin: yearMin !== null, yearMax: yearMax !== null, releasedOnly }),
         // AniList rejects explicit nulls for genre_in/startDate_* variables
         // ("Illegal operator and value combination") — omit unset filters.
         // AniList startDate filters are exclusive YYYYMMDD ints; client
@@ -171,22 +208,27 @@ export async function GET(request: NextRequest) {
           page,
           perPage: 24,
           sort,
-          format,
+          ...(format ? { format } : {}),
           ...(genres.length ? { genre_in: genres } : {}),
           ...(yearMin !== null ? { startDate_greater: yearMin * 10000 - 1 } : {}),
-          ...(yearMax !== null ? { startDate_lesser: (yearMax + 1) * 10000 + 1 } : {}),
+          ...(startDateLesser !== null ? { startDate_lesser: startDateLesser } : {}),
+          ...(releasedOnly ? { status_not: 'NOT_YET_RELEASED', episodes_greater: 0 } : {}),
         },
       }),
       signal: AbortSignal.timeout(15_000),
     });
     if (!res.ok) {
+      const errBody = await res.text().catch(() => '');
+      console.error('[anilist] upstream error', res.status, errBody.slice(0, 300));
       return NextResponse.json({ success: false, error: `AniList returned ${res.status}.` }, { status: 502 });
     }
     const payload = await res.json().catch(() => null) as {
       data?: { Page?: { pageInfo?: { hasNextPage?: boolean; currentPage?: number; lastPage?: number }; media?: AniListMedia[] } };
       errors?: unknown;
     } | null;
-    const media = payload?.data?.Page?.media ?? [];
+    const media = (payload?.data?.Page?.media ?? []).filter(
+      (item) => !releasedOnly || item.status !== 'NOT_YET_RELEASED',
+    );
     const items = await Promise.all(media.map(async (item) => {
       const kind = item.format === 'MOVIE' ? 'movie' : 'tv';
       return {
@@ -204,19 +246,26 @@ export async function GET(request: NextRequest) {
         coverImage: item.coverImage?.extraLarge || item.coverImage?.large || null,
         bannerImage: item.bannerImage || null,
         genres: item.genres ?? [],
+        status: item.status ?? null,
         tmdbId: await resolveTmdbId(kind === 'movie' ? 'movie' : 'tv', item),
         tmdbType: kind,
       };
     }));
     const pageInfo = payload?.data?.Page?.pageInfo;
-    return NextResponse.json({
+    const body = {
       success: true,
       list: listName,
       page,
       hasNextPage: !!pageInfo?.hasNextPage,
       lastPage: pageInfo?.lastPage ?? page,
       items,
-    }, { headers: { 'Cache-Control': 'private, max-age=300' } });
+    };
+    if (responseCache.size > 200) {
+      let dropped = 0;
+      for (const key of responseCache.keys()) { responseCache.delete(key); dropped += 1; if (dropped >= 100) break; }
+    }
+    responseCache.set(cacheKey, { at: Date.now(), body });
+    return NextResponse.json(body, { headers: { 'Cache-Control': 'public, max-age=60, s-maxage=300' } });
   } catch {
     return NextResponse.json({ success: false, error: 'AniList is unavailable.' }, { status: 502 });
   }
