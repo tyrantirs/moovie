@@ -20,7 +20,11 @@ server popover.
 - **Resolve API**: `GET /api/anime/resolve?server=<rayquaza|dialga|palkia>&tmdbId=&title=&type=tv|movie&season=&episode=&absolute=&audio=sub|dub`
   — Shield-guarded (`anime-resolve`), 12/min rate limit, 4s per-hop
   timeouts, 20s overall deadline, per-provider fallbacks.
-- **Proxy** (`/api/stream/proxy?d=<signed>`): all returned stream,
+- **Proxy** (`/api/stream/proxy?d=<signed>`): served by the Next server
+  on `moovie.fun` via exact nginx locations in the private (8081)
+  server block for `/api/anilist`, `/api/anime/resolve`,
+  `/api/stream/proxy` — without them the Express `/api/` catch-all
+  shadows every Next `/api/*` route except `/api/watch` (404). all returned stream,
   subtitle and thumbnail URLs are HMAC-signed (30 min, `STREAM_PROXY_SECRET`
   or fallback `SHIELD_SECRET`) and rewritten server-side with the
   provider’s `Referer`/`Origin`/`User-Agent`. Playlists, AES keys and
