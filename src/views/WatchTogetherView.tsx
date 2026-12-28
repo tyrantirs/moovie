@@ -757,13 +757,6 @@ export function WatchTogetherView() {
                 >
                   {showMediaPicker ? 'Close' : 'Change Title'}
                 </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => void updateActiveRoom({ isPublic: !activeRoom.isPublic })}
-                >
-                  {activeRoom.isPublic ? 'Make Private' : 'Make Public'}
-                </Button>
                 <Button variant="primary" size="sm" onClick={handleCopyInvite}>
                   Copy Invite
                 </Button>
@@ -1041,17 +1034,14 @@ export function WatchTogetherView() {
                         <p>Visibility</p>
                         <span className="meta">{activeRoom.isPublic ? 'Anyone with the link can join.' : 'Only invited people can join.'}</span>
                       </div>
-                      <button
-                        type="button"
-                        role="switch"
-                        aria-checked={activeRoom.isPublic}
-                        aria-label="Room visibility"
+                      <Button
+                        size="sm"
+                        variant="outline"
                         disabled={!isHost}
-                        className={`wt-group-switch ${activeRoom.isPublic ? 'is-on' : ''}`}
                         onClick={() => void updateActiveRoom({ isPublic: !activeRoom.isPublic }, `${displayName} made the room ${!activeRoom.isPublic ? 'public' : 'private'}.`)}
                       >
-                        <span />
-                      </button>
+                        {activeRoom.isPublic ? 'Make Private' : 'Make Public'}
+                      </Button>
                     </div>
                     <div className="wt-group-setting wt-group-setting--row">
                       <div>
