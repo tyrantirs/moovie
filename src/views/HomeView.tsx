@@ -16,7 +16,7 @@ import { Skeleton } from '@/components/primitives';
 import { ErrorState } from '@/components/feedback/ErrorState';
 import { fetchHighlightMovies } from '@/lib/api/highlights';
 import { fetchDiscoverMovies } from '@/lib/api/movies';
-import { fetchNewShows, fetchOnTheAirShows } from '@/lib/api/tv';
+import { fetchDiscoverShows, fetchNewShows, fetchOnTheAirShows } from '@/lib/api/tv';
 import { fetchTopActors } from '@/lib/api/actors';
 import { primeGenres } from '@/lib/genres';
 import { useSettings } from '@/context/SettingsContext';
@@ -38,13 +38,21 @@ export function HomeView({ initialFeatured }: { initialFeatured: Movie[] }) {
   const [topRated, setTopRated] = useState<Movie[]>([]);
 
   const loadAll = useCallback(async () => {
-    if (initialFeatured.length === 0) setLoading(true);
+    if (initialFeatured.length === 0 || region) setLoading(true);
     setError(false);
     void primeGenres().catch(() => undefined);
 
-    const featuredRequest = initialFeatured.length > 0
+    // With a region selected, hero/rails switch to that country's
+    // catalogue (TMDB trending endpoints have no origin filter, so
+    // discover-by-origin-country substitutes for them).
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const featuredRequest = initialFeatured.length > 0 && !region
       ? Promise.resolve()
-      : fetchHighlightMovies('featured')
+      : (region
+          ? fetchDiscoverMovies(
+              `https://api.themoviedb.org/3/discover/movie?with_origin_country=${region}&sort_by=popularity.desc&vote_count.gte=100&page=1`,
+            ).then((result) => result.results ?? [])
+          : fetchHighlightMovies('featured'))
           .then((items) => {
             setFeatured(items);
             setLoading(false);
@@ -54,10 +62,25 @@ export function HomeView({ initialFeatured }: { initialFeatured: Movie[] }) {
             setLoading(false);
           });
 
-    void fetchHighlightMovies('popular').then(setPopular).catch(() => undefined);
-    void fetchHighlightMovies('new').then(setNowPlaying).catch(() => undefined);
-    void fetchNewShows().then(setShows).catch(() => undefined);
-    void fetchOnTheAirShows().then(setOnTheAir).catch(() => undefined);
+    if (region) {
+      void fetchDiscoverMovies(
+        `https://api.themoviedb.org/3/discover/movie?with_origin_country=${region}&sort_by=popularity.desc&vote_count.gte=50&page=1`,
+      ).then((result) => setPopular(result.results ?? [])).catch(() => undefined);
+      void fetchDiscoverMovies(
+        `https://api.themoviedb.org/3/discover/movie?with_origin_country=${region}&primary_release_date.lte=${todayIso}&sort_by=primary_release_date.desc&vote_count.gte=20&page=1`,
+      ).then((result) => setNowPlaying(result.results ?? [])).catch(() => undefined);
+      void fetchDiscoverShows(
+        `https://api.themoviedb.org/3/discover/tv?with_origin_country=${region}&sort_by=popularity.desc&vote_count.gte=30&page=1`,
+      ).then((result) => setShows(result.results ?? [])).catch(() => undefined);
+      void fetchDiscoverShows(
+        `https://api.themoviedb.org/3/discover/tv?with_origin_country=${region}&with_status=0&sort_by=first_air_date.desc&vote_count.gte=30&page=1`,
+      ).then((result) => setOnTheAir(result.results ?? [])).catch(() => undefined);
+    } else {
+      void fetchHighlightMovies('popular').then(setPopular).catch(() => undefined);
+      void fetchHighlightMovies('new').then(setNowPlaying).catch(() => undefined);
+      void fetchNewShows().then(setShows).catch(() => undefined);
+      void fetchOnTheAirShows().then(setOnTheAir).catch(() => undefined);
+    }
     void fetchTopActors().then((result) => setActors(result.results ?? [])).catch(() => undefined);
     void fetchDiscoverMovies(
       `https://api.themoviedb.org/3/discover/movie?sort_by=vote_average.desc&vote_count.gte=1500&page=1${region ? `&with_origin_country=${region}` : ''}`
