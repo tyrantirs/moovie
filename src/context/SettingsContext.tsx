@@ -43,6 +43,7 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
           ...DEFAULT_SETTINGS,
           ...res.settings,
           animeSource: res.settings.animeSource === 'tmdb' ? 'tmdb' : 'anilist',
+          region: typeof res.settings.region === 'string' && /^[A-Z]{2}$/.test(res.settings.region) ? res.settings.region : '',
           playback: {
             ...DEFAULT_SETTINGS.playback,
             ...res.settings.playback,

@@ -246,6 +246,8 @@ export interface WatchTogetherSettings {
 export interface AppSettings {
   theme: ThemeId;
   animeSource: AnimeSource;
+  /** ISO 3166-1 alpha-2 country code for catalogue filtering; '' = Global. */
+  region: string;
   watchTogether: WatchTogetherSettings;
   playback: PlaybackSettings;
   subtitles: SubtitleSettings;
@@ -259,6 +261,7 @@ export const DEFAULT_SOURCE_PRIORITY = movieServers.map((s) => s.name);
 export const DEFAULT_SETTINGS: AppSettings = {
   theme: 'signature',
   animeSource: 'anilist',
+  region: '',
   watchTogether: {
     syncEnabled: true,
     toleranceSec: 1.5,
@@ -305,6 +308,7 @@ export function loadSettings(): AppSettings {
   return {
     theme: saved.theme || DEFAULT_SETTINGS.theme,
     animeSource: saved.animeSource === 'tmdb' ? 'tmdb' : 'anilist',
+    region: typeof saved.region === 'string' && /^[A-Z]{2}$/.test(saved.region) ? saved.region : '',
     playback: {
       ...DEFAULT_SETTINGS.playback,
       ...(saved.playback || {}),

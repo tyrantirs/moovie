@@ -8,6 +8,7 @@ import { FilterPanel, type DiscoverFilters } from '@/components/discover/FilterP
 import { Button, Skeleton } from '@/components/primitives';
 import { ErrorState } from '@/components/feedback/ErrorState';
 import { fetchDiscoverMovies } from '@/lib/api/movies';
+import { useSettings } from '@/context/SettingsContext';
 import { fetchDiscoverShows } from '@/lib/api/tv';
 import { getGenres, primeGenres } from '@/lib/genres';
 import type { Genre, Movie, TVShowType } from '@/types/tmdb';
@@ -28,6 +29,8 @@ type AnimeTab = 'series' | 'movies';
 type AnimeItem = TVShowType | Movie;
 
 export function AnimeTmdbView() {
+  const { settings } = useSettings();
+  const region = settings.region;
   const [tab, setTab] = useState<AnimeTab>('series');
   const [filters, setFilters] = useState<DiscoverFilters>(INITIAL_FILTERS);
   const [page, setPage] = useState(1);
@@ -66,9 +69,16 @@ export function AnimeTmdbView() {
         page: String(page),
         sort_by: filters.sortBy,
         with_genres: forcedGenres.join(','),
-        with_original_language: filters.language || 'ja',
         without_genres: '10762',
       });
+      // Region takes precedence over the Japanese default in TMDB mode.
+      if (region && region !== 'JP') {
+        base.set('with_origin_country', region);
+        if (filters.language && filters.language !== 'ja') base.set('with_original_language', filters.language);
+      } else {
+        base.set('with_original_language', filters.language || 'ja');
+        if (region) base.set('with_origin_country', region);
+      }
       if (filters.minRating > 0) base.set('vote_average.gte', String(filters.minRating));
 
       if (tab === 'series') {
@@ -98,7 +108,7 @@ export function AnimeTmdbView() {
     } finally {
       setLoading(false);
     }
-  }, [filters, page, tab]);
+  }, [filters, page, region, tab]);
 
   useEffect(() => {
     const t = window.setTimeout(load, 220);

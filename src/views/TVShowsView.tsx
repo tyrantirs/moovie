@@ -8,6 +8,7 @@ import { FilterPanel, type DiscoverFilters } from '@/components/discover/FilterP
 import { Button, Skeleton } from '@/components/primitives';
 import { ErrorState } from '@/components/feedback/ErrorState';
 import { fetchDiscoverShows } from '@/lib/api/tv';
+import { useSettings } from '@/context/SettingsContext';
 import { getGenres, primeGenres } from '@/lib/genres';
 import type { Genre, TVShowType } from '@/types/tmdb';
 
@@ -15,6 +16,8 @@ const YEAR_BOUNDS: [number, number] = [1960, new Date().getFullYear() + 2];
 const INITIAL_FILTERS: DiscoverFilters = { genres: [], yearRange: YEAR_BOUNDS, minRating: 0, runtimeBand: 'any', language: '', sortBy: 'popularity.desc' };
 
 export function TVShowsView() {
+  const { settings } = useSettings();
+  const region = settings.region;
   const [listMode, setListMode] = useState<'catalogue' | 'trending' | 'airing-week'>('catalogue');
   const [routeReady, setRouteReady] = useState(false);
   const [filters, setFilters] = useState<DiscoverFilters>(INITIAL_FILTERS);
@@ -55,6 +58,7 @@ export function TVShowsView() {
       if (filters.genres.length) params.set('with_genres', filters.genres.join(','));
       if (filters.minRating > 0) params.set('vote_average.gte', String(filters.minRating));
       if (filters.language) params.set('with_original_language', filters.language);
+      if (region) params.set('with_origin_country', region);
       params.set('first_air_date.gte', `${filters.yearRange[0]}-01-01`);
       params.set('first_air_date.lte', `${filters.yearRange[1]}-12-31`);
       if (filters.runtimeBand === 'short') params.set('with_runtime.lte', '29');
@@ -71,7 +75,7 @@ export function TVShowsView() {
     } finally {
       setLoading(false);
     }
-  }, [filters, listMode, page, routeReady]);
+  }, [filters, listMode, page, region, routeReady]);
 
   useEffect(() => {
     const t = window.setTimeout(load, 220);

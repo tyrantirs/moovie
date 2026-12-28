@@ -289,6 +289,33 @@ export function SettingsView() {
             <>
             <div className="settings-section">
               <div className="settings-section__head">
+                <h2>Region</h2>
+                <p>Filter the Movies, Shows and TMDB Anime catalogues to titles from one country. Global shows everything. (AniList anime stays Japanese.)</p>
+              </div>
+              <div className="settings-list">
+                <div className="settings-row">
+                  <div className="settings-row__info">
+                    <h3>Country</h3>
+                  </div>
+                  <select
+                    className="settings-select"
+                    value={settings.region}
+                    onChange={(e) =>
+                      updateSettings((prev) => ({ ...prev, region: e.target.value }))
+                    }
+                    aria-label="Region"
+                  >
+                    <option value="">Global (all countries)</option>
+                    {countryOptions().map((c) => (
+                      <option key={c.code} value={c.code}>{c.label}</option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <div className="settings-section">
+              <div className="settings-section__head">
                 <h2>Playback</h2>
                 <p>Control how videos play by default.</p>
               </div>
@@ -923,6 +950,30 @@ export function SettingsView() {
       <SiteFooter />
     </>
   );
+}
+
+const FALLBACK_COUNTRY_CODES = [
+  'US', 'IN', 'GB', 'CA', 'AU', 'DE', 'FR', 'JP', 'KR', 'CN', 'BR', 'MX', 'ES',
+  'IT', 'RU', 'ZA', 'NG', 'KE', 'EG', 'AR', 'TR', 'PL', 'NL', 'SE', 'NO', 'DK',
+  'FI', 'ID', 'PH', 'TH', 'VN', 'MY', 'SG', 'PK', 'BD', 'LK', 'NP', 'NZ', 'IE',
+  'PT', 'GR', 'CZ', 'HU', 'RO', 'UA', 'IL', 'SA', 'AE', 'QA', 'NZ',
+];
+
+let cachedCountryOptions: Array<{ code: string; label: string }> | null = null;
+function countryOptions(): Array<{ code: string; label: string }> {
+  if (cachedCountryOptions) return cachedCountryOptions;
+  let codes: string[] = [];
+  try {
+    codes = (Intl as unknown as { supportedValuesOf?: (key: string) => string[] }).supportedValuesOf?.('region') ?? [];
+  } catch {
+    codes = [];
+  }
+  if (!codes.length) codes = [...new Set(FALLBACK_COUNTRY_CODES)];
+  const display = new Intl.DisplayNames(['en'], { type: 'region' });
+  cachedCountryOptions = codes
+    .map((code) => ({ code, label: display.of(code) || code }))
+    .sort((a, b) => a.label.localeCompare(b.label));
+  return cachedCountryOptions;
 }
 
 function ToggleRow({

@@ -19,11 +19,14 @@ import { fetchDiscoverMovies } from '@/lib/api/movies';
 import { fetchNewShows, fetchOnTheAirShows } from '@/lib/api/tv';
 import { fetchTopActors } from '@/lib/api/actors';
 import { primeGenres } from '@/lib/genres';
+import { useSettings } from '@/context/SettingsContext';
 import type { Actor, Movie, TVShowType } from '@/types/tmdb';
 
 const IMAGE_BASE = process.env.NEXT_PUBLIC_IMAGE_BASE_URL || 'https://image.tmdb.org/t/p/';
 
 export function HomeView({ initialFeatured }: { initialFeatured: Movie[] }) {
+  const { settings } = useSettings();
+  const region = settings.region;
   const [loading, setLoading] = useState(initialFeatured.length === 0);
   const [error, setError] = useState(false);
   const [featured, setFeatured] = useState<Movie[]>(initialFeatured);
@@ -57,10 +60,10 @@ export function HomeView({ initialFeatured }: { initialFeatured: Movie[] }) {
     void fetchOnTheAirShows().then(setOnTheAir).catch(() => undefined);
     void fetchTopActors().then((result) => setActors(result.results ?? [])).catch(() => undefined);
     void fetchDiscoverMovies(
-      'https://api.themoviedb.org/3/discover/movie?sort_by=vote_average.desc&vote_count.gte=1500&page=1'
+      `https://api.themoviedb.org/3/discover/movie?sort_by=vote_average.desc&vote_count.gte=1500&page=1${region ? `&with_origin_country=${region}` : ''}`
     ).then((result) => setTopRated(result.results ?? [])).catch(() => undefined);
     await featuredRequest;
-  }, [initialFeatured]);
+  }, [initialFeatured, region]);
 
   useEffect(() => {
     loadAll();
