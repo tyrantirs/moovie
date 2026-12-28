@@ -36,10 +36,10 @@ const ACTION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const SOFT_WINDOW_MS = 10 * 60 * 1000;
 const SOFT_BLOCK_MS = 60 * 60 * 1000; // temporary blocks: 1h (never lock out end users)
 
-const STRICT_KINDS = new Set(['watch', 'watch-subtitle', 'luffy-resolve', 'rayquaza-resolve', 'introdb', 'vumeto']);
+const STRICT_KINDS = new Set(['watch', 'watch-subtitle', 'luffy-resolve', 'rayquaza-resolve', 'introdb', 'anime-resolve', 'vumeto']);
 const RESOLVE_KINDS = new Set(['luffy-resolve', 'rayquaza-resolve']);
-const SEGMENT_KINDS = new Set(['luffy-proxy', 'rayquaza-proxy']);
-const ALL_KINDS = new Set([...STRICT_KINDS, ...SEGMENT_KINDS, 'edge', 'auth', 'ws', 'sshd-ban', 'api', 'admin-unlock']);
+const SEGMENT_KINDS = new Set(['luffy-proxy', 'rayquaza-proxy', 'stream-proxy']);
+const ALL_KINDS = new Set([...STRICT_KINDS, ...SEGMENT_KINDS, 'edge', 'auth', 'ws', 'sshd-ban', 'api', 'admin-unlock', 'anime-resolve', 'stream-proxy']);
 const AUTO_BLOCK_HOURS = 24;
 // Owner directive (Dec 2026): NO automatic IP bans. Detections warn in
 // Discord and the offending requests are refused at the app layer, but

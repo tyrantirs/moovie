@@ -34,7 +34,7 @@ import {
   getStreamAssetBaseUrls,
   type ThumbnailCue,
 } from '@/lib/streamVtt';
-import { fetchPartnerStream, fetchRayquazaStream, type PartnerStreamResponse, type StreamSubtitleTrack } from '@/lib/stream';
+import { fetchAnimeStream, fetchPartnerStream, fetchRayquazaStream, type AnimeServerId, type PartnerStreamResponse, type StreamSubtitleTrack } from '@/lib/stream';
 import type { PlayerControlId, SubtitleSettings } from '@/lib/settings';
 import type { Episode, TVShowDetails } from '@/types/tmdb';
 
@@ -45,7 +45,8 @@ export interface MooviePlayerProps {
   mediaId: string | number;
   imdbId?: string;
   mediaType?: 'movie' | 'tv';
-  preferredServer?: 'arceus' | 'giratina';
+  preferredServer?: 'arceus' | 'giratina' | 'rayquaza' | 'dialga' | 'palkia';
+  isAnime?: boolean;
   season?: number;
   episode?: number;
   releaseYear?: string;
@@ -291,6 +292,7 @@ export function MooviePlayer({
   imdbId,
   mediaType = 'movie',
   preferredServer = 'arceus',
+  isAnime = false,
   season = 1,
   episode = 1,
   releaseYear,
@@ -380,7 +382,8 @@ export function MooviePlayer({
   const [controlsVisible, setControlsVisible] = useState(true);
   const [seekFeedback, setSeekFeedback] = useState<string | null>(null);
   const [videoError, setVideoError] = useState(false);
-  const [activeServer, setActiveServer] = useState<'arceus' | 'giratina'>('arceus');
+  const [activeServer, setActiveServer] = useState<'arceus' | 'giratina' | 'rayquaza' | 'dialga' | 'palkia'>('arceus');
+  const [animeAudio, setAnimeAudio] = useState<'sub' | 'dub'>('sub');
   const giratinaTriedRef = useRef(false);
   const [isBuffering, setIsBuffering] = useState(false);
   const [autoplayBlocked, setAutoplayBlocked] = useState(false);
@@ -586,6 +589,10 @@ export function MooviePlayer({
     const resumeAt = getResumeTimestamp(mediaId, mediaType, season, episode);
 
     async function loadStream() {
+      if (preferredServer === 'rayquaza' || preferredServer === 'dialga' || preferredServer === 'palkia') {
+        await loadAnimeServer(preferredServer);
+        return;
+      }
       if (preferredServer === 'giratina') {
         giratinaTriedRef.current = true;
         const giratina = await fetchRayquazaStream(mediaId, mediaType, season, episode);
@@ -813,6 +820,50 @@ export function MooviePlayer({
       controller.abort();
     };
   }, [assetBaseUrls]);
+
+  const loadAnimeServer = async (server: AnimeServerId, audioOverride?: 'sub' | 'dub') => {
+    const audio = audioOverride ?? animeAudio;
+    setActiveServer(server);
+    setVideoError(false);
+    setResolving(true);
+    setVaultMessage(null);
+    const absoluteEpisode =
+      seasons
+        .filter((s) => s.season_number > 0 && s.season_number < season)
+        .reduce((sum, s) => sum + (s.episode_count || 0), 0) + episode;
+    try {
+      const { data } = await fetchAnimeStream(server, {
+        tmdbId: mediaId,
+        title,
+        type: mediaType,
+        season,
+        episode,
+        absoluteEpisode,
+        audio,
+      });
+      setStreamInfo(data);
+      if (data?.success && data.streamUrl) {
+        setStreamUrl(data.streamUrl);
+        setIsBuffering(true);
+        setQualityOptions([]);
+        setActiveQualityLabel(data.quality || 'Auto');
+        setSubtitleTracks(data.subtitles || []);
+        setAssetBaseUrls(getStreamAssetBaseUrls(data.streamUrl, []));
+        setStreamKey((key) => key + 1);
+        if (audio === 'dub' && data.hasDub === false) {
+          addToast('English dub unavailable on this server — showing Sub.', 'info');
+        }
+      } else {
+        setVaultMessage(data?.error || 'This server has no stream for this title.');
+        setVideoError(true);
+      }
+    } catch {
+      setVaultMessage('This server could not load this title.');
+      setVideoError(true);
+    } finally {
+      setResolving(false);
+    }
+  };
 
   const reloadArceus = async () => {
     setActiveServer('arceus');
@@ -1875,7 +1926,7 @@ export function MooviePlayer({
 
           {settingsView === 'main' && <>
             <nav className="moovie-player__settings-menu" aria-label="Player settings sections">
-              <button type="button" onClick={() => setSettingsView('server')}><span>Server</span><span>{activeServer === 'giratina' ? 'Giratina' : 'Arceus'} <b>›</b></span></button>
+              <button type="button" onClick={() => setSettingsView('server')}><span>Server</span><span>{({ arceus: 'Arceus', giratina: 'Giratina', rayquaza: 'Rayquaza', dialga: 'Dialga', palkia: 'Palkia' } as const)[activeServer]} <b>›</b></span></button>
               {qualityOptions.length > 0 && <button type="button" onClick={() => setSettingsView('quality')}><span>Quality</span><span>{activeQualityLabel || 'Auto'} <b>›</b></span></button>}
               <button type="button" onClick={() => setSettingsView('subtitles')}><span>Subtitles</span><span>{subtitlesOn ? (allSubtitleTracks.find((sub) => sub.url === activeSubUrl)?.label || 'On') : 'Off'} <b>›</b></span></button>
               <button type="button" onClick={() => setSettingsView('audio')}><span>Audio</span><span>{audioTrackOptions.find((track) => track.id === activeAudioTrack)?.label || streamInfo?.audioLanguage || 'Unknown'} <b>›</b></span></button>
@@ -1986,7 +2037,54 @@ export function MooviePlayer({
                 Arceus
               </button>
               <button type="button" className={`moovie-player__pill ${activeServer === 'giratina' ? 'is-active' : ''}`} onClick={() => { setVideoError(false); setResolving(true); void fetchRayquazaStream(mediaId, mediaType, season, episode).then(({ data }) => { setStreamInfo(data); if (data?.success && data.streamUrl) { setActiveServer('giratina'); setStreamUrl(data.streamUrl); setIsBuffering(true); setSubtitleTracks(data.subtitles || []); setStreamKey((key) => key + 1); } else setVideoError(true); }).finally(() => setResolving(false)); }}>Giratina</button>
+              {isAnime && <>
+                <button
+                  type="button"
+                  className={`moovie-player__pill ${activeServer === 'rayquaza' ? 'is-active' : ''}`}
+                  onClick={() => void loadAnimeServer('rayquaza')}
+                >
+                  Rayquaza
+                </button>
+                <button
+                  type="button"
+                  className={`moovie-player__pill ${activeServer === 'dialga' ? 'is-active' : ''}`}
+                  onClick={() => void loadAnimeServer('dialga')}
+                >
+                  Dialga
+                </button>
+                <button
+                  type="button"
+                  className={`moovie-player__pill ${activeServer === 'palkia' ? 'is-active' : ''}`}
+                  onClick={() => void loadAnimeServer('palkia')}
+                >
+                  Palkia
+                </button>
+              </>}
             </div>
+            {isAnime && (
+              <div className="moovie-player__popover-pills" role="group" aria-label="Audio language">
+                <button
+                  type="button"
+                  className={`moovie-player__pill ${animeAudio === 'sub' ? 'is-active' : ''}`}
+                  onClick={() => {
+                    setAnimeAudio('sub');
+                    if (activeServer === 'rayquaza' || activeServer === 'dialga' || activeServer === 'palkia') void loadAnimeServer(activeServer, 'sub');
+                  }}
+                >
+                  Sub
+                </button>
+                <button
+                  type="button"
+                  className={`moovie-player__pill ${animeAudio === 'dub' ? 'is-active' : ''}`}
+                  onClick={() => {
+                    setAnimeAudio('dub');
+                    if (activeServer === 'rayquaza' || activeServer === 'dialga' || activeServer === 'palkia') void loadAnimeServer(activeServer, 'dub');
+                  }}
+                >
+                  Dub
+                </button>
+              </div>
+            )}
           </div>}
 
           {settingsView === 'quality' && qualityOptions.length > 0 && (

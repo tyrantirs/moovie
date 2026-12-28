@@ -17,10 +17,12 @@ export type ShieldKind =
   | 'rayquaza-proxy'
   | 'introdb'
   | 'anilist'
+  | 'anime-resolve'
+  | 'stream-proxy'
   | 'vumeto';
 
-const STRICT_KINDS = new Set<ShieldKind>(['watch', 'watch-subtitle', 'luffy-resolve', 'rayquaza-resolve', 'introdb', 'anilist', 'vumeto']);
-const SEGMENT_KINDS = new Set<ShieldKind>(['luffy-proxy', 'rayquaza-proxy']);
+const STRICT_KINDS = new Set<ShieldKind>(['watch', 'watch-subtitle', 'luffy-resolve', 'rayquaza-resolve', 'introdb', 'anilist', 'anime-resolve', 'vumeto']);
+const SEGMENT_KINDS = new Set<ShieldKind>(['luffy-proxy', 'rayquaza-proxy', 'stream-proxy']);
 const JSON_KINDS = new Set<ShieldKind>(['watch', 'watch-subtitle', 'luffy-resolve', 'rayquaza-resolve', 'introdb', 'vumeto']);
 
 const BOT_UA = /(curl|wget|python-requests|python-httpx|httpx|go-http-client|java\/|okhttp|scrapy|sqlmap|nikto|nmap|masscan|zgrab|hydra|gobuster|ffuf|feroxbuster|dirbuster|burpsuite|postman|insomnia|axios\/|node-fetch|undici|libwww-perl|httpclient|headlesschrome|headlesschromium|phantomjs|lightpanda|crawler|spider|\bbot\b)/i;

@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { SiteHeader } from '@/components/navigation/SiteHeader';
 import { StreamFrame } from '@/components/player/StreamFrame';
 import { WatchSuggestions, type WatchSuggestionItem } from '@/components/player/WatchSuggestions';
-import { PlayerSourceControls, type EmbedPlayerProvider } from '@/components/player/PlayerSourceControls';
+import { PlayerSourceControls, type DirectPlayerServer, type EmbedPlayerProvider } from '@/components/player/PlayerSourceControls';
 import { EpisodeNavigator } from '@/components/player/EpisodeNavigator';
 import { CommentsSection } from '@/components/player/CommentsSection';
 import { ArrowLeftLongIcon } from '@/components/svg/Icons';
@@ -48,7 +48,7 @@ export function StreamTVShowView({
   const [episodesSeason, setEpisodesSeason] = useState(season);
   const [serverIndex, setServerIndex] = useState(0);
   const [sourceMode, setSourceMode] = useState<'direct' | 'embed'>('direct');
-  const [directServer, setDirectServer] = useState<'arceus' | 'giratina'>('arceus');
+  const [directServer, setDirectServer] = useState<DirectPlayerServer>('arceus');
   const [embedProvider, setEmbedProvider] = useState<EmbedPlayerProvider>('vidgold');
   const [loading, setLoading] = useState(true);
   const [loadingEps, setLoadingEps] = useState(false);
@@ -276,6 +276,7 @@ export function StreamTVShowView({
                     imdbId={show.external_ids?.imdb_id || undefined}
                     mediaType="tv"
                     preferredServer={directServer}
+                    isAnime={show.original_language === 'ja' && show.genres.some((g) => g.id === 16)}
                     season={activeSeason}
                     episode={activeEpisode}
                     backHref={`/tv-show/${id}`}
@@ -297,7 +298,7 @@ export function StreamTVShowView({
                     <iframe className="stream-frame__external-iframe" src={externalEmbedUrl} title={`${show.name} S${activeSeason}E${activeEpisode} on ${embedProvider === 'vidgold' ? 'Vidgold' : embedProvider === 'vidrift' ? 'Vidrift' : 'VidMario'}`} allow="autoplay *; fullscreen *; encrypted-media *; picture-in-picture *" allowFullScreen referrerPolicy="strict-origin-when-cross-origin" />
                   </div>
                 )}
-                <PlayerSourceControls mode={sourceMode} directServer={directServer} embedProvider={embedProvider} onModeChange={setSourceMode} onDirectServerChange={setDirectServer} onEmbedProviderChange={setEmbedProvider} />
+                <PlayerSourceControls mode={sourceMode} directServer={directServer} embedProvider={embedProvider} onModeChange={setSourceMode} onDirectServerChange={setDirectServer} onEmbedProviderChange={setEmbedProvider} showAnimeServers={show.original_language === 'ja' && show.genres.some((g) => g.id === 16)} />
                 <div className="stream-page__episode-mobile">
                   <EpisodeNavigator
                     seasons={show.seasons}

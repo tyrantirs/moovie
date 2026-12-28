@@ -193,6 +193,9 @@ export interface PartnerStreamResponse {
   qualitySources?: StreamQualitySource[];
   audioLanguage?: string;
   hasDub?: boolean;
+  audioType?: string;
+  intro?: { start: number; end: number } | null;
+  outro?: { start: number; end: number } | null;
   subtitles?: StreamSubtitleTrack[];
   thumbnail?: string;
   error?: string;
@@ -302,6 +305,49 @@ export async function fetchRayquazaStream(
   try {
     const lightspeedOrigin = 'https://lightspeed.moovie.fun';
     const response = await fetch(`${lightspeedOrigin}/resolve?${params}`, { cache: 'no-store', headers: { Accept: 'application/json' } });
+    const data = await response.json().catch(() => null) as PartnerStreamResponse | null;
+    return { data, status: response.status };
+  } catch {
+    return { data: null, status: 0 };
+  }
+}
+
+export type AnimeServerId = 'rayquaza' | 'dialga' | 'palkia';
+
+/**
+ * Anime direct servers (Rayquaza=MegaPlay, Dialga=KAA, Palkia=ReAnime).
+ * Resolved server-side via /api/anime/resolve; the returned streamUrl is
+ * already proxied through /api/stream/proxy with provider headers attached.
+ */
+export async function fetchAnimeStream(
+  server: AnimeServerId,
+  params: {
+    tmdbId: string | number;
+    title: string;
+    type: 'movie' | 'tv';
+    season: number;
+    episode: number;
+    absoluteEpisode?: number;
+    audio: 'sub' | 'dub';
+  },
+): Promise<{ data: PartnerStreamResponse | null; status: number }> {
+  try {
+    const cleanTitle = params.title.replace(/\s+S\d+E\d+$/i, '').trim();
+    const qs = new URLSearchParams({
+      server,
+      tmdbId: String(params.tmdbId),
+      title: cleanTitle,
+      type: params.type,
+      season: String(params.season),
+      episode: String(params.episode),
+      absolute: String(params.absoluteEpisode ?? params.episode),
+      audio: params.audio,
+    });
+    const response = await fetch(`/api/anime/resolve?${qs.toString()}`, {
+      cache: 'no-store',
+      headers: { Accept: 'application/json' },
+      signal: AbortSignal.timeout(30_000),
+    });
     const data = await response.json().catch(() => null) as PartnerStreamResponse | null;
     return { data, status: response.status };
   } catch {

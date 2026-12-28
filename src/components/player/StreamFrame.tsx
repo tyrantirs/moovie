@@ -16,7 +16,8 @@ interface StreamFrameProps {
   mediaId: string | number;
   imdbId?: string;
   mediaType?: 'movie' | 'tv';
-  preferredServer?: 'arceus' | 'giratina';
+  preferredServer?: 'arceus' | 'giratina' | 'rayquaza' | 'dialga' | 'palkia';
+  isAnime?: boolean;
   season?: number;
   episode?: number;
   releaseYear?: string;
@@ -47,6 +48,7 @@ export function StreamFrame({
   imdbId,
   mediaType = 'movie',
   preferredServer = 'arceus',
+  isAnime = false,
   season = 0,
   episode = 0,
   releaseYear,
@@ -138,6 +140,7 @@ export function StreamFrame({
               imdbId={imdbId}
               mediaType={mediaType}
               preferredServer={preferredServer}
+              isAnime={isAnime}
               season={season || 1}
               episode={episode || 1}
               releaseYear={releaseYear}

@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { SiteHeader } from '@/components/navigation/SiteHeader';
 import { StreamFrame } from '@/components/player/StreamFrame';
 import { WatchSuggestions, type WatchSuggestionItem } from '@/components/player/WatchSuggestions';
-import { PlayerSourceControls, type EmbedPlayerProvider } from '@/components/player/PlayerSourceControls';
+import { PlayerSourceControls, type DirectPlayerServer, type EmbedPlayerProvider } from '@/components/player/PlayerSourceControls';
 import { CommentsSection } from '@/components/player/CommentsSection';
 import { ArrowLeftLongIcon } from '@/components/svg/Icons';
 import { Skeleton } from '@/components/primitives';
@@ -33,7 +33,7 @@ export function StreamMovieView({ id }: { id: string }) {
   const [movie, setMovie] = useState<MovieDetails | null>(null);
   const [serverIndex, setServerIndex] = useState(0);
   const [sourceMode, setSourceMode] = useState<'direct' | 'embed'>('direct');
-  const [directServer, setDirectServer] = useState<'arceus' | 'giratina'>('arceus');
+  const [directServer, setDirectServer] = useState<DirectPlayerServer>('arceus');
   const [embedProvider, setEmbedProvider] = useState<EmbedPlayerProvider>('vidgold');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(false);
@@ -174,6 +174,7 @@ export function StreamMovieView({ id }: { id: string }) {
                     imdbId={movie.imdb_id}
                     mediaType="movie"
                     preferredServer={directServer}
+                    isAnime={movie.original_language === 'ja' && movie.genres.some((g) => g.id === 16)}
                     releaseYear={movie.release_date?.slice(0, 4)}
                     backHref={`/movie/${id}`}
                     onUnavailable={() => {
@@ -187,7 +188,7 @@ export function StreamMovieView({ id }: { id: string }) {
                     <iframe className="stream-frame__external-iframe" src={externalEmbedUrl} title={`${movie.title} on ${embedProvider === 'vidgold' ? 'Vidgold' : embedProvider === 'vidrift' ? 'Vidrift' : 'VidMario'}`} allow="autoplay *; fullscreen *; encrypted-media *; picture-in-picture *" allowFullScreen referrerPolicy="strict-origin-when-cross-origin" />
                   </div>
                 )}
-                <PlayerSourceControls mode={sourceMode} directServer={directServer} embedProvider={embedProvider} onModeChange={setSourceMode} onDirectServerChange={setDirectServer} onEmbedProviderChange={setEmbedProvider} />
+                <PlayerSourceControls mode={sourceMode} directServer={directServer} embedProvider={embedProvider} onModeChange={setSourceMode} onDirectServerChange={setDirectServer} onEmbedProviderChange={setEmbedProvider} showAnimeServers={movie.original_language === 'ja' && movie.genres.some((g) => g.id === 16)} />
               </div>
               <WatchSuggestions items={suggestions} hasMore={suggestionsHasMore} loadingMore={suggestionsLoading} onLoadMore={loadMoreSuggestions} />
             </div>
