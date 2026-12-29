@@ -588,6 +588,41 @@ function removeVoicePeer(ws) {
   broadcastVoiceEvent(roomId, { type: 'voice_peer_left', peerId });
 }
 
+// If the host disconnects while guests remain, the longest-connected
+// member automatically becomes the new host. Called after a short
+// grace period so a brief reconnect doesn't lose hosting.
+function maybePromoteConnectedHost(roomId) {
+  const target = String(roomId || '').toUpperCase();
+  if (!target) return;
+  const room = db.prepare('SELECT * FROM wt_rooms WHERE UPPER(id) = UPPER(?)').get(target);
+  if (!room?.host_user_id) return;
+  const clients = [...wss.clients].filter((client) => client.readyState === 1 && client.roomId === target && client.userId);
+  if (!clients.length) return;
+  if (clients.some((client) => client.userId === room.host_user_id)) return;
+  const byUser = new Map();
+  for (const client of clients) {
+    if (!byUser.has(client.userId)) byUser.set(client.userId, client.connectedAt || Date.now());
+  }
+  const promotedId = [...byUser.entries()].sort((a, b) => a[1] - b[1])[0][0];
+  const promotedName = db.prepare('SELECT username FROM users WHERE id = ?').get(promotedId)?.username || 'Guest';
+  db.prepare('UPDATE wt_rooms SET host_user_id = ?, host_name = ?, updated_at = ? WHERE id = ?')
+    .run(promotedId, promotedName, new Date().toISOString(), room.id);
+  const updated = mapRoom(db.prepare('SELECT * FROM wt_rooms WHERE id = ?').get(room.id));
+  broadcastRoomEvent(target, { type: 'host_changed', roomId: target, room: updated });
+  const message = {
+    id: `msg_${crypto.randomUUID()}`,
+    roomId: target,
+    sender: 'System',
+    senderRole: 'system',
+    text: `${promotedName} is now the host.`,
+    timestamp: new Date().toISOString(),
+  };
+  db.prepare('INSERT INTO wt_messages (id, room_id, sender, sender_role, text, timestamp) VALUES (?, ?, ?, ?, ?, ?)')
+    .run(message.id, message.roomId, message.sender, message.senderRole, message.text, message.timestamp);
+  broadcastRoomEvent(target, { type: 'message_added', message });
+  broadcastPresence(target);
+}
+
 wss.on('connection', (ws, req) => {
   try {
     const wsIp = shieldClientIp(req);
@@ -665,7 +700,12 @@ wss.on('connection', (ws, req) => {
   });
   ws.on('close', () => {
     removeVoicePeer(ws);
-    if (ws.roomId) setTimeout(() => broadcastPresence(ws.roomId), 0);
+    const closedRoomId = ws.roomId;
+    if (closedRoomId) {
+      setTimeout(() => broadcastPresence(closedRoomId), 0);
+      const timer = setTimeout(() => maybePromoteConnectedHost(closedRoomId), 3000);
+      timer.unref?.();
+    }
   });
 });
 
