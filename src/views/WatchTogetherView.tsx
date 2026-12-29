@@ -2266,6 +2266,17 @@ export function WatchTogetherView() {
           </div>
         ) : (
           <div className="container-lm wt-lobby">
+            <section className="wt-lobby__features" aria-label="Watch Together features">
+              <h2>Watch Together</h2>
+              <ul>
+                <li>Watch together in rooms with anyone, via link or code.</li>
+                <li>Movies/shows stay in sync for everyone — or turn sync off for yourself.</li>
+                <li>Chat with emoji and @mentions while watching.</li>
+                <li>Ask the @bot for suggestions — click a poster to change the movie.</li>
+                <li>Also play YouTube, Shorts, TorBox, and your own links (HLS, Drive, files).</li>
+              </ul>
+            </section>
+
             {!user && <header className="wt-lobby__head">
                 <Button variant="primary" size="md" to="/sign-in?redirect=%2Fwatch-together">Sign in to join</Button>
             </header>}
