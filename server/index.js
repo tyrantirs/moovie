@@ -171,6 +171,32 @@ db.exec(`
   );
 `);
 
+db.exec(`
+  CREATE TABLE IF NOT EXISTS youtube_keys (
+    slot INTEGER PRIMARY KEY,
+    api_key TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'ready',
+    cooldown_until TEXT,
+    last_error TEXT,
+    failures INTEGER NOT NULL DEFAULT 0,
+    uses INTEGER NOT NULL DEFAULT 0,
+    last_used_at TEXT,
+    updated_at TEXT NOT NULL DEFAULT ''
+  );
+`);
+
+// YouTube key pool: seed slots, migrate legacy YOUTUBE_API_KEY env (fresh table only).
+{
+  const seedSlot = db.prepare('INSERT OR IGNORE INTO youtube_keys (slot, api_key, status, updated_at) VALUES (?, ?, ?, ?)');
+  for (let slot = 1; slot <= 10; slot += 1) seedSlot.run(slot, '', 'ready', '');
+  const untouched = db.prepare("SELECT COUNT(*) AS n FROM youtube_keys WHERE updated_at != ''").get().n === 0;
+  const envKey = (process.env.YOUTUBE_API_KEY || '').trim();
+  if (untouched && envKey) {
+    db.prepare("UPDATE youtube_keys SET api_key = ?, status = 'ready', updated_at = ? WHERE slot = 1")
+      .run(envKey, new Date().toISOString());
+  }
+}
+
 const commentColumns = db.prepare('PRAGMA table_info(comments)').all().map((column) => column.name);
 if (!commentColumns.includes('reply_count')) db.exec('ALTER TABLE comments ADD COLUMN reply_count INTEGER NOT NULL DEFAULT 0');
 db.exec(`
@@ -762,6 +788,62 @@ app.post('/api/admin/groq-keys/:slot/test', requireAdmin, async (req, res) => {
   }
   const updated = db.prepare('SELECT * FROM groq_keys WHERE slot = ?').get(slot);
   return res.status(502).json({ ok: false, key: publicGroqSlot(updated), error: detail || `Groq returned ${response.status}` });
+});
+
+
+app.get('/api/admin/youtube-keys', requireAdmin, (_req, res) => {
+  res.json({ keys: loadYoutubeKeyRows().map(publicYoutubeSlot) });
+});
+
+app.put('/api/admin/youtube-keys/:slot', requireAdmin, (req, res) => {
+  const slot = Number(req.params.slot);
+  if (!Number.isInteger(slot) || slot < 1 || slot > YOUTUBE_SLOT_COUNT) return res.status(400).json({ error: 'Slot must be between 1 and 10.' });
+  const apiKey = String(req.body?.apiKey || '').trim();
+  if (!apiKey || /\s/.test(apiKey) || apiKey.length < 10 || apiKey.length > 200) {
+    return res.status(400).json({ error: 'Paste a valid YouTube API key.' });
+  }
+  db.prepare("UPDATE youtube_keys SET api_key = ?, status = 'ready', cooldown_until = NULL, last_error = NULL, failures = 0, updated_at = ? WHERE slot = ?")
+    .run(apiKey, new Date().toISOString(), slot);
+  const row = db.prepare('SELECT * FROM youtube_keys WHERE slot = ?').get(slot);
+  res.json({ key: publicYoutubeSlot(row) });
+});
+
+app.delete('/api/admin/youtube-keys/:slot', requireAdmin, (req, res) => {
+  const slot = Number(req.params.slot);
+  if (!Number.isInteger(slot) || slot < 1 || slot > YOUTUBE_SLOT_COUNT) return res.status(400).json({ error: 'Slot must be between 1 and 10.' });
+  db.prepare("UPDATE youtube_keys SET api_key = '', status = 'ready', cooldown_until = NULL, last_error = NULL, failures = 0, updated_at = ? WHERE slot = ?")
+    .run(new Date().toISOString(), slot);
+  res.json({ keys: loadYoutubeKeyRows().map(publicYoutubeSlot) });
+});
+
+app.post('/api/admin/youtube-keys/:slot/test', requireAdmin, async (req, res) => {
+  const slot = Number(req.params.slot);
+  if (!Number.isInteger(slot) || slot < 1 || slot > YOUTUBE_SLOT_COUNT) return res.status(400).json({ error: 'Slot must be between 1 and 10.' });
+  const row = db.prepare('SELECT * FROM youtube_keys WHERE slot = ?').get(slot);
+  if (!row?.api_key) return res.status(400).json({ error: 'That slot has no key yet.' });
+  let response;
+  try {
+    response = await fetchYouTubeSearch(row.api_key, 'lofi', 1);
+  } catch {
+    return res.status(502).json({ error: 'Could not reach YouTube.' });
+  }
+  if (response.ok) {
+    markYoutubeKeySuccess(slot);
+    const updated = db.prepare('SELECT * FROM youtube_keys WHERE slot = ?').get(slot);
+    return res.json({ ok: true, key: publicYoutubeSlot(updated) });
+  }
+  const payload = await response.json().catch(() => null);
+  const reason = String(payload?.error?.errors?.[0]?.reason || '');
+  const message = String(payload?.error?.message || '');
+  if (response.status === 403 && /quota|dailyLimit|limitExceeded/i.test(`${reason} ${message}`)) {
+    markYoutubeKeyCooldown(slot, nextPacificMidnightIso(), message ? `Quota exceeded: ${message.slice(0, 120)}` : 'Quota exceeded until reset');
+  } else if (response.status === 429) {
+    markYoutubeKeyCooldown(slot, new Date(Date.now() + 3600000).toISOString(), message ? `Rate limited: ${message.slice(0, 120)}` : 'Rate limited (429)');
+  } else if (response.status === 400 || response.status === 401 || response.status === 403) {
+    markYoutubeKeyInvalid(slot, message ? `Rejected (${response.status}): ${message.slice(0, 120)}` : `Rejected (${response.status})`);
+  }
+  const updated = db.prepare('SELECT * FROM youtube_keys WHERE slot = ?').get(slot);
+  return res.status(502).json({ ok: false, key: publicYoutubeSlot(updated), error: message || `YouTube returned ${response.status}` });
 });
 
 app.get('/api/admin/shield/blocked', requireAdmin, async (_req, res) => {
@@ -1357,39 +1439,177 @@ app.post('/api/community-chat/:channel/messages', requireAuth, (req, res) => {
 });
 
 
-// YouTube search for Watch Together YouTube mode. The API key stays
-// server-side (YOUTUBE_API_KEY env); clients only see video metadata.
-app.get('/api/youtube/search', requireAuth, rateLimit({ windowMs: 60_000, max: 30 }), async (req, res) => {
-  const apiKey = process.env.YOUTUBE_API_KEY;
-  if (!apiKey) return res.status(503).json({ error: 'YouTube search is not configured yet — add a YOUTUBE_API_KEY on the server.' });
-  const q = String(req.query.q || '').trim().slice(0, 120);
-  if (!q) return res.status(400).json({ error: 'Search query required.' });
+
+// ── YouTube key pool (admin-managed slots with quota failover) ───────
+const YOUTUBE_SLOT_COUNT = 10;
+let youtubeNextSlot = 1;
+
+function loadYoutubeKeyRows() {
+  return db.prepare('SELECT * FROM youtube_keys ORDER BY slot ASC').all();
+}
+
+function hasAnyYoutubeKey() {
+  return loadYoutubeKeyRows().some((row) => row.api_key);
+}
+
+function youtubeSlotDisplayStatus(row) {
+  if (!row.api_key) return 'empty';
+  if (row.status === 'invalid') return 'invalid';
+  if (row.cooldown_until && Date.parse(row.cooldown_until) > Date.now()) return 'cooldown';
+  return 'ready';
+}
+
+function candidateYoutubeKeys() {
+  const now = Date.now();
+  return loadYoutubeKeyRows()
+    .filter((row) => row.api_key && row.status !== 'invalid' && !(row.cooldown_until && Date.parse(row.cooldown_until) > now))
+    .sort((a, b) => ((a.slot - youtubeNextSlot + YOUTUBE_SLOT_COUNT) % YOUTUBE_SLOT_COUNT) - ((b.slot - youtubeNextSlot + YOUTUBE_SLOT_COUNT) % YOUTUBE_SLOT_COUNT));
+}
+
+function markYoutubeKeySuccess(slot) {
+  const now = new Date().toISOString();
+  db.prepare("UPDATE youtube_keys SET status = 'ready', cooldown_until = NULL, last_error = NULL, failures = 0, uses = uses + 1, last_used_at = ?, updated_at = ? WHERE slot = ?")
+    .run(now, now, slot);
+  youtubeNextSlot = (slot % YOUTUBE_SLOT_COUNT) + 1;
+}
+
+function markYoutubeKeyCooldown(slot, untilIso, message) {
+  const now = new Date().toISOString();
+  db.prepare("UPDATE youtube_keys SET status = 'cooldown', cooldown_until = ?, last_error = ?, failures = failures + 1, last_used_at = ?, updated_at = ? WHERE slot = ?")
+    .run(untilIso, message, now, now, slot);
+}
+
+function markYoutubeKeyInvalid(slot, message) {
+  const now = new Date().toISOString();
+  db.prepare("UPDATE youtube_keys SET status = 'invalid', cooldown_until = NULL, last_error = ?, failures = failures + 1, last_used_at = ?, updated_at = ? WHERE slot = ?")
+    .run(message, now, now, slot);
+}
+
+// YouTube Data API quota resets at midnight Pacific Time.
+function pacificOffsetMs(utcMs) {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/Los_Angeles', hour12: false,
+    year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit',
+  }).formatToParts(new Date(utcMs));
+  const get = (type) => Number(parts.find((part) => part.type === type)?.value);
+  let hour = get('hour');
+  if (hour === 24) hour = 0;
+  const wallAsUtc = Date.UTC(get('year'), get('month') - 1, get('day'), hour, get('minute'), get('second'));
+  return wallAsUtc - Math.floor(utcMs / 1000) * 1000;
+}
+
+function nextPacificMidnightIso(now = new Date()) {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/Los_Angeles', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).formatToParts(now);
+  const get = (type) => Number(parts.find((part) => part.type === type)?.value);
+  const nextDay = new Date(Date.UTC(get('year'), get('month') - 1, get('day') + 1));
+  const desired = Date.UTC(nextDay.getUTCFullYear(), nextDay.getUTCMonth(), nextDay.getUTCDate(), 0, 0, 0);
+  let candidate = desired;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const corrected = desired - pacificOffsetMs(candidate);
+    if (corrected === candidate) break;
+    candidate = corrected;
+  }
+  return new Date(candidate).toISOString();
+}
+
+function publicYoutubeSlot(row) {
+  return {
+    slot: row.slot,
+    hasKey: Boolean(row.api_key),
+    masked: row.api_key ? `••••••••••${row.api_key.slice(-4)}` : '',
+    status: youtubeSlotDisplayStatus(row),
+    cooldownUntil: row.cooldown_until || null,
+    lastError: row.last_error || null,
+    failures: row.failures || 0,
+    uses: row.uses || 0,
+    lastUsedAt: row.last_used_at || null,
+    updatedAt: row.updated_at || null,
+  };
+}
+
+function fetchYouTubeSearch(apiKey, q, maxResults = 12) {
   const url = new URL('https://www.googleapis.com/youtube/v3/search');
   url.searchParams.set('part', 'snippet');
   url.searchParams.set('type', 'video');
   url.searchParams.set('videoEmbeddable', 'true');
-  url.searchParams.set('maxResults', '12');
+  url.searchParams.set('maxResults', String(maxResults));
   url.searchParams.set('q', q);
   url.searchParams.set('key', apiKey);
-  try {
-    const upstream = await fetch(url, { signal: AbortSignal.timeout(10000) });
-    const payload = await upstream.json().catch(() => null);
-    if (!upstream.ok) {
-      return res.status(502).json({ error: payload?.error?.message || 'YouTube search failed.' });
-    }
-    const results = (payload?.items || [])
-      .map((item) => ({
-        videoId: item?.id?.videoId,
-        title: item?.snippet?.title || '',
-        channelTitle: item?.snippet?.channelTitle || '',
-        thumbnail: item?.snippet?.thumbnails?.medium?.url || item?.snippet?.thumbnails?.default?.url || undefined,
-        publishedAt: item?.snippet?.publishedAt || undefined,
-      }))
-      .filter((video) => video.videoId);
-    res.json({ results });
-  } catch {
-    res.status(502).json({ error: 'YouTube search unavailable.' });
+  return fetch(url, { signal: AbortSignal.timeout(10000) });
+}
+
+function mapYouTubeResults(payload) {
+  return (payload?.items || [])
+    .map((item) => ({
+      videoId: item?.id?.videoId,
+      title: item?.snippet?.title || '',
+      channelTitle: item?.snippet?.channelTitle || '',
+      thumbnail: item?.snippet?.thumbnails?.medium?.url || item?.snippet?.thumbnails?.default?.url || undefined,
+      publishedAt: item?.snippet?.publishedAt || undefined,
+    }))
+    .filter((video) => video.videoId);
+}
+
+// Try keys in rotation order. Quota exhaustion (403 quotaExceeded)
+// parks the slot until the Pacific-midnight reset; rejected keys are
+// marked invalid; either way the next slot answers the search.
+async function callYouTubeWithPool(q) {
+  const rows = candidateYoutubeKeys();
+  if (!rows.length) {
+    return hasAnyYoutubeKey() ? { exhausted: true } : { notConfigured: true };
   }
+  let lastError = '';
+  for (const row of rows) {
+    let response;
+    try {
+      response = await fetchYouTubeSearch(row.api_key, q);
+    } catch {
+      continue;
+    }
+    const payload = await response.json().catch(() => null);
+    if (response.ok) {
+      markYoutubeKeySuccess(row.slot);
+      return { results: mapYouTubeResults(payload) };
+    }
+    const reason = String(payload?.error?.errors?.[0]?.reason || '');
+    const message = String(payload?.error?.message || '');
+    lastError = message;
+    if (response.status === 403 && /quota|dailyLimit|limitExceeded/i.test(`${reason} ${message}`)) {
+      markYoutubeKeyCooldown(row.slot, nextPacificMidnightIso(), message ? `Quota exceeded: ${message.slice(0, 120)}` : 'Quota exceeded until reset');
+      continue;
+    }
+    if (response.status === 429) {
+      markYoutubeKeyCooldown(row.slot, new Date(Date.now() + 3600000).toISOString(), message ? `Rate limited: ${message.slice(0, 120)}` : 'Rate limited (429)');
+      continue;
+    }
+    if (response.status === 400 || response.status === 401 || response.status === 403) {
+      markYoutubeKeyInvalid(row.slot, message ? `Rejected (${response.status}): ${message.slice(0, 120)}` : `Rejected (${response.status})`);
+      continue;
+    }
+    if (response.status >= 500) continue;
+    return { error: message || 'YouTube search failed.' };
+  }
+  return { exhausted: true, error: lastError };
+}
+
+// YouTube search for Watch Together YouTube mode. Keys stay server-side;
+// clients only see video metadata.
+// server-side (YOUTUBE_API_KEY env); clients only see video metadata.
+app.get('/api/youtube/search', requireAuth, rateLimit({ windowMs: 60_000, max: 30 }), async (req, res) => {
+  const q = String(req.query.q || '').trim().slice(0, 120);
+  if (!q) return res.status(400).json({ error: 'Search query required.' });
+  const outcome = await callYouTubeWithPool(q);
+  if (outcome.results) return res.json({ results: outcome.results });
+  if (outcome.notConfigured) {
+    return res.status(503).json({ error: 'YouTube search is not configured yet — add a YouTube key in the admin panel.' });
+  }
+  if (outcome.exhausted) {
+    return res.status(429).json({ error: 'All YouTube API keys are out of quota or busy right now — try again later.' });
+  }
+  return res.status(502).json({ error: outcome.error || 'YouTube search failed.' });
 });
 
 app.get('/api/gifs/search', rateLimit({ windowMs: 60_000, max: 30 }), async (req, res) => {

@@ -35,8 +35,9 @@ type GroqKeySlot = {
   lastUsedAt: string | null;
   updatedAt: string | null;
 };
+type YoutubeKeySlot = GroqKeySlot;
 
-function groqStatusLabel(key: GroqKeySlot): string {
+function groqStatusLabel(key: { status: string; cooldownUntil: string | null }): string {
   if (key.status === 'empty') return 'Empty';
   if (key.status === 'invalid') return 'Invalid key';
   if (key.status === 'cooldown' && key.cooldownUntil) {
@@ -79,6 +80,11 @@ export function AdminView() {
   const [groqBusy, setGroqBusy] = useState('');
   const [groqError, setGroqError] = useState('');
   const [groqNotice, setGroqNotice] = useState('');
+  const [ytKeys, setYtKeys] = useState<YoutubeKeySlot[]>([]);
+  const [ytDrafts, setYtDrafts] = useState<Record<number, string>>({});
+  const [ytBusy, setYtBusy] = useState('');
+  const [ytError, setYtError] = useState('');
+  const [ytNotice, setYtNotice] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -109,6 +115,17 @@ export function AdminView() {
     }
   }, []);
 
+  const loadYoutubeKeys = useCallback(async (adminToken: string) => {
+    try {
+      const data = await adminRequest<{ keys: YoutubeKeySlot[] }>('/api/admin/youtube-keys', adminToken);
+      setYtKeys(data.keys || []);
+      setYtError('');
+    } catch (err) {
+      setYtKeys([]);
+      setYtError(err instanceof Error ? err.message : 'Could not load YouTube keys.');
+    }
+  }, []);
+
   const loadOverview = useCallback(async (adminToken: string) => {
     try {
       const [data, memberData] = await Promise.all([
@@ -119,6 +136,7 @@ export function AdminView() {
       setUsers(memberData.users);
       void loadShield(adminToken);
       void loadGroqKeys(adminToken);
+      void loadYoutubeKeys(adminToken);
       setToken(adminToken);
       setError('');
     } catch (err) {
@@ -127,6 +145,7 @@ export function AdminView() {
       setOverview(null);
       setUsers([]);
       setGroqKeys([]);
+      setYtKeys([]);
       setError(err instanceof Error ? err.message : 'Admin session expired.');
     }
   }, []);
@@ -173,6 +192,10 @@ export function AdminView() {
     setGroqDrafts({});
     setGroqError('');
     setGroqNotice('');
+    setYtKeys([]);
+    setYtDrafts({});
+    setYtError('');
+    setYtNotice('');
     setError('');
   }
 
@@ -244,6 +267,38 @@ export function AdminView() {
       await loadGroqKeys(token);
     } finally {
       setGroqBusy('');
+    }
+  }
+
+  async function youtubeKeyAction(slot: number, action: 'save' | 'clear' | 'test') {
+    if (!token || ytBusy) return;
+    setYtBusy(`${action}:${slot}`);
+    setYtError('');
+    setYtNotice('');
+    try {
+      if (action === 'save') {
+        const apiKey = (ytDrafts[slot] || '').trim();
+        if (!apiKey) return;
+        await adminRequest(`/api/admin/youtube-keys/${slot}`, token, {
+          method: 'PUT',
+          body: JSON.stringify({ apiKey }),
+        });
+        setYtDrafts((drafts) => ({ ...drafts, [slot]: '' }));
+        setYtNotice(`YouTube key ${slot} saved — search rotates to it automatically when earlier keys run out.`);
+      } else if (action === 'clear') {
+        await adminRequest(`/api/admin/youtube-keys/${slot}`, token, { method: 'DELETE' });
+        setYtNotice(`YouTube key ${slot} removed.`);
+      } else {
+        const result = await adminRequest<{ ok: boolean }>(`/api/admin/youtube-keys/${slot}/test`, token, { method: 'POST' });
+        if (result.ok) setYtNotice(`YouTube key ${slot} works — search replied OK.`);
+      }
+      await loadYoutubeKeys(token);
+    } catch (err) {
+      setYtNotice('');
+      setYtError(err instanceof Error ? err.message : 'Key action failed.');
+      await loadYoutubeKeys(token);
+    } finally {
+      setYtBusy('');
     }
   }
 
@@ -453,6 +508,47 @@ export function AdminView() {
                         <button type="button" className="admin-member__action" disabled={Boolean(groqBusy) || !draft.trim()} onClick={() => void groqKeyAction(key.slot, 'save')}>{groqBusy === `save:${key.slot}` ? 'Saving…' : 'Save'}</button>
                         <button type="button" className="admin-member__action" disabled={Boolean(groqBusy) || !key.hasKey} onClick={() => void groqKeyAction(key.slot, 'test')}>{groqBusy === `test:${key.slot}` ? 'Testing…' : 'Test'}</button>
                         <button type="button" className="admin-member__action is-moderator" disabled={Boolean(groqBusy) || !key.hasKey} onClick={() => void groqKeyAction(key.slot, 'clear')}>{groqBusy === `clear:${key.slot}` ? 'Removing…' : 'Clear'}</button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : <p className="admin-members__empty">Key status unavailable.</p>}
+          </section>
+          <section className="admin-members admin-groq">
+            <div className="admin-members__heading">
+              <div><h2>YouTube search keys</h2><p>Up to 10 YouTube Data API keys. When one hits its daily quota, search switches to the next key automatically.</p></div>
+              <button className="admin-member__action" onClick={() => token && void loadYoutubeKeys(token)} disabled={Boolean(ytBusy)}>Refresh</button>
+            </div>
+            {ytNotice && <p className="admin-groq__notice" role="status">{ytNotice}</p>}
+            {ytError && <p className="admin-form__error" role="alert">{ytError}</p>}
+            {ytKeys.length ? (
+              <div className="admin-groq__list">
+                {ytKeys.map((key) => {
+                  const draft = ytDrafts[key.slot] || '';
+                  return (
+                    <div className="admin-member admin-groq__row" key={key.slot}>
+                      <div className="admin-member__identity">
+                        <strong>Key {key.slot}</strong>
+                        <span className={`admin-member__badge admin-groq__badge--${key.status}`}>{groqStatusLabel(key)}</span>
+                        <span className="admin-shield__mono">{key.hasKey ? key.masked : 'No key set'}</span>
+                        {key.uses > 0 && <span className="admin-shield__meta">used {key.uses}x</span>}
+                        {key.lastError && <span className="admin-shield__meta admin-shield__ua">{key.lastError}</span>}
+                      </div>
+                      <div className="admin-groq__edit">
+                        <input
+                          className="admin-groq__input"
+                          type="password"
+                          autoComplete="off"
+                          spellCheck={false}
+                          placeholder={key.hasKey ? 'Paste a new key to replace…' : 'Paste YouTube API key (AIza…)'}
+                          value={draft}
+                          onChange={(e) => setYtDrafts((drafts) => ({ ...drafts, [key.slot]: e.target.value }))}
+                          aria-label={`YouTube API key for slot ${key.slot}`}
+                        />
+                        <button type="button" className="admin-member__action" disabled={Boolean(ytBusy) || !draft.trim()} onClick={() => void youtubeKeyAction(key.slot, 'save')}>{ytBusy === `save:${key.slot}` ? 'Saving…' : 'Save'}</button>
+                        <button type="button" className="admin-member__action" disabled={Boolean(ytBusy) || !key.hasKey} onClick={() => void youtubeKeyAction(key.slot, 'test')}>{ytBusy === `test:${key.slot}` ? 'Testing…' : 'Test'}</button>
+                        <button type="button" className="admin-member__action is-moderator" disabled={Boolean(ytBusy) || !key.hasKey} onClick={() => void youtubeKeyAction(key.slot, 'clear')}>{ytBusy === `clear:${key.slot}` ? 'Removing…' : 'Clear'}</button>
                       </div>
                     </div>
                   );
