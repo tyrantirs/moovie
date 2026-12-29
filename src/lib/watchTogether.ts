@@ -15,6 +15,7 @@ export interface WatchTogetherRoom {
   serverIndex: number;
   playbackState: 'playing' | 'paused';
   hostUserId?: string | null;
+  coHosts?: string[];
   settings?: { sync?: boolean; bot?: boolean; youtube?: boolean; shorts?: boolean; youtubeVideoId?: string | null; youtubeTitle?: string | null };
   updatedAt: string;
   createdAt: string;
@@ -24,6 +25,7 @@ export interface WatchTogetherMember {
   userId: string;
   username: string;
   isHost: boolean;
+  isPrimaryHost?: boolean;
   connectedAt: number | null;
 }
 

@@ -375,6 +375,7 @@ export function WatchTogetherView() {
   const [panelTab, setPanelTab] = useState<'chat' | 'people' | 'settings'>('chat');
   const [members, setMembers] = useState<WatchTogetherMember[]>([]);
   const [kickingId, setKickingId] = useState('');
+  const [hostBusyId, setHostBusyId] = useState('');
   const [playbackCommand, setPlaybackCommand] = useState<PlaybackCommand | null>(null);
   const [titleDraft, setTitleDraft] = useState('');
   const wsRef = useRef<WebSocket | null>(null);
@@ -419,8 +420,9 @@ export function WatchTogetherView() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeRoom?.id]);
 
+  const isPrimaryHost = !!activeRoom && !!user && activeRoom.hostUserId === user.id;
   const isHost = !!activeRoom && (activeRoom.hostUserId
-    ? activeRoom.hostUserId === user?.id
+    ? activeRoom.hostUserId === user?.id || (activeRoom.coHosts || []).includes(user?.id || '')
     : activeRoom.hostName === displayName);
   const roomSyncEnabled = activeRoom?.settings?.sync !== false;
   const botEnabled = activeRoom?.settings?.bot !== false;
@@ -659,6 +661,44 @@ export function WatchTogetherView() {
     })();
   };
 
+  const handleGrantHost = async (member: WatchTogetherMember) => {
+    if (!activeRoom || !isPrimaryHost || hostBusyId) return;
+    setHostBusyId(member.userId);
+    try {
+      const res = await apiRequest<{ room: WatchTogetherRoom }>(`/api/rooms/${activeRoom.id}/hosts`, {
+        method: 'POST',
+        body: JSON.stringify({ userId: member.userId }),
+      });
+      setActiveRoom(res.room);
+      setRooms((prev) => prev.map((r) => (r.id === res.room.id ? res.room : r)));
+      setMembers((prev) => prev.map((m) => (m.userId === member.userId ? { ...m, isHost: true } : m)));
+      addToast(`${member.username} is now a co-host.`, 'success');
+    } catch (err) {
+      addToast(err instanceof Error ? err.message : 'Could not add a host.', 'error');
+    } finally {
+      setHostBusyId('');
+    }
+  };
+
+  const handleRevokeHost = async (member: WatchTogetherMember) => {
+    if (!activeRoom || !isPrimaryHost || hostBusyId) return;
+    setHostBusyId(member.userId);
+    try {
+      const res = await apiRequest<{ room: WatchTogetherRoom }>(`/api/rooms/${activeRoom.id}/hosts/remove`, {
+        method: 'POST',
+        body: JSON.stringify({ userId: member.userId }),
+      });
+      setActiveRoom(res.room);
+      setRooms((prev) => prev.map((r) => (r.id === res.room.id ? res.room : r)));
+      setMembers((prev) => prev.map((m) => (m.userId === member.userId ? { ...m, isHost: false } : m)));
+      addToast(`${member.username} is no longer a co-host.`, 'info');
+    } catch (err) {
+      addToast(err instanceof Error ? err.message : 'Could not remove that host.', 'error');
+    } finally {
+      setHostBusyId('');
+    }
+  };
+
   const ytCurrentIndex = ytResults.findIndex((video) => video.videoId === activeRoom?.settings?.youtubeVideoId);
   const ytHasNext = ytCurrentIndex >= 0 && ytCurrentIndex < ytResults.length - 1;
   const advanceYoutube = () => {
@@ -882,6 +922,11 @@ export function WatchTogetherView() {
             setActiveRoom(event.room);
             setRooms((prev) => prev.map((r) => (r.id === event.room.id ? event.room : r)));
             addToast(`Hosting transferred to ${event.room.hostName}.`, 'info');
+          } else if (event.type === 'hosts_changed' && event.room) {
+            setActiveRoom((prev) =>
+              prev && prev.id.toUpperCase() === event.room.id.toUpperCase() ? event.room : prev
+            );
+            setRooms((prev) => prev.map((r) => (r.id === event.room.id ? event.room : r)));
           } else if (event.type === 'kicked') {
             addToast('The host removed you from this room.', 'error');
             setActiveRoom(null);
@@ -1768,17 +1813,24 @@ export function WatchTogetherView() {
                         <span className="wt-member__avatar" aria-hidden="true">{member.username.slice(0, 1).toUpperCase()}</span>
                         <div className="wt-member__info">
                           <span className="wt-member__name">{member.username}{member.userId === user?.id ? ' (you)' : ''}</span>
-                          {member.isHost && <span className="wt-member__badge">Host</span>}
+                          {member.isHost && <span className="wt-member__badge">{member.isPrimaryHost ? 'Host' : 'Co-host'}</span>}
                         </div>
                         {isHost && !member.isHost && member.userId !== user?.id && (
-                          <>
-                            <button type="button" className="wt-member__transfer" onClick={() => void handleTransferHost(member)}>Make host</button>
-                            <button type="button" className="wt-member__kick" disabled={kickingId === member.userId} onClick={() => void handleKickMember(member)}>{kickingId === member.userId ? 'Removing…' : 'Remove'}</button>
-                          </>
+                          <button type="button" className="wt-member__kick" disabled={kickingId === member.userId} onClick={() => void handleKickMember(member)}>{kickingId === member.userId ? 'Removing…' : 'Remove'}</button>
+                        )}
+                        {isPrimaryHost && !member.isPrimaryHost && member.userId !== user?.id && (
+                          !member.isHost ? (
+                            <button type="button" className="wt-member__transfer" disabled={hostBusyId === member.userId} onClick={() => void handleGrantHost(member)}>{hostBusyId === member.userId ? 'Adding…' : 'Make host'}</button>
+                          ) : (
+                            <>
+                              <button type="button" className="wt-member__transfer" disabled={hostBusyId === member.userId} onClick={() => void handleTransferHost(member)}>Transfer</button>
+                              <button type="button" className="wt-member__kick" disabled={hostBusyId === member.userId} onClick={() => void handleRevokeHost(member)}>{hostBusyId === member.userId ? 'Saving…' : 'Remove host'}</button>
+                            </>
+                          )
                         )}
                       </div>
                     ))}
-                    <p className="meta">{isHost ? 'Transfer hosting to hand playback control to someone else.' : 'Only the host can transfer hosting.'}</p>
+                    <p className="meta">{isPrimaryHost ? 'Make co-hosts to share host controls, or transfer primary hosting.' : isHost ? 'You are a co-host and share host controls.' : 'Hosts manage this room.'}</p>
                   </div>
                 )}
 

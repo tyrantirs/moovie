@@ -197,6 +197,15 @@ db.exec(`
   }
 }
 
+db.exec(`
+  CREATE TABLE IF NOT EXISTS wt_room_hosts (
+    room_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    granted_at TEXT NOT NULL,
+    PRIMARY KEY (room_id, user_id)
+  );
+`);
+
 const commentColumns = db.prepare('PRAGMA table_info(comments)').all().map((column) => column.name);
 if (!commentColumns.includes('reply_count')) db.exec('ALTER TABLE comments ADD COLUMN reply_count INTEGER NOT NULL DEFAULT 0');
 db.exec(`
@@ -376,6 +385,7 @@ function mapRoom(row) {
     playbackState: row.playback_state,
     hostUserId: row.host_user_id || null,
     settings: parseRoomSettings(row.settings),
+    coHosts: loadCoHostIds(row.id),
     updatedAt: row.updated_at,
     createdAt: row.created_at,
   };
@@ -389,10 +399,29 @@ function isUserKicked(roomId, userId) {
   );
 }
 
+function loadCoHostIds(roomId) {
+  if (!roomId) return [];
+  try {
+    return db.prepare('SELECT user_id FROM wt_room_hosts WHERE room_id = ?').all(String(roomId).toUpperCase()).map((row) => row.user_id);
+  } catch {
+    return [];
+  }
+}
+
+function isHostOfRoom(room, userId) {
+  if (!room || !userId) return false;
+  if (room.host_user_id === userId) return true;
+  if (!room.id) return false;
+  return Boolean(
+    db.prepare('SELECT 1 FROM wt_room_hosts WHERE room_id = ? AND user_id = ?')
+      .get(String(room.id).toUpperCase(), userId),
+  );
+}
+
 function canAccessRoom(row, req) {
   if (!row) return false;
   if (isUserKicked(row.id, getAuthUser(req)?.id)) return false;
-  return Boolean(row.is_public) || Boolean(row.host_user_id && getAuthUser(req)?.id === row.host_user_id);
+  return Boolean(row.is_public) || isHostOfRoom(row, getAuthUser(req)?.id);
 }
 
 function generateRoomCode() {
@@ -468,12 +497,14 @@ function roomMembers(roomId) {
     }
   }
   const room = db.prepare('SELECT host_user_id FROM wt_rooms WHERE UPPER(id) = UPPER(?)').get(target);
+  const coHosts = new Set(loadCoHostIds(target));
   const usernameStmt = db.prepare('SELECT username FROM users WHERE id = ?');
   return [...byUser.values()]
     .map((m) => ({
       userId: m.userId,
       username: usernameStmt.get(m.userId)?.username || 'Guest',
-      isHost: room?.host_user_id === m.userId,
+      isHost: room?.host_user_id === m.userId || coHosts.has(m.userId),
+      isPrimaryHost: room?.host_user_id === m.userId,
       connectedAt: m.connectedAt,
     }))
     .sort((a, b) => (a.isHost === b.isHost ? a.username.localeCompare(b.username) : a.isHost ? -1 : 1));
@@ -557,11 +588,13 @@ function cleanupExpiredWatchParties() {
 
   const deleteMessages = db.prepare('DELETE FROM wt_messages WHERE UPPER(room_id) = ?');
   const deleteKicks = db.prepare('DELETE FROM wt_room_kicks WHERE room_id = ?');
+  const deleteHosts = db.prepare('DELETE FROM wt_room_hosts WHERE room_id = ?');
   const deleteRoom = db.prepare('DELETE FROM wt_rooms WHERE id = ?');
   const cleanup = db.transaction(() => {
     for (const row of expired) {
       deleteMessages.run(String(row.id).toUpperCase());
       deleteKicks.run(String(row.id).toUpperCase());
+      deleteHosts.run(String(row.id).toUpperCase());
       deleteRoom.run(row.id);
     }
   });
@@ -573,8 +606,8 @@ cleanupExpiredWatchParties();
 
 function socketCanAccessRoom(ws, roomId) {
   if (!ws.userId || isUserKicked(roomId, ws.userId)) return false;
-  const room = db.prepare('SELECT is_public, host_user_id FROM wt_rooms WHERE UPPER(id) = UPPER(?)').get(roomId);
-  return Boolean(room && (room.is_public || room.host_user_id === ws.userId));
+  const room = db.prepare('SELECT id, is_public, host_user_id FROM wt_rooms WHERE UPPER(id) = UPPER(?)').get(roomId);
+  return Boolean(room && (room.is_public || isHostOfRoom(room, ws.userId)));
 }
 
 function removeVoicePeer(ws) {
@@ -604,10 +637,13 @@ function maybePromoteConnectedHost(roomId) {
   for (const client of clients) {
     if (!byUser.has(client.userId)) byUser.set(client.userId, client.connectedAt || Date.now());
   }
-  const promotedId = [...byUser.entries()].sort((a, b) => a[1] - b[1])[0][0];
+  const orderedMembers = [...byUser.entries()].sort((a, b) => a[1] - b[1]);
+  const coHostIds = new Set(loadCoHostIds(target));
+  const promotedId = orderedMembers.find(([userId]) => coHostIds.has(userId))?.[0] ?? orderedMembers[0][0];
   const promotedName = db.prepare('SELECT username FROM users WHERE id = ?').get(promotedId)?.username || 'Guest';
   db.prepare('UPDATE wt_rooms SET host_user_id = ?, host_name = ?, updated_at = ? WHERE id = ?')
     .run(promotedId, promotedName, new Date().toISOString(), room.id);
+  db.prepare('DELETE FROM wt_room_hosts WHERE room_id = ? AND user_id = ?').run(target, promotedId);
   const updated = mapRoom(db.prepare('SELECT * FROM wt_rooms WHERE id = ?').get(room.id));
   broadcastRoomEvent(target, { type: 'host_changed', roomId: target, room: updated });
   const message = {
@@ -664,8 +700,8 @@ wss.on('connection', (ws, req) => {
       } else if (msg?.type === 'playback' && msg.roomId) {
         const roomId = String(msg.roomId).trim().toUpperCase().slice(0, 64);
         if (!socketCanAccessRoom(ws, roomId)) return;
-        const room = db.prepare('SELECT host_user_id, settings, playback_state FROM wt_rooms WHERE UPPER(id) = UPPER(?)').get(roomId);
-        if (!room || room.host_user_id !== ws.userId) return;
+        const room = db.prepare('SELECT id, host_user_id, settings, playback_state FROM wt_rooms WHERE UPPER(id) = UPPER(?)').get(roomId);
+        if (!room || !isHostOfRoom(room, ws.userId)) return;
         if (parseRoomSettings(room.settings).sync === false) return;
         const action = msg.action === 'pause' ? 'pause' : msg.action === 'seek' ? 'seek' : 'play';
         const position = Number.isFinite(Number(msg.position)) ? Math.min(10 * 60 * 60, Math.max(0, Number(msg.position))) : 0;
@@ -1799,7 +1835,7 @@ app.patch('/api/rooms/:id', requireAuth, rateLimit({ windowMs: 60_000, max: 30 }
   let nextSettingsRaw = existing.settings;
   if (req.body?.settings !== undefined) {
     const settingsPatch = req.body.settings || {};
-    const isHostUser = existing.host_user_id === req.user.id;
+    const isHostUser = isHostOfRoom(existing, req.user.id);
     const hostOnlyPresent = ['sync', 'bot', 'youtube', 'shorts'].some((key) => settingsPatch[key] !== undefined);
     if (!isHostUser && hostOnlyPresent) {
       return res.status(403).json({ error: 'Only the host can change group settings.' });
@@ -1879,6 +1915,7 @@ app.post('/api/rooms/:id/transfer-host', requireAuth, rateLimit({ windowMs: 60_0
   }
   db.prepare('UPDATE wt_rooms SET host_user_id = ?, host_name = ?, updated_at = ? WHERE id = ?')
     .run(target.userId, target.username, new Date().toISOString(), room.id);
+  db.prepare('DELETE FROM wt_room_hosts WHERE room_id = ? AND user_id = ?').run(String(room.id).toUpperCase(), target.userId);
   const updated = mapRoom(db.prepare('SELECT * FROM wt_rooms WHERE id = ?').get(room.id));
   broadcastRoomEvent(room.id, { type: 'host_changed', roomId: String(room.id).toUpperCase(), room: updated });
   broadcastPresence(room.id);
@@ -1888,17 +1925,19 @@ app.post('/api/rooms/:id/transfer-host', requireAuth, rateLimit({ windowMs: 60_0
 app.post('/api/rooms/:id/kick', requireAuth, rateLimit({ windowMs: 60_000, max: 10 }), (req, res) => {
   const room = db.prepare('SELECT * FROM wt_rooms WHERE UPPER(id) = UPPER(?)').get(req.params.id);
   if (!room || !canAccessRoom(room, req)) return res.status(404).json({ error: 'Room not found.' });
-  if (room.host_user_id !== req.user.id) {
+  if (!isHostOfRoom(room, req.user.id)) {
     return res.status(403).json({ error: 'Only the host can remove people from this room.' });
   }
   const targetUserId = String(req.body?.userId || '');
   if (!targetUserId) return res.status(400).json({ error: 'No user specified.' });
   if (targetUserId === req.user.id) return res.status(400).json({ error: 'You cannot remove yourself.' });
+  if (targetUserId === room.host_user_id) return res.status(400).json({ error: 'The host cannot be removed.' });
   const targetUser = db.prepare('SELECT username FROM users WHERE id = ?').get(targetUserId);
   if (!targetUser) return res.status(400).json({ error: 'User not found.' });
   const roomId = String(room.id).toUpperCase();
   db.prepare('INSERT OR IGNORE INTO wt_room_kicks (room_id, user_id, kicked_at) VALUES (?, ?, ?)')
     .run(roomId, targetUserId, new Date().toISOString());
+  db.prepare('DELETE FROM wt_room_hosts WHERE room_id = ? AND user_id = ?').run(roomId, targetUserId);
   const message = {
     id: `msg_${crypto.randomUUID()}`,
     roomId,
@@ -1918,6 +1957,60 @@ app.post('/api/rooms/:id/kick', requireAuth, rateLimit({ windowMs: 60_000, max: 
   }
   broadcastPresence(roomId);
   res.json({ ok: true, userId: targetUserId });
+});
+
+function roomSystemMessage(roomId, text) {
+  const message = {
+    id: `msg_${crypto.randomUUID()}`,
+    roomId,
+    sender: 'System',
+    senderRole: 'system',
+    text,
+    timestamp: new Date().toISOString(),
+  };
+  db.prepare('INSERT INTO wt_messages (id, room_id, sender, sender_role, text, timestamp) VALUES (?, ?, ?, ?, ?, ?)')
+    .run(message.id, message.roomId, message.sender, message.senderRole, message.text, message.timestamp);
+  broadcastRoomEvent(roomId, { type: 'message_added', message });
+  return message;
+}
+
+app.post('/api/rooms/:id/hosts', requireAuth, rateLimit({ windowMs: 60_000, max: 10 }), (req, res) => {
+  const room = db.prepare('SELECT * FROM wt_rooms WHERE UPPER(id) = UPPER(?)').get(req.params.id);
+  if (!room || !canAccessRoom(room, req)) return res.status(404).json({ error: 'Room not found.' });
+  if (room.host_user_id !== req.user.id) {
+    return res.status(403).json({ error: 'Only the original host can add hosts.' });
+  }
+  const targetUserId = String(req.body?.userId || '');
+  if (!targetUserId) return res.status(400).json({ error: 'No user specified.' });
+  if (targetUserId === req.user.id) return res.status(400).json({ error: 'You are already the host.' });
+  const target = roomMembers(room.id).find((m) => m.userId === targetUserId);
+  if (!target) return res.status(400).json({ error: 'That person is not connected in this room right now.' });
+  const roomId = String(room.id).toUpperCase();
+  db.prepare('INSERT OR IGNORE INTO wt_room_hosts (room_id, user_id, granted_at) VALUES (?, ?, ?)')
+    .run(roomId, targetUserId, new Date().toISOString());
+  roomSystemMessage(roomId, `${target.username} is now a co-host.`);
+  const updated = mapRoom(db.prepare('SELECT * FROM wt_rooms WHERE id = ?').get(room.id));
+  broadcastRoomEvent(roomId, { type: 'hosts_changed', roomId, room: updated });
+  broadcastPresence(roomId);
+  res.json({ room: updated });
+});
+
+app.post('/api/rooms/:id/hosts/remove', requireAuth, rateLimit({ windowMs: 60_000, max: 10 }), (req, res) => {
+  const room = db.prepare('SELECT * FROM wt_rooms WHERE UPPER(id) = UPPER(?)').get(req.params.id);
+  if (!room || !canAccessRoom(room, req)) return res.status(404).json({ error: 'Room not found.' });
+  if (room.host_user_id !== req.user.id) {
+    return res.status(403).json({ error: 'Only the original host can remove hosts.' });
+  }
+  const targetUserId = String(req.body?.userId || '');
+  if (!targetUserId) return res.status(400).json({ error: 'No user specified.' });
+  const roomId = String(room.id).toUpperCase();
+  const targetName = db.prepare('SELECT username FROM users WHERE id = ?').get(targetUserId)?.username || 'A guest';
+  db.prepare('DELETE FROM wt_room_hosts WHERE room_id = ? AND user_id = ?').run(roomId, targetUserId);
+  roomSystemMessage(roomId, `${targetName} is no longer a co-host.`);
+  const updated = mapRoom(db.prepare('SELECT * FROM wt_rooms WHERE id = ?').get(room.id));
+  broadcastRoomEvent(roomId, { type: 'hosts_changed', roomId, room: updated });
+  broadcastPresence(roomId);
+  res.json({ room: updated });
 });
 
 app.get('/api/rooms/:id/messages', requireAuth, (req, res) => {
