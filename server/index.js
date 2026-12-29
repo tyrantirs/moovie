@@ -135,7 +135,32 @@ db.exec(`
     timestamp TEXT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS idx_wt_messages_room ON wt_messages(room_id);
+
+  CREATE TABLE IF NOT EXISTS groq_keys (
+    slot INTEGER PRIMARY KEY,
+    api_key TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'ready',
+    cooldown_until TEXT,
+    last_error TEXT,
+    failures INTEGER NOT NULL DEFAULT 0,
+    uses INTEGER NOT NULL DEFAULT 0,
+    last_used_at TEXT,
+    updated_at TEXT NOT NULL DEFAULT ''
+  );
 `);
+
+// Groq key pool: 10 admin-managed slots. Seed empty slots, then migrate
+// the legacy GROQ_API_KEY env value into slot 1 (only on a fresh table).
+{
+  const seedSlot = db.prepare('INSERT OR IGNORE INTO groq_keys (slot, api_key, status, updated_at) VALUES (?, ?, ?, ?)');
+  for (let slot = 1; slot <= 10; slot += 1) seedSlot.run(slot, '', 'ready', '');
+  const untouched = db.prepare("SELECT COUNT(*) AS n FROM groq_keys WHERE updated_at != ''").get().n === 0;
+  const envKey = (process.env.GROQ_API_KEY || '').trim();
+  if (untouched && envKey) {
+    db.prepare("UPDATE groq_keys SET api_key = ?, status = 'ready', updated_at = ? WHERE slot = 1")
+      .run(envKey, new Date().toISOString());
+  }
+}
 
 const commentColumns = db.prepare('PRAGMA table_info(comments)').all().map((column) => column.name);
 if (!commentColumns.includes('reply_count')) db.exec('ALTER TABLE comments ADD COLUMN reply_count INTEGER NOT NULL DEFAULT 0');
@@ -654,6 +679,59 @@ app.put('/api/admin/users/:id/moderator', requireAdmin, (req, res) => {
 });
 
 // ── Moovie Shield admin (proxies to the guard daemon) ───────────────────────
+
+app.get('/api/admin/groq-keys', requireAdmin, (_req, res) => {
+  res.json({ keys: loadGroqKeyRows().map(publicGroqSlot), model: process.env.GROQ_MODEL || 'openai/gpt-oss-20b' });
+});
+
+app.put('/api/admin/groq-keys/:slot', requireAdmin, (req, res) => {
+  const slot = Number(req.params.slot);
+  if (!Number.isInteger(slot) || slot < 1 || slot > GROQ_SLOT_COUNT) return res.status(400).json({ error: 'Slot must be between 1 and 10.' });
+  const apiKey = String(req.body?.apiKey || '').trim();
+  if (!apiKey || /\s/.test(apiKey) || apiKey.length < 10 || apiKey.length > 200) {
+    return res.status(400).json({ error: 'Paste a valid Groq API key.' });
+  }
+  db.prepare("UPDATE groq_keys SET api_key = ?, status = 'ready', cooldown_until = NULL, last_error = NULL, failures = 0, updated_at = ? WHERE slot = ?")
+    .run(apiKey, new Date().toISOString(), slot);
+  const row = db.prepare('SELECT * FROM groq_keys WHERE slot = ?').get(slot);
+  res.json({ key: publicGroqSlot(row) });
+});
+
+app.delete('/api/admin/groq-keys/:slot', requireAdmin, (req, res) => {
+  const slot = Number(req.params.slot);
+  if (!Number.isInteger(slot) || slot < 1 || slot > GROQ_SLOT_COUNT) return res.status(400).json({ error: 'Slot must be between 1 and 10.' });
+  db.prepare("UPDATE groq_keys SET api_key = '', status = 'ready', cooldown_until = NULL, last_error = NULL, failures = 0, updated_at = ? WHERE slot = ?")
+    .run(new Date().toISOString(), slot);
+  res.json({ keys: loadGroqKeyRows().map(publicGroqSlot) });
+});
+
+app.post('/api/admin/groq-keys/:slot/test', requireAdmin, async (req, res) => {
+  const slot = Number(req.params.slot);
+  if (!Number.isInteger(slot) || slot < 1 || slot > GROQ_SLOT_COUNT) return res.status(400).json({ error: 'Slot must be between 1 and 10.' });
+  const row = db.prepare('SELECT * FROM groq_keys WHERE slot = ?').get(slot);
+  if (!row?.api_key) return res.status(400).json({ error: 'That slot has no key yet.' });
+  let response;
+  try {
+    response = await groqChatWithKey(row.api_key, [{ role: 'user', content: 'Reply with exactly: OK' }], 8);
+  } catch {
+    return res.status(502).json({ error: 'Could not reach Groq.' });
+  }
+  if (response.ok) {
+    markGroqKeySuccess(slot);
+    const updated = db.prepare('SELECT * FROM groq_keys WHERE slot = ?').get(slot);
+    return res.json({ ok: true, key: publicGroqSlot(updated) });
+  }
+  const bodyText = await response.text().catch(() => '');
+  const detail = groqErrorDetail(bodyText);
+  if (response.status === 429) {
+    markGroqKeyCooldown(slot, new Date(Date.now() + parseGroqResetMs(response.headers, bodyText)).toISOString(), detail ? `Rate limited: ${detail}` : 'Rate limited (429)');
+  } else if (response.status === 401 || response.status === 403) {
+    markGroqKeyInvalid(slot, detail ? `Rejected (${response.status}): ${detail}` : `Rejected (${response.status})`);
+  }
+  const updated = db.prepare('SELECT * FROM groq_keys WHERE slot = ?').get(slot);
+  return res.status(502).json({ ok: false, key: publicGroqSlot(updated), error: detail || `Groq returned ${response.status}` });
+});
+
 app.get('/api/admin/shield/blocked', requireAdmin, async (_req, res) => {
   try { res.json(await shieldCallGuard('GET', '/admin/blocked')); }
   catch (err) { res.status(502).json({ error: err.message || 'Shield unavailable.' }); }
@@ -1460,6 +1538,154 @@ app.get('/api/rooms/:id/messages', requireAuth, (req, res) => {
 });
 
 
+
+// ── Groq key pool (admin-managed slots with automatic failover) ──────
+const GROQ_SLOT_COUNT = 10;
+let groqNextSlot = 1;
+
+function loadGroqKeyRows() {
+  return db.prepare('SELECT * FROM groq_keys ORDER BY slot ASC').all();
+}
+
+function hasAnyGroqKey() {
+  return loadGroqKeyRows().some((row) => row.api_key);
+}
+
+function groqSlotDisplayStatus(row) {
+  if (!row.api_key) return 'empty';
+  if (row.status === 'invalid') return 'invalid';
+  if (row.cooldown_until && Date.parse(row.cooldown_until) > Date.now()) return 'cooldown';
+  return 'ready';
+}
+
+function candidateGroqKeys() {
+  const now = Date.now();
+  return loadGroqKeyRows()
+    .filter((row) => row.api_key && row.status !== 'invalid' && !(row.cooldown_until && Date.parse(row.cooldown_until) > now))
+    .sort((a, b) => ((a.slot - groqNextSlot + GROQ_SLOT_COUNT) % GROQ_SLOT_COUNT) - ((b.slot - groqNextSlot + GROQ_SLOT_COUNT) % GROQ_SLOT_COUNT));
+}
+
+function markGroqKeySuccess(slot) {
+  const now = new Date().toISOString();
+  db.prepare("UPDATE groq_keys SET status = 'ready', cooldown_until = NULL, last_error = NULL, failures = 0, uses = uses + 1, last_used_at = ?, updated_at = ? WHERE slot = ?")
+    .run(now, now, slot);
+  groqNextSlot = (slot % GROQ_SLOT_COUNT) + 1;
+}
+
+function markGroqKeyCooldown(slot, untilIso, message) {
+  const now = new Date().toISOString();
+  db.prepare("UPDATE groq_keys SET status = 'cooldown', cooldown_until = ?, last_error = ?, failures = failures + 1, last_used_at = ?, updated_at = ? WHERE slot = ?")
+    .run(untilIso, message, now, now, slot);
+}
+
+function markGroqKeyInvalid(slot, message) {
+  const now = new Date().toISOString();
+  db.prepare("UPDATE groq_keys SET status = 'invalid', cooldown_until = NULL, last_error = ?, failures = failures + 1, last_used_at = ?, updated_at = ? WHERE slot = ?")
+    .run(message, now, now, slot);
+}
+
+function parseGroqResetMs(headers, bodyText) {
+  const parseDuration = (value) => {
+    if (!value) return 0;
+    let total = 0;
+    const pattern = /(\d+(?:\.\d+)?)(ms|s|m|h)/g;
+    let match;
+    while ((match = pattern.exec(value)) !== null) {
+      const amount = parseFloat(match[1]);
+      total += match[2] === 'ms' ? amount : match[2] === 's' ? amount * 1000 : match[2] === 'm' ? amount * 60000 : amount * 3600000;
+    }
+    return total;
+  };
+  let ms = Math.max(
+    parseDuration(headers.get('x-ratelimit-reset-tokens')),
+    parseDuration(headers.get('x-ratelimit-reset-requests')),
+  );
+  const retryAfter = headers.get('retry-after');
+  if (retryAfter) {
+    const seconds = Number(retryAfter);
+    ms = Math.max(ms, Number.isFinite(seconds) ? seconds * 1000 : (Date.parse(retryAfter) - Date.now()) || 0);
+  }
+  if (!ms && /per day|daily/i.test(bodyText || '')) {
+    const now = new Date();
+    ms = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1) - now.getTime();
+  }
+  if (!ms) ms = 60000;
+  return Math.min(Math.max(ms, 15000), 12 * 3600000);
+}
+
+function groqErrorDetail(bodyText) {
+  try {
+    return String(JSON.parse(bodyText)?.error?.message || '').slice(0, 140);
+  } catch {
+    return '';
+  }
+}
+
+async function groqChatWithKey(apiKey, messages, maxTokens) {
+  return fetch('https://api.groq.com/openai/v1/chat/completions', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      model: process.env.GROQ_MODEL || 'openai/gpt-oss-20b',
+      messages,
+      temperature: 0.7,
+      max_tokens: maxTokens,
+    }),
+    signal: AbortSignal.timeout(15000),
+  });
+}
+
+// Try keys in rotation order until one answers. 429s park that key in
+// cooldown (per Groq's reset headers), 401/403 mark it invalid; both
+// fall through to the next slot so the bot keeps working unattended.
+async function callGroqWithPool(messages) {
+  const rows = candidateGroqKeys();
+  if (!rows.length) return { exhausted: true };
+  for (const row of rows) {
+    let response;
+    try {
+      response = await groqChatWithKey(row.api_key, messages, 450);
+    } catch {
+      continue;
+    }
+    if (response.ok) {
+      const payload = await response.json().catch(() => null);
+      const reply = payload?.choices?.[0]?.message?.content?.trim();
+      markGroqKeySuccess(row.slot);
+      return { reply: reply || null };
+    }
+    const bodyText = await response.text().catch(() => '');
+    const detail = groqErrorDetail(bodyText);
+    if (response.status === 429) {
+      const until = new Date(Date.now() + parseGroqResetMs(response.headers, bodyText)).toISOString();
+      markGroqKeyCooldown(row.slot, until, detail ? `Rate limited: ${detail}` : 'Rate limited (429)');
+      continue;
+    }
+    if (response.status === 401 || response.status === 403) {
+      markGroqKeyInvalid(row.slot, detail ? `Rejected (${response.status}): ${detail}` : `Rejected (${response.status})`);
+      continue;
+    }
+    if (response.status >= 500) continue;
+    return { reply: null };
+  }
+  return { exhausted: true };
+}
+
+function publicGroqSlot(row) {
+  return {
+    slot: row.slot,
+    hasKey: Boolean(row.api_key),
+    masked: row.api_key ? `••••••••••${row.api_key.slice(-4)}` : '',
+    status: groqSlotDisplayStatus(row),
+    cooldownUntil: row.cooldown_until || null,
+    lastError: row.last_error || null,
+    failures: row.failures || 0,
+    uses: row.uses || 0,
+    lastUsedAt: row.last_used_at || null,
+    updatedAt: row.updated_at || null,
+  };
+}
+
 // ── Watch Together @bot assistant (Groq) ─────────────────────────────
 // A room member writes "@bot <question>" in chat; the reply is posted
 // back as a 'bot' message so the whole room sees it. Fire-and-forget:
@@ -1509,9 +1735,8 @@ async function replyAsBot(room, userMessage, userId) {
     insertBotMessage(roomId, 'Hi! Ask me anything — for example: @bot suggest a horror movie like Wrong Turn.');
     return;
   }
-  const apiKey = process.env.GROQ_API_KEY;
-  if (!apiKey) {
-    insertBotMessage(roomId, "The bot isn't configured yet — add a GROQ_API_KEY to the server env to enable @bot.");
+  if (!hasAnyGroqKey()) {
+    insertBotMessage(roomId, "The bot isn't configured yet — add a Groq key in the admin panel to enable @bot.");
     return;
   }
   const historyRows = db.prepare('SELECT sender, sender_role, text FROM wt_messages WHERE UPPER(room_id) = UPPER(?) AND id != ? ORDER BY timestamp DESC LIMIT 8')
@@ -1528,23 +1753,13 @@ async function replyAsBot(room, userMessage, userId) {
     })),
     { role: 'user', content: `${userMessage.sender} asks: ${question.slice(0, 500)}` },
   ];
-  try {
-    const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        model: process.env.GROQ_MODEL || 'openai/gpt-oss-20b',
-        messages,
-        temperature: 0.7,
-        max_tokens: 450,
-      }),
-      signal: AbortSignal.timeout(15000),
-    });
-    const payload = await response.json().catch(() => null);
-    const reply = payload?.choices?.[0]?.message?.content?.trim();
-    insertBotMessage(roomId, reply || "Sorry, I couldn't think of an answer right now — try me again in a moment.");
-  } catch {
-    insertBotMessage(roomId, "Sorry, I couldn't reach my brain right now — ask me again in a moment.");
+  const result = await callGroqWithPool(messages).catch(() => ({ reply: null }));
+  if (result.reply) {
+    insertBotMessage(roomId, result.reply);
+  } else if (result.exhausted) {
+    insertBotMessage(roomId, 'All @bot API keys are out of quota or busy right now — please try again later.');
+  } else {
+    insertBotMessage(roomId, "Sorry, I couldn't think of an answer right now — try me again in a moment.");
   }
 }
 

@@ -23,6 +23,27 @@ type ShieldData = {
   whitelist: { ip: string; note?: string; addedAt?: string }[];
   summary: { blocked: number; siteBlocked: number; whitelisted: number };
 };
+type GroqKeySlot = {
+  slot: number;
+  hasKey: boolean;
+  masked: string;
+  status: 'ready' | 'cooldown' | 'invalid' | 'empty';
+  cooldownUntil: string | null;
+  lastError: string | null;
+  failures: number;
+  uses: number;
+  lastUsedAt: string | null;
+  updatedAt: string | null;
+};
+
+function groqStatusLabel(key: GroqKeySlot): string {
+  if (key.status === 'empty') return 'Empty';
+  if (key.status === 'invalid') return 'Invalid key';
+  if (key.status === 'cooldown' && key.cooldownUntil) {
+    return `Cooling down until ${new Date(key.cooldownUntil).toLocaleString()}`;
+  }
+  return 'Ready';
+}
 
 const ADMIN_TOKEN_KEY = 'moovie:admin:token';
 
@@ -53,6 +74,11 @@ export function AdminView() {
   const [blockScope, setBlockScope] = useState<'site' | 'api'>('site');
   const [blockDuration, setBlockDuration] = useState('0');
   const [shieldError, setShieldError] = useState('');
+  const [groqKeys, setGroqKeys] = useState<GroqKeySlot[]>([]);
+  const [groqDrafts, setGroqDrafts] = useState<Record<number, string>>({});
+  const [groqBusy, setGroqBusy] = useState('');
+  const [groqError, setGroqError] = useState('');
+  const [groqNotice, setGroqNotice] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -72,6 +98,17 @@ export function AdminView() {
     }
   }, []);
 
+  const loadGroqKeys = useCallback(async (adminToken: string) => {
+    try {
+      const data = await adminRequest<{ keys: GroqKeySlot[] }>('/api/admin/groq-keys', adminToken);
+      setGroqKeys(data.keys || []);
+      setGroqError('');
+    } catch (err) {
+      setGroqKeys([]);
+      setGroqError(err instanceof Error ? err.message : 'Could not load API keys.');
+    }
+  }, []);
+
   const loadOverview = useCallback(async (adminToken: string) => {
     try {
       const [data, memberData] = await Promise.all([
@@ -81,6 +118,7 @@ export function AdminView() {
       setOverview(data);
       setUsers(memberData.users);
       void loadShield(adminToken);
+      void loadGroqKeys(adminToken);
       setToken(adminToken);
       setError('');
     } catch (err) {
@@ -88,6 +126,7 @@ export function AdminView() {
       setToken('');
       setOverview(null);
       setUsers([]);
+      setGroqKeys([]);
       setError(err instanceof Error ? err.message : 'Admin session expired.');
     }
   }, []);
@@ -130,6 +169,10 @@ export function AdminView() {
     setUsers([]);
     setShield(null);
     setShieldEvents([]);
+    setGroqKeys([]);
+    setGroqDrafts({});
+    setGroqError('');
+    setGroqNotice('');
     setError('');
   }
 
@@ -170,6 +213,38 @@ export function AdminView() {
     if (!ip) return;
     await shieldAction('block', ip);
     setBlockIp('');
+  }
+
+  async function groqKeyAction(slot: number, action: 'save' | 'clear' | 'test') {
+    if (!token || groqBusy) return;
+    setGroqBusy(`${action}:${slot}`);
+    setGroqError('');
+    setGroqNotice('');
+    try {
+      if (action === 'save') {
+        const apiKey = (groqDrafts[slot] || '').trim();
+        if (!apiKey) return;
+        await adminRequest(`/api/admin/groq-keys/${slot}`, token, {
+          method: 'PUT',
+          body: JSON.stringify({ apiKey }),
+        });
+        setGroqDrafts((drafts) => ({ ...drafts, [slot]: '' }));
+        setGroqNotice(`Key ${slot} saved — the bot will use it automatically when earlier keys run out.`);
+      } else if (action === 'clear') {
+        await adminRequest(`/api/admin/groq-keys/${slot}`, token, { method: 'DELETE' });
+        setGroqNotice(`Key ${slot} removed.`);
+      } else {
+        const result = await adminRequest<{ ok: boolean }>(`/api/admin/groq-keys/${slot}/test`, token, { method: 'POST' });
+        if (result.ok) setGroqNotice(`Key ${slot} works — Groq replied OK.`);
+      }
+      await loadGroqKeys(token);
+    } catch (err) {
+      setGroqNotice('');
+      setGroqError(err instanceof Error ? err.message : 'Key action failed.');
+      await loadGroqKeys(token);
+    } finally {
+      setGroqBusy('');
+    }
   }
 
   async function setModerator(user: AdminUser) {
@@ -343,6 +418,47 @@ export function AdminView() {
                 )}
               </>
             )}
+          </section>
+          <section className="admin-members admin-groq">
+            <div className="admin-members__heading">
+              <div><h2>@bot API keys (Groq)</h2><p>Up to 10 keys. When one hits its usage limit, the bot switches to the next key automatically — nothing to do manually.</p></div>
+              <button className="admin-member__action" onClick={() => token && void loadGroqKeys(token)} disabled={Boolean(groqBusy)}>Refresh</button>
+            </div>
+            {groqNotice && <p className="admin-groq__notice" role="status">{groqNotice}</p>}
+            {groqError && <p className="admin-form__error" role="alert">{groqError}</p>}
+            {groqKeys.length ? (
+              <div className="admin-groq__list">
+                {groqKeys.map((key) => {
+                  const draft = groqDrafts[key.slot] || '';
+                  return (
+                    <div className="admin-member admin-groq__row" key={key.slot}>
+                      <div className="admin-member__identity">
+                        <strong>Key {key.slot}</strong>
+                        <span className={`admin-member__badge admin-groq__badge--${key.status}`}>{groqStatusLabel(key)}</span>
+                        <span className="admin-shield__mono">{key.hasKey ? key.masked : 'No key set'}</span>
+                        {key.uses > 0 && <span className="admin-shield__meta">used {key.uses}x</span>}
+                        {key.lastError && <span className="admin-shield__meta admin-shield__ua">{key.lastError}</span>}
+                      </div>
+                      <div className="admin-groq__edit">
+                        <input
+                          className="admin-groq__input"
+                          type="password"
+                          autoComplete="off"
+                          spellCheck={false}
+                          placeholder={key.hasKey ? 'Paste a new key to replace…' : 'Paste Groq API key (gsk_…)'}
+                          value={draft}
+                          onChange={(e) => setGroqDrafts((drafts) => ({ ...drafts, [key.slot]: e.target.value }))}
+                          aria-label={`Groq API key for slot ${key.slot}`}
+                        />
+                        <button type="button" className="admin-member__action" disabled={Boolean(groqBusy) || !draft.trim()} onClick={() => void groqKeyAction(key.slot, 'save')}>{groqBusy === `save:${key.slot}` ? 'Saving…' : 'Save'}</button>
+                        <button type="button" className="admin-member__action" disabled={Boolean(groqBusy) || !key.hasKey} onClick={() => void groqKeyAction(key.slot, 'test')}>{groqBusy === `test:${key.slot}` ? 'Testing…' : 'Test'}</button>
+                        <button type="button" className="admin-member__action is-moderator" disabled={Boolean(groqBusy) || !key.hasKey} onClick={() => void groqKeyAction(key.slot, 'clear')}>{groqBusy === `clear:${key.slot}` ? 'Removing…' : 'Clear'}</button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            ) : <p className="admin-members__empty">Key status unavailable.</p>}
           </section>
           {error && <p className="admin-form__error" role="alert">{error}</p>}
         </section>
