@@ -1706,13 +1706,24 @@ async function callGroqWithPool(messages) {
   for (const row of rows) {
     let response;
     try {
-      response = await groqChatWithKey(row.api_key, messages, 450);
+      response = await groqChatWithKey(row.api_key, messages, 1000);
     } catch {
       continue;
     }
     if (response.ok) {
       const payload = await response.json().catch(() => null);
-      const reply = payload?.choices?.[0]?.message?.content?.trim();
+      let reply = payload?.choices?.[0]?.message?.content?.trim();
+      if (!reply) {
+        // Reasoning models can spend the whole budget thinking and
+        // return empty content; retry once with a larger budget.
+        try {
+          const retry = await groqChatWithKey(row.api_key, messages, 2000);
+          if (retry.ok) {
+            const retryPayload = await retry.json().catch(() => null);
+            reply = retryPayload?.choices?.[0]?.message?.content?.trim();
+          }
+        } catch { /* fall through to the soft failure below */ }
+      }
       markGroqKeySuccess(row.slot);
       return { reply: reply || null };
     }
@@ -1801,7 +1812,7 @@ function insertBotMessage(roomId, text, suggestions) {
     roomId,
     sender: BOT_SENDER,
     senderRole: 'bot',
-    text: String(text).slice(0, 1000),
+    text: String(text).slice(0, 600),
     ...(cleanSuggestions.length ? { suggestions: cleanSuggestions } : {}),
     timestamp: new Date().toISOString(),
   };
@@ -1854,7 +1865,7 @@ async function replyAsBot(room, userMessage, userId) {
   const messages = [
     {
       role: 'system',
-      content: `You are Moovie Bot, a friendly assistant inside a Watch Together party chat on a streaming site. The room is watching ${watching}. Answer concisely in a few short chat lines (no markdown tables). For movie/TV recommendations give 3-5 titles with year and a one-line reason each. Be helpful with anything else too — plot questions, what to watch next, general chat. Do not mention @bot. If you recommend specific movies or TV shows, end your reply with a final line in exactly this format: SUGGESTIONS: Title One (2024); Title Two (1998) — exact official titles with release years, up to 5, separated by semicolons. Only add that line when you actually recommend specific titles.`,
+      content: `You are Moovie Bot, a friendly assistant inside a Watch Together party chat on a streaming site. The room is watching ${watching}. Format rules (important): reply ONLY in short bullet points, one per line, plain text starting with '• '. Maximum 5 bullets, each at most ~12 words. No paragraphs, no intro or outro lines, no markdown (no **bold**, no headings). For recommendations, one bullet per title like: • Title (Year) — tiny reason (max 5 words). For simple questions, a single short bullet is enough. Keep the whole reply under ~60 words. Do not mention @bot. If you recommend specific movies or TV shows, end your reply with a final line in exactly this format: SUGGESTIONS: Title One (2024); Title Two (1998) — exact official titles with release years, up to 5, separated by semicolons. Only add that line when you actually recommend specific titles.`,
     },
     ...historyRows.map((row) => ({
       role: row.sender_role === 'bot' ? 'assistant' : 'user',
@@ -1865,7 +1876,9 @@ async function replyAsBot(room, userMessage, userId) {
   const result = await callGroqWithPool(messages).catch(() => ({ reply: null }));
   if (result.reply) {
     const extracted = extractBotSuggestions(result.reply);
-    insertBotMessage(roomId, extracted.text || result.reply, extracted.suggestions);
+    const bulletLines = (extracted.text || result.reply).split('\n').map((line) => line.trim()).filter(Boolean);
+    const shortText = (bulletLines.length > 6 ? bulletLines.slice(0, 6) : bulletLines).join('\n');
+    insertBotMessage(roomId, shortText || result.reply, extracted.suggestions);
   } else if (result.exhausted) {
     insertBotMessage(roomId, 'All @bot API keys are out of quota or busy right now — please try again later.');
   } else {
