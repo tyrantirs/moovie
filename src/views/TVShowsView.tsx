@@ -53,7 +53,7 @@ export function TVShowsView() {
       const params = new URLSearchParams({
         page: String(page),
         sort_by: filters.sortBy,
-        'vote_count.gte': '30',
+        'vote_count.gte': region ? '3' : '30',
       });
       if (filters.genres.length) params.set('with_genres', filters.genres.join(','));
       if (filters.minRating > 0) params.set('vote_average.gte', String(filters.minRating));
