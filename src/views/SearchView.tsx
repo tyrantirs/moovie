@@ -6,8 +6,9 @@ import { SiteHeader } from '@/components/navigation/SiteHeader';
 import { SiteFooter } from '@/components/navigation/SiteFooter';
 import { PosterCard } from '@/components/cards/PosterCard';
 import { PersonCard } from '@/components/cards/PersonCard';
-import { Button, Skeleton, Tabs } from '@/components/primitives';
+import { Skeleton, Tabs } from '@/components/primitives';
 import { ErrorState } from '@/components/feedback/ErrorState';
+import { InfiniteScrollLoader } from '@/components/catalog/InfiniteScrollLoader';
 import { fetchMultiSearch, type MultiSearchResult } from '@/lib/api/search';
 import { addSearchTerm } from '@/lib/history';
 import { primeGenres } from '@/lib/genres';
@@ -26,6 +27,7 @@ export function SearchView() {
   const [page, setPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
   const [loading, setLoading] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState(false);
   const searchRequest = useRef(0);
 
@@ -48,10 +50,12 @@ export function SearchView() {
       setPeople([]);
       setAnime([]);
       setLoading(false);
+      setLoadingMore(false);
       setError(false);
       return;
     }
-    setLoading(true);
+    if (p === 1) setLoading(true);
+    else setLoadingMore(true);
     setError(false);
     try {
       const res = await fetchMultiSearch(q.trim(), p);
@@ -64,7 +68,10 @@ export function SearchView() {
     } catch {
       if (request === searchRequest.current) setError(true);
     } finally {
-      if (request === searchRequest.current) setLoading(false);
+      if (request === searchRequest.current) {
+        setLoading(false);
+        setLoadingMore(false);
+      }
     }
   }, []);
 
@@ -75,6 +82,12 @@ export function SearchView() {
       searchRequest.current += 1;
     };
   }, [query, page, run]);
+
+  const loadMore = () => {
+    if (loading || loadingMore || page >= totalPages) return;
+    setLoadingMore(true);
+    setPage((current) => current + 1);
+  };
 
   const onSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -134,7 +147,7 @@ export function SearchView() {
               <Skeleton key={i} shape="poster" />
             ))}
           </div>
-        ) : error ? (
+        ) : error && page === 1 ? (
           <ErrorState onRetry={() => run(query, page)} />
         ) : !query.trim() ? (
           <div className="catalog__empty meta">Enter a title or person to search TMDB.</div>
@@ -200,17 +213,7 @@ export function SearchView() {
               <div className="catalog__empty meta">No anime matched &ldquo;{query}&rdquo;.</div>
             )}
 
-            {page < totalPages && (
-              <div className="catalog__pagination">
-                <Button
-                  variant="outline"
-                  loading={loading}
-                  onClick={() => setPage((p) => p + 1)}
-                >
-                  Load more
-                </Button>
-              </div>
-            )}
+            <InfiniteScrollLoader hasMore={page < totalPages} loading={loadingMore} error={error && page > 1} onLoadMore={loadMore} onRetry={() => void run(query, page)} />
           </>
         )}
       </main>

@@ -4,45 +4,36 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { SiteHeader } from '@/components/navigation/SiteHeader';
 import { SiteFooter } from '@/components/navigation/SiteFooter';
 import { PersonCard } from '@/components/cards/PersonCard';
-import { Button, Chip, Skeleton } from '@/components/primitives';
+import { Chip, Skeleton } from '@/components/primitives';
 import { ErrorState } from '@/components/feedback/ErrorState';
+import { InfiniteScrollLoader } from '@/components/catalog/InfiniteScrollLoader';
+import { useInfiniteCatalog } from '@/hooks/useInfiniteCatalog';
 import { fetchTopActors } from '@/lib/api/actors';
 import type { Actor } from '@/types/tmdb';
 
 export function ActorsView() {
   const [mode, setMode] = useState<'trending' | 'popular'>('trending');
   const [query, setQuery] = useState('');
-  const [page, setPage] = useState(1);
-  const [totalPages, setTotalPages] = useState(1);
-  const [actors, setActors] = useState<Actor[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(false);
+  const [settledQuery, setSettledQuery] = useState('');
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(false);
-    try {
-      const url = query.trim()
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSettledQuery(query), 220);
+    return () => window.clearTimeout(timer);
+  }, [query]);
+
+  const fetchPage = useCallback(async (page: number) => {
+      const url = settledQuery.trim()
         ? `https://api.themoviedb.org/3/search/person?query=${encodeURIComponent(
-            query.trim()
+            settledQuery.trim()
           )}&language=en-US&page=${page}`
         : mode === 'trending'
         ? `https://api.themoviedb.org/3/trending/person/day?language=en-US&page=${page}`
         : `https://api.themoviedb.org/3/person/popular?language=en-US&page=${page}`;
       const res = await fetchTopActors(url);
-      setActors(res.results ?? []);
-      setTotalPages(Math.min(res.total_pages ?? 1, 500));
-    } catch {
-      setError(true);
-    } finally {
-      setLoading(false);
-    }
-  }, [mode, query, page]);
+      return { items: res.results ?? [], totalPages: Math.min(res.total_pages ?? 1, 500) };
+  }, [mode, settledQuery]);
 
-  useEffect(() => {
-    const t = window.setTimeout(load, 220);
-    return () => window.clearTimeout(t);
-  }, [load]);
+  const catalog = useInfiniteCatalog(fetchPage, (actor) => actor.id);
 
   return (
     <>
@@ -60,7 +51,6 @@ export function ActorsView() {
                 active={mode === 'trending'}
                 onToggle={() => {
                   setMode('trending');
-                  setPage(1);
                 }}
               >
                 Trending today
@@ -69,7 +59,6 @@ export function ActorsView() {
                 active={mode === 'popular'}
                 onToggle={() => {
                   setMode('popular');
-                  setPage(1);
                 }}
               >
                 Most popular
@@ -87,27 +76,26 @@ export function ActorsView() {
               value={query}
               onChange={(e) => {
                 setQuery(e.target.value);
-                setPage(1);
               }}
               placeholder="Search people…"
             />
           </label>
         </header>
 
-        {loading ? (
+        {catalog.loading ? (
           <div className="catalog__grid">
             {Array.from({ length: 12 }).map((_, i) => (
               <Skeleton key={i} shape="circle" height={170} />
             ))}
           </div>
-        ) : error ? (
-          <ErrorState onRetry={load} />
-        ) : actors.length === 0 ? (
+        ) : catalog.error ? (
+          <ErrorState onRetry={catalog.loadFirstPage} />
+        ) : catalog.items.length === 0 ? (
           <div className="catalog__empty meta">No people found.</div>
         ) : (
           <>
             <div className="catalog__grid">
-              {actors.map((a) => (
+              {catalog.items.map((a) => (
                 <PersonCard
                   key={a.id}
                   id={a.id}
@@ -118,29 +106,7 @@ export function ActorsView() {
               ))}
             </div>
 
-            {totalPages > 1 && (
-              <div className="catalog__pagination">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={page <= 1}
-                  onClick={() => setPage((p) => Math.max(1, p - 1))}
-                >
-                  Previous
-                </Button>
-                <span className="meta">
-                  Page {page} / {totalPages}
-                </span>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  disabled={page >= totalPages}
-                  onClick={() => setPage((p) => p + 1)}
-                >
-                  Next
-                </Button>
-              </div>
-            )}
+            <InfiniteScrollLoader hasMore={catalog.hasMore} loading={catalog.loadingMore} error={catalog.moreError} onLoadMore={catalog.loadMore} onRetry={catalog.loadMore} />
           </>
         )}
       </main>

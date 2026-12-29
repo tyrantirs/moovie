@@ -1,12 +1,14 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import { SiteHeader } from '@/components/navigation/SiteHeader';
 import { SiteFooter } from '@/components/navigation/SiteFooter';
 import { AnimeCard } from '@/components/cards/AnimeCard';
 import { AnimeFilterPanel, ANIME_YEAR_RANGES, type AnimeFilters } from '@/components/discover/AnimeFilterPanel';
 import { Button, Skeleton } from '@/components/primitives';
 import { ErrorState } from '@/components/feedback/ErrorState';
+import { InfiniteScrollLoader } from '@/components/catalog/InfiniteScrollLoader';
+import { useInfiniteCatalog } from '@/hooks/useInfiniteCatalog';
 
 type AnimeList = 'trending' | 'popular' | 'top' | 'movies';
 
@@ -41,17 +43,7 @@ const TABS: Array<{ label: string; value: AnimeList }> = [
 export function AnimeAnilistView() {
   const [list, setList] = useState<AnimeList>('popular');
   const [filters, setFilters] = useState<AnimeFilters>(INITIAL_FILTERS);
-  const [page, setPage] = useState(1);
-  const [lastPage, setLastPage] = useState(1);
-  const [hasNextPage, setHasNextPage] = useState(false);
-  const [items, setItems] = useState<AnimeItem[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(false);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(false);
-    try {
+  const fetchPage = useCallback(async (page: number) => {
       const params = new URLSearchParams({ list, page: String(page) });
       if (filters.tags.length) params.set('tags', filters.tags.join(','));
       if (list !== 'movies' && filters.format !== 'all') params.set('format', filters.format);
@@ -76,25 +68,17 @@ export function AnimeAnilistView() {
         }
       }
       if (!data) throw new Error('AniList request failed');
-      setItems(Array.isArray(data.items) ? data.items : []);
-      setLastPage(typeof data.lastPage === 'number' ? data.lastPage : page);
-      setHasNextPage(!!data.hasNextPage);
-    } catch {
-      setError(true);
-    } finally {
-      setLoading(false);
-    }
-  }, [filters, list, page]);
+      return {
+        items: Array.isArray(data.items) ? data.items : [],
+        totalPages: typeof data.lastPage === 'number' ? data.lastPage : data.hasNextPage ? page + 1 : page,
+      };
+  }, [filters, list]);
 
-  useEffect(() => {
-    const t = window.setTimeout(load, 150);
-    return () => window.clearTimeout(t);
-  }, [load]);
+  const catalog = useInfiniteCatalog(fetchPage, (item) => item.anilistId);
 
   const switchList = (next: AnimeList) => {
     if (next === list) return;
     setList(next);
-    setPage(1);
   };
 
   return (
@@ -126,24 +110,24 @@ export function AnimeAnilistView() {
           <AnimeFilterPanel
             filters={filters}
             formatLocked={list === 'movies'}
-            onChange={(next) => { setFilters(next); setPage(1); }}
-            onReset={() => { setFilters(INITIAL_FILTERS); setPage(1); }}
+            onChange={setFilters}
+            onReset={() => setFilters(INITIAL_FILTERS)}
           />
           <div>
-            {loading ? (
+            {catalog.loading ? (
               <div className="catalog__grid">
                 {Array.from({ length: 12 }).map((_, i) => (
                   <Skeleton key={i} shape="poster" />
                 ))}
               </div>
-            ) : error ? (
-              <ErrorState onRetry={load} />
-            ) : items.length === 0 ? (
+            ) : catalog.error ? (
+              <ErrorState onRetry={catalog.loadFirstPage} />
+            ) : catalog.items.length === 0 ? (
               <div className="catalog__empty meta">No anime matched those filters.</div>
             ) : (
               <>
                 <div className="catalog__grid">
-                  {items.map((item) => (
+                  {catalog.items.map((item) => (
                     <AnimeCard
                       key={item.anilistId}
                       title={item.title}
@@ -158,27 +142,7 @@ export function AnimeAnilistView() {
                   ))}
                 </div>
 
-                <div className="catalog__pagination">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={page <= 1}
-                    onClick={() => setPage((p) => Math.max(1, p - 1))}
-                  >
-                    Previous
-                  </Button>
-                  <span className="meta">
-                    Page {page} / {lastPage}
-                  </span>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    disabled={!hasNextPage}
-                    onClick={() => setPage((p) => p + 1)}
-                  >
-                    Next
-                  </Button>
-                </div>
+                <InfiniteScrollLoader hasMore={catalog.hasMore} loading={catalog.loadingMore} error={catalog.moreError} onLoadMore={catalog.loadMore} onRetry={catalog.loadMore} />
               </>
             )}
           </div>

@@ -5,8 +5,10 @@ import { SiteHeader } from '@/components/navigation/SiteHeader';
 import { SiteFooter } from '@/components/navigation/SiteFooter';
 import { PosterCard } from '@/components/cards/PosterCard';
 import { FilterPanel, type DiscoverFilters } from '@/components/discover/FilterPanel';
-import { Button, Skeleton } from '@/components/primitives';
+import { Skeleton } from '@/components/primitives';
 import { ErrorState } from '@/components/feedback/ErrorState';
+import { InfiniteScrollLoader } from '@/components/catalog/InfiniteScrollLoader';
+import { useInfiniteCatalog } from '@/hooks/useInfiniteCatalog';
 import { fetchDiscoverShows } from '@/lib/api/tv';
 import { useSettings } from '@/context/SettingsContext';
 import { getGenres, primeGenres } from '@/lib/genres';
@@ -21,11 +23,6 @@ export function TVShowsView() {
   const [listMode, setListMode] = useState<'catalogue' | 'trending' | 'airing-week'>('catalogue');
   const [routeReady, setRouteReady] = useState(false);
   const [filters, setFilters] = useState<DiscoverFilters>(INITIAL_FILTERS);
-  const [page, setPage] = useState(1);
-  const [totalPages, setTotalPages] = useState(1);
-  const [shows, setShows] = useState<TVShowType[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(false);
   const [genres, setGenres] = useState<Genre[]>([]);
 
   useEffect(() => { primeGenres(); getGenres('tv').then(setGenres).catch(() => {}); }, []);
@@ -36,22 +33,17 @@ export function TVShowsView() {
     setRouteReady(true);
   }, []);
 
-  const load = useCallback(async () => {
-    if (!routeReady) return;
-    setLoading(true);
-    setError(false);
-    try {
-      if (listMode !== 'catalogue') {
-        const endpoint = listMode === 'trending'
-          ? `https://api.themoviedb.org/3/trending/tv/week?page=${page}`
-          : `https://api.themoviedb.org/3/tv/on_the_air?language=en-US&page=${page}`;
-        const result = await fetchDiscoverShows(endpoint);
-        setShows(result.results ?? []);
-        setTotalPages(Math.min(result.total_pages ?? 1, 500));
-        return;
-      }
+  const fetchPage = useCallback(async (requestedPage: number) => {
+    if (!routeReady) return { items: [] as TVShowType[], totalPages: 1 };
+    if (listMode !== 'catalogue') {
+      const endpoint = listMode === 'trending'
+        ? `https://api.themoviedb.org/3/trending/tv/week?page=${requestedPage}`
+        : `https://api.themoviedb.org/3/tv/on_the_air?language=en-US&page=${requestedPage}`;
+      const result = await fetchDiscoverShows(endpoint);
+      return { items: result.results ?? [], totalPages: Math.min(result.total_pages ?? 1, 500) };
+    }
       const params = new URLSearchParams({
-        page: String(page),
+        page: String(requestedPage),
         sort_by: region && filters.sortBy === 'popularity.desc' ? 'vote_count.desc' : filters.sortBy,
       });
       if (!region) params.set('vote_count.gte', '30');
@@ -68,19 +60,10 @@ export function TVShowsView() {
       const res = await fetchDiscoverShows(
         `https://api.themoviedb.org/3/discover/tv?${params.toString()}`
       );
-      setShows(res.results ?? []);
-      setTotalPages(Math.min(res.total_pages ?? 1, 500));
-    } catch {
-      setError(true);
-    } finally {
-      setLoading(false);
-    }
-  }, [filters, listMode, page, region, routeReady]);
+      return { items: res.results ?? [], totalPages: Math.min(res.total_pages ?? 1, 500) };
+  }, [filters, listMode, region, routeReady]);
 
-  useEffect(() => {
-    const t = window.setTimeout(load, 220);
-    return () => window.clearTimeout(t);
-  }, [load]);
+  const catalog = useInfiniteCatalog(fetchPage, (show) => show.id);
 
   return (
     <>
@@ -96,22 +79,22 @@ export function TVShowsView() {
         </header>
 
         <div className="catalog__layout">
-          {listMode === 'catalogue' && <FilterPanel kind="tv" genres={genres} filters={filters} yearBounds={YEAR_BOUNDS} onChange={(next) => { setFilters(next); setPage(1); }} onReset={() => { setFilters(INITIAL_FILTERS); setPage(1); }} />}
+          {listMode === 'catalogue' && <FilterPanel kind="tv" genres={genres} filters={filters} yearBounds={YEAR_BOUNDS} onChange={setFilters} onReset={() => setFilters(INITIAL_FILTERS)} />}
           <div>
-            {loading ? (
+            {catalog.loading ? (
               <div className="catalog__grid">
                 {Array.from({ length: 12 }).map((_, i) => (
                   <Skeleton key={i} shape="poster" />
                 ))}
               </div>
-            ) : error ? (
-              <ErrorState onRetry={load} />
-            ) : shows.length === 0 ? (
+            ) : catalog.error ? (
+              <ErrorState onRetry={catalog.loadFirstPage} />
+            ) : catalog.items.length === 0 ? (
               <div className="catalog__empty meta">No series matched those filters.</div>
             ) : (
               <>
                 <div className="catalog__grid">
-                  {shows.map((s) => (
+                  {catalog.items.map((s) => (
                     <PosterCard
                       key={s.id}
                       id={s.id}
@@ -126,29 +109,7 @@ export function TVShowsView() {
                   ))}
                 </div>
 
-                {totalPages > 1 && (
-                  <div className="catalog__pagination">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={page <= 1}
-                      onClick={() => setPage((p) => Math.max(1, p - 1))}
-                    >
-                      Previous
-                    </Button>
-                    <span className="meta">
-                      Page {page} / {totalPages}
-                    </span>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={page >= totalPages}
-                      onClick={() => setPage((p) => p + 1)}
-                    >
-                      Next
-                    </Button>
-                  </div>
-                )}
+                <InfiniteScrollLoader hasMore={catalog.hasMore} loading={catalog.loadingMore} error={catalog.moreError} onLoadMore={catalog.loadMore} onRetry={catalog.loadMore} />
               </>
             )}
           </div>

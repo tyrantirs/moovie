@@ -7,6 +7,8 @@ import { PosterCard } from '@/components/cards/PosterCard';
 import { FilterPanel, type DiscoverFilters } from '@/components/discover/FilterPanel';
 import { Button, Skeleton } from '@/components/primitives';
 import { ErrorState } from '@/components/feedback/ErrorState';
+import { InfiniteScrollLoader } from '@/components/catalog/InfiniteScrollLoader';
+import { useInfiniteCatalog } from '@/hooks/useInfiniteCatalog';
 import { fetchDiscoverMovies } from '@/lib/api/movies';
 import { useSettings } from '@/context/SettingsContext';
 import { fetchDiscoverShows } from '@/lib/api/tv';
@@ -33,11 +35,6 @@ export function AnimeTmdbView() {
   const region = settings.region;
   const [tab, setTab] = useState<AnimeTab>('series');
   const [filters, setFilters] = useState<DiscoverFilters>(INITIAL_FILTERS);
-  const [page, setPage] = useState(1);
-  const [totalPages, setTotalPages] = useState(1);
-  const [items, setItems] = useState<AnimeItem[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(false);
   const [genres, setGenres] = useState<Genre[]>([]);
 
   const kind = tab === 'series' ? 'tv' : 'movie';
@@ -55,18 +52,14 @@ export function AnimeTmdbView() {
     if (next === tab) return;
     setTab(next);
     setFilters(INITIAL_FILTERS);
-    setPage(1);
   };
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(false);
-    try {
+  const fetchPage = useCallback(async (requestedPage: number) => {
       // Anime = Animation (genre 16) + Japanese original language, forced
       // on top of whatever extra genres the user picks in the filters.
       const forcedGenres = [ANIMATION_GENRE_ID, ...filters.genres.filter((g) => g !== ANIMATION_GENRE_ID)];
       const base = new URLSearchParams({
-        page: String(page),
+        page: String(requestedPage),
         sort_by: filters.sortBy,
         with_genres: forcedGenres.join(','),
         without_genres: '10762',
@@ -89,8 +82,7 @@ export function AnimeTmdbView() {
         if (filters.runtimeBand === 'standard') { base.set('with_runtime.gte', '30'); base.set('with_runtime.lte', '59'); }
         if (filters.runtimeBand === 'long') base.set('with_runtime.gte', '60');
         const res = await fetchDiscoverShows(`https://api.themoviedb.org/3/discover/tv?${base.toString()}`);
-        setItems(res.results ?? []);
-        setTotalPages(Math.min(res.total_pages ?? 1, 500));
+        return { items: res.results ?? [], totalPages: Math.min(res.total_pages ?? 1, 500) };
       } else {
         if (!region) base.set('vote_count.gte', '300');
         base.set('primary_release_date.gte', `${filters.yearRange[0]}-01-01`);
@@ -100,20 +92,11 @@ export function AnimeTmdbView() {
         if (filters.runtimeBand === 'feature') { base.set('with_runtime.gte', '120'); base.set('with_runtime.lte', '149'); }
         if (filters.runtimeBand === 'epic') base.set('with_runtime.gte', '150');
         const res = await fetchDiscoverMovies(`https://api.themoviedb.org/3/discover/movie?${base.toString()}`);
-        setItems(res.results ?? []);
-        setTotalPages(Math.min(res.total_pages ?? 1, 500));
+        return { items: res.results ?? [], totalPages: Math.min(res.total_pages ?? 1, 500) };
       }
-    } catch {
-      setError(true);
-    } finally {
-      setLoading(false);
-    }
-  }, [filters, page, region, tab]);
+  }, [filters, region, tab]);
 
-  useEffect(() => {
-    const t = window.setTimeout(load, 220);
-    return () => window.clearTimeout(t);
-  }, [load]);
+  const catalog = useInfiniteCatalog(fetchPage, (item) => item.id);
 
   return (
     <>
@@ -133,22 +116,22 @@ export function AnimeTmdbView() {
         </header>
 
         <div className="catalog__layout">
-          <FilterPanel kind={kind} genres={genres} filters={filters} yearBounds={YEAR_BOUNDS} onChange={(next) => { setFilters(next); setPage(1); }} onReset={() => { setFilters(INITIAL_FILTERS); setPage(1); }} />
+          <FilterPanel kind={kind} genres={genres} filters={filters} yearBounds={YEAR_BOUNDS} onChange={setFilters} onReset={() => setFilters(INITIAL_FILTERS)} />
           <div>
-            {loading ? (
+            {catalog.loading ? (
               <div className="catalog__grid">
                 {Array.from({ length: 12 }).map((_, i) => (
                   <Skeleton key={i} shape="poster" />
                 ))}
               </div>
-            ) : error ? (
-              <ErrorState onRetry={load} />
-            ) : items.length === 0 ? (
+            ) : catalog.error ? (
+              <ErrorState onRetry={catalog.loadFirstPage} />
+            ) : catalog.items.length === 0 ? (
               <div className="catalog__empty meta">No anime matched those filters.</div>
             ) : (
               <>
                 <div className="catalog__grid">
-                  {items.map((item) => (
+                  {catalog.items.map((item) => (
                     <PosterCard
                       key={`${kind}-${item.id}`}
                       id={item.id}
@@ -163,29 +146,7 @@ export function AnimeTmdbView() {
                   ))}
                 </div>
 
-                {totalPages > 1 && (
-                  <div className="catalog__pagination">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={page <= 1}
-                      onClick={() => setPage((p) => Math.max(1, p - 1))}
-                    >
-                      Previous
-                    </Button>
-                    <span className="meta">
-                      Page {page} / {totalPages}
-                    </span>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={page >= totalPages}
-                      onClick={() => setPage((p) => p + 1)}
-                    >
-                      Next
-                    </Button>
-                  </div>
-                )}
+                <InfiniteScrollLoader hasMore={catalog.hasMore} loading={catalog.loadingMore} error={catalog.moreError} onLoadMore={catalog.loadMore} onRetry={catalog.loadMore} />
               </>
             )}
           </div>

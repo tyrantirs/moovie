@@ -64,6 +64,18 @@
     margin-top: var(--s-8);
   }
 
+  &__infinite-sentinel { height: 1px; margin-top: var(--s-6); }
+  &__infinite-status {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--s-3);
+    min-height: 54px;
+    margin-top: var(--s-5);
+    color: var(--bone-300);
+    font-size: var(--fs-sm);
+  }
+
   &__empty {
     text-align: center;
     padding: var(--s-9) var(--s-4);
