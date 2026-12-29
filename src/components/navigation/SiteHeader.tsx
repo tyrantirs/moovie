@@ -398,7 +398,7 @@ export function SiteHeader() {
     </header>
 
     <nav className="mobile-bottom-nav" aria-label="Main navigation">
-      {primaryNav.slice(0, 3).map((item, index) => (
+      {primaryNav.slice(0, 4).map((item, index) => (
         <Link
           key={item.path}
           href={item.path}
@@ -406,7 +406,7 @@ export function SiteHeader() {
           aria-current={item.match(pathname) ? 'page' : undefined}
         >
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-            {index === 0 ? <><path d="m3 10 9-7 9 7" /><path d="M5 9v11h14V9M9 20v-6h6v6" /></> : index === 1 ? <><rect x="3" y="4" width="18" height="16" rx="3" /><path d="m10 9 5 3-5 3z" /></> : <><rect x="3" y="4" width="18" height="16" rx="3" /><path d="M8 4v16M16 4v16M3 9h5m-5 6h5m8-6h5m-5 6h5" /></>}
+            {index === 0 ? <><path d="m3 10 9-7 9 7" /><path d="M5 9v11h14V9M9 20v-6h6v6" /></> : index === 1 ? <><rect x="3" y="4" width="18" height="16" rx="3" /><path d="m10 9 5 3-5 3z" /></> : index === 2 ? <><rect x="3" y="4" width="18" height="16" rx="3" /><path d="M8 4v16M16 4v16M3 9h5m-5 6h5m8-6h5m-5 6h5" /></> : <><path d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1.1 5.8L12 16.9l-5.3 2.7 1.1-5.8L3.5 9.7l5.9-.9z" /></>}
           </svg>
           <span>{item.label}</span>
         </Link>

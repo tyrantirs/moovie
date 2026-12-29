@@ -77,8 +77,8 @@
     left: 50%;
     bottom: max(0.65rem, env(safe-area-inset-bottom));
     display: grid;
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    width: min(360px, calc(100vw - 2rem));
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    width: min(420px, calc(100vw - 2rem));
     min-height: 60px;
     padding: 0.35rem;
     transform: translateX(-50%);
