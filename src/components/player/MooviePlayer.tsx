@@ -564,7 +564,7 @@ export function MooviePlayer({
     onActiveServerChange?.(activeServer);
   }, [activeServer, onActiveServerChange]);
 
-  // Keep the active server pill visible in the horizontally scrollable row.
+  // Keep the active server row visible in the vertical server list.
   useEffect(() => {
     if (!settingsOpen || settingsView !== 'server') return;
     const container = serverPillsRef.current;
@@ -572,9 +572,9 @@ export function MooviePlayer({
     if (!container || !btn) return;
     const cRect = container.getBoundingClientRect();
     const bRect = btn.getBoundingClientRect();
-    if (bRect.left >= cRect.left && bRect.right <= cRect.right) return;
-    const target = container.scrollLeft + (bRect.left - cRect.left) - (container.clientWidth - bRect.width) / 2;
-    container.scrollTo({ left: Math.max(0, target), behavior: 'smooth' });
+    if (bRect.top >= cRect.top && bRect.bottom <= cRect.bottom) return;
+    const target = container.scrollTop + (bRect.top - cRect.top) - (container.clientHeight - bRect.height) / 2;
+    container.scrollTo({ top: Math.max(0, target), behavior: 'smooth' });
   }, [settingsOpen, settingsView, activeServer]);
   const giratinaTriedRef = useRef(false);
   const [isBuffering, setIsBuffering] = useState(false);

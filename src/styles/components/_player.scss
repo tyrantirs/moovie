@@ -1958,11 +1958,19 @@
 }
 
 .moovie-player__popover-pills--servers {
+    flex-direction: column;
     flex-wrap: nowrap;
-    overflow-x: auto;
-    scrollbar-width: none;
-    &::-webkit-scrollbar { display: none; }
-    .moovie-player__pill { flex: 0 0 auto; }
+    align-items: stretch;
+    max-height: 248px;
+    overflow-y: auto;
+    overflow-x: hidden;
+
+    .moovie-player__pill {
+      display: flex;
+      width: 100%;
+      justify-content: flex-start;
+      text-align: left;
+    }
   }
 
 
