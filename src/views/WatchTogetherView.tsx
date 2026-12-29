@@ -217,6 +217,7 @@ export function WatchTogetherView() {
   const [ownPosition, setOwnPosition] = useState(0);
   const [panelTab, setPanelTab] = useState<'chat' | 'people' | 'settings'>('chat');
   const [members, setMembers] = useState<WatchTogetherMember[]>([]);
+  const [kickingId, setKickingId] = useState('');
   const [playbackCommand, setPlaybackCommand] = useState<PlaybackCommand | null>(null);
   const [titleDraft, setTitleDraft] = useState('');
   const wsRef = useRef<WebSocket | null>(null);
@@ -343,6 +344,23 @@ export function WatchTogetherView() {
       addToast(`Host transferred to ${member.username}.`, 'success');
     } catch (err) {
       addToast(err instanceof Error ? err.message : 'Could not transfer host.', 'error');
+    }
+  };
+
+  const handleKickMember = async (member: WatchTogetherMember) => {
+    if (!activeRoom || !isHost || kickingId) return;
+    setKickingId(member.userId);
+    try {
+      await apiRequest(`/api/rooms/${activeRoom.id}/kick`, {
+        method: 'POST',
+        body: JSON.stringify({ userId: member.userId }),
+      });
+      setMembers((prev) => prev.filter((m) => m.userId !== member.userId));
+      addToast(`${member.username} was removed from the room.`, 'success');
+    } catch (err) {
+      addToast(err instanceof Error ? err.message : 'Could not remove that person.', 'error');
+    } finally {
+      setKickingId('');
     }
   };
 
@@ -547,6 +565,13 @@ export function WatchTogetherView() {
             setActiveRoom(event.room);
             setRooms((prev) => prev.map((r) => (r.id === event.room.id ? event.room : r)));
             addToast(`Hosting transferred to ${event.room.hostName}.`, 'info');
+          } else if (event.type === 'kicked') {
+            addToast('The host removed you from this room.', 'error');
+            setActiveRoom(null);
+            setMessages([]);
+            setMembers([]);
+            setShowMediaPicker(false);
+            setTheatreMode(false);
           }
         } catch {
           // ignore malformed WS frames
@@ -788,10 +813,6 @@ export function WatchTogetherView() {
   };
 
   const handleBotSuggestionPick = (item: ResolvedSuggestion) => {
-    if (!isHost) {
-      addToast('Only the host can change what the room is watching — ask them to click the poster.', 'info');
-      return;
-    }
     void updateActiveRoom(
       {
         mediaType: item.mediaType,
@@ -1337,7 +1358,10 @@ export function WatchTogetherView() {
                           {member.isHost && <span className="wt-member__badge">Host</span>}
                         </div>
                         {isHost && !member.isHost && member.userId !== user?.id && (
-                          <button type="button" className="wt-member__transfer" onClick={() => void handleTransferHost(member)}>Make host</button>
+                          <>
+                            <button type="button" className="wt-member__transfer" onClick={() => void handleTransferHost(member)}>Make host</button>
+                            <button type="button" className="wt-member__kick" disabled={kickingId === member.userId} onClick={() => void handleKickMember(member)}>{kickingId === member.userId ? 'Removing…' : 'Remove'}</button>
+                          </>
                         )}
                       </div>
                     ))}

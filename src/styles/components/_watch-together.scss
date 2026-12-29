@@ -1231,6 +1231,20 @@
     &:hover:not(:disabled) { background: rgba(255, 90, 31, 0.18); color: var(--bone-50); }
     &:disabled { opacity: 0.5; cursor: wait; }
   }
+
+  &__kick {
+    flex: 0 0 auto;
+    padding: 0.35rem 0.7rem;
+    border: 1px solid rgba(220, 38, 38, 0.45);
+    border-radius: var(--r-pill);
+    background: rgba(220, 38, 38, 0.08);
+    color: #fca5a5;
+    font: 600 var(--fs-xs) var(--font-ui);
+    cursor: pointer;
+
+    &:hover:not(:disabled) { background: rgba(220, 38, 38, 0.18); color: #fff; }
+    &:disabled { opacity: 0.5; cursor: wait; }
+  }
 }
 
 .wt-group-setting {

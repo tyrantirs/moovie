@@ -162,6 +162,15 @@ db.exec(`
   }
 }
 
+db.exec(`
+  CREATE TABLE IF NOT EXISTS wt_room_kicks (
+    room_id TEXT NOT NULL,
+    user_id TEXT NOT NULL,
+    kicked_at TEXT NOT NULL,
+    PRIMARY KEY (room_id, user_id)
+  );
+`);
+
 const commentColumns = db.prepare('PRAGMA table_info(comments)').all().map((column) => column.name);
 if (!commentColumns.includes('reply_count')) db.exec('ALTER TABLE comments ADD COLUMN reply_count INTEGER NOT NULL DEFAULT 0');
 db.exec(`
@@ -339,8 +348,18 @@ function mapRoom(row) {
   };
 }
 
+function isUserKicked(roomId, userId) {
+  if (!roomId || !userId) return false;
+  return Boolean(
+    db.prepare('SELECT 1 FROM wt_room_kicks WHERE room_id = ? AND user_id = ?')
+      .get(String(roomId).toUpperCase(), userId),
+  );
+}
+
 function canAccessRoom(row, req) {
-  return Boolean(row?.is_public) || Boolean(row?.host_user_id && getAuthUser(req)?.id === row.host_user_id);
+  if (!row) return false;
+  if (isUserKicked(row.id, getAuthUser(req)?.id)) return false;
+  return Boolean(row.is_public) || Boolean(row.host_user_id && getAuthUser(req)?.id === row.host_user_id);
 }
 
 function generateRoomCode() {
@@ -504,10 +523,12 @@ function cleanupExpiredWatchParties() {
   if (expired.length === 0) return 0;
 
   const deleteMessages = db.prepare('DELETE FROM wt_messages WHERE UPPER(room_id) = ?');
+  const deleteKicks = db.prepare('DELETE FROM wt_room_kicks WHERE room_id = ?');
   const deleteRoom = db.prepare('DELETE FROM wt_rooms WHERE id = ?');
   const cleanup = db.transaction(() => {
     for (const row of expired) {
       deleteMessages.run(String(row.id).toUpperCase());
+      deleteKicks.run(String(row.id).toUpperCase());
       deleteRoom.run(row.id);
     }
   });
@@ -518,8 +539,9 @@ function cleanupExpiredWatchParties() {
 cleanupExpiredWatchParties();
 
 function socketCanAccessRoom(ws, roomId) {
+  if (!ws.userId || isUserKicked(roomId, ws.userId)) return false;
   const room = db.prepare('SELECT is_public, host_user_id FROM wt_rooms WHERE UPPER(id) = UPPER(?)').get(roomId);
-  return Boolean(ws.userId && room && (room.is_public || room.host_user_id === ws.userId));
+  return Boolean(room && (room.is_public || room.host_user_id === ws.userId));
 }
 
 function removeVoicePeer(ws) {
@@ -1521,6 +1543,41 @@ app.post('/api/rooms/:id/transfer-host', requireAuth, rateLimit({ windowMs: 60_0
   broadcastRoomEvent(room.id, { type: 'host_changed', roomId: String(room.id).toUpperCase(), room: updated });
   broadcastPresence(room.id);
   res.json({ room: updated });
+});
+
+app.post('/api/rooms/:id/kick', requireAuth, rateLimit({ windowMs: 60_000, max: 10 }), (req, res) => {
+  const room = db.prepare('SELECT * FROM wt_rooms WHERE UPPER(id) = UPPER(?)').get(req.params.id);
+  if (!room || !canAccessRoom(room, req)) return res.status(404).json({ error: 'Room not found.' });
+  if (room.host_user_id !== req.user.id) {
+    return res.status(403).json({ error: 'Only the host can remove people from this room.' });
+  }
+  const targetUserId = String(req.body?.userId || '');
+  if (!targetUserId) return res.status(400).json({ error: 'No user specified.' });
+  if (targetUserId === req.user.id) return res.status(400).json({ error: 'You cannot remove yourself.' });
+  const targetUser = db.prepare('SELECT username FROM users WHERE id = ?').get(targetUserId);
+  if (!targetUser) return res.status(400).json({ error: 'User not found.' });
+  const roomId = String(room.id).toUpperCase();
+  db.prepare('INSERT OR IGNORE INTO wt_room_kicks (room_id, user_id, kicked_at) VALUES (?, ?, ?)')
+    .run(roomId, targetUserId, new Date().toISOString());
+  const message = {
+    id: `msg_${crypto.randomUUID()}`,
+    roomId,
+    sender: 'System',
+    senderRole: 'system',
+    text: `${targetUser.username} was removed by the host.`,
+    timestamp: new Date().toISOString(),
+  };
+  db.prepare('INSERT INTO wt_messages (id, room_id, sender, sender_role, text, timestamp) VALUES (?, ?, ?, ?, ?, ?)')
+    .run(message.id, message.roomId, message.sender, message.senderRole, message.text, message.timestamp);
+  broadcastRoomEvent(roomId, { type: 'message_added', message });
+  for (const client of wss.clients) {
+    if (client.readyState === 1 && client.roomId === roomId && client.userId === targetUserId) {
+      try { client.send(JSON.stringify({ type: 'kicked', roomId })); } catch { /* ignore */ }
+      try { client.close(4003, 'Removed by host'); } catch { /* ignore */ }
+    }
+  }
+  broadcastPresence(roomId);
+  res.json({ ok: true, userId: targetUserId });
 });
 
 app.get('/api/rooms/:id/messages', requireAuth, (req, res) => {
