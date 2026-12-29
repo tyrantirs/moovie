@@ -741,7 +741,7 @@ async function evaluate(event) {
 
   if (hardHit && !AUTO_BAN_ENABLED) {
     logEvent({ action: 'warn', ip, kind, path: reqPath, ua: ua.slice(0, 200), origin, referer, reason: hardHit.reason, detail: hardHit.detail, score: 100, source, url: exactUrl, autoBanDisabled: true });
-    if (shouldNotify(`warn:${ip}`, 10 * 60 * 1000)) {
+    if (!goodCrawler && shouldNotify(`warn:${ip}`, 10 * 60 * 1000)) {
       await notifyWarn(normalized, hardHit.reason, hardHit.detail);
     }
     return { action: 'warn', reason: hardHit.reason, score: 100, autoBanDisabled: true };
@@ -766,7 +766,7 @@ async function evaluate(event) {
 
   if (total >= 35) {
     logEvent({ action: 'warn', ip, kind, path: reqPath, ua: ua.slice(0, 200), origin, referer, reason: reasons.join('+'), score: total, source, url: exactUrl });
-    if (shouldNotify(`warn:${ip}`, 10 * 60 * 1000)) {
+    if (!goodCrawler && shouldNotify(`warn:${ip}`, 10 * 60 * 1000)) {
       await notifyWarn(normalized, reasons.join('+') || 'suspicious', distinctIds >= 25 ? `${distinctIds} distinct titles in 10 minutes` : '');
     }
     return { action: 'warn', reason: reasons.join('+'), score: total };
