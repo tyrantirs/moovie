@@ -480,7 +480,6 @@ export function MooviePlayer({
     if (activeServer === 'zekrom') return;
     if (zekromOptionsFetchRef.current === cacheKey) return;
     zekromOptionsFetchRef.current = cacheKey;
-    let cancelled = false;
     const absoluteEpisode =
       seasons.filter((s) => s.season_number > 0 && s.season_number < season).reduce((sum, s) => sum + (s.episode_count || 0), 0) + episode;
     void fetchAnimeStream('zekrom', {
@@ -493,12 +492,19 @@ export function MooviePlayer({
       audio: animeAudio,
       ...(zekromVariantId ? { variantId: zekromVariantId } : {}),
     }).then(({ data }) => {
-      if (!cancelled && data?.audioOptions?.length) setZekromAudioOptions(data.audioOptions);
-    }).catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [settingsView, activeServer, mediaId, mediaType, season, episode, title, seasons, animeAudio, zekromVariantId]);
+      // No cleanup-cancel: re-renders during playback must not discard
+      // the result. The cache ref (cleared per title) is the guard.
+      if (zekromOptionsFetchRef.current !== cacheKey) return;
+      if (data?.audioOptions?.length) {
+        setZekromAudioOptions(data.audioOptions);
+      } else {
+        // Allow a retry next time the menu opens.
+        zekromOptionsFetchRef.current = null;
+      }
+    }).catch(() => {
+      if (zekromOptionsFetchRef.current === cacheKey) zekromOptionsFetchRef.current = null;
+    });
+  }, [settingsView, activeServer, mediaId, mediaType, season, episode]);
   const applyingRemoteRef = useRef(false);
   const lastSyncReportRef = useRef(0);
 
