@@ -78,6 +78,7 @@ export interface MooviePlayerProps {
   onSeasonChange?: (season: number) => void;
   onSelectEpisode?: (episode: number) => void;
   onReady?: () => void;
+  explicitServer?: boolean;
   onUnavailable?: () => void;
   onActiveServerChange?: (server: DirectPlayerServer) => void;
   playbackCommand?: PlaybackCommand | null;
@@ -315,6 +316,7 @@ export function MooviePlayer({
   mediaType = 'movie',
   preferredServer = 'arceus',
   isAnime = false,
+  explicitServer = false,
   season = 1,
   episode = 1,
   releaseYear,
@@ -409,6 +411,7 @@ export function MooviePlayer({
   const [videoError, setVideoError] = useState(false);
   const [activeServer, setActiveServer] = useState<'arceus' | 'giratina' | 'rayquaza' | 'dialga' | 'palkia'>('arceus');
   const [animeAudio, setAnimeAudio] = useState<'sub' | 'dub'>('sub');
+  const explicitPickRef = useRef(false);
   const animeAudioInitRef = useRef(false);
   useEffect(() => {
     if (settingsReady && !animeAudioInitRef.current) {
@@ -537,6 +540,10 @@ export function MooviePlayer({
   const handlePlaybackError = useCallback(() => {
     setIsBuffering(false);
     setResolving(false);
+    if (explicitServer || explicitPickRef.current) {
+      setVideoError(true);
+      return;
+    }
     if (activeServer === 'arceus' && !giratinaTriedRef.current) {
       const video = videoRef.current;
       const resumeTime = video?.currentTime || lastTimeRef.current;
@@ -563,7 +570,7 @@ export function MooviePlayer({
       return;
     }
     setVideoError(true);
-  }, [activeServer, episode, mediaId, mediaType, season, settings.playback.lowDataMode]);
+  }, [activeServer, episode, mediaId, mediaType, season, settings.playback.lowDataMode, explicitServer]);
 
   const updateSubtitleSettings = useCallback(
     (patch: Partial<SubtitleSettings>) => {
@@ -645,9 +652,12 @@ export function MooviePlayer({
 
   useEffect(() => {
     if (!videoError || resolving || unavailableNotifiedRef.current) return;
+    // Explicitly chosen servers never auto-switch: the player error UI
+    // (with the server pills) is the end of the road for those.
+    if (explicitServer || explicitPickRef.current) return;
     unavailableNotifiedRef.current = true;
     onUnavailableRef.current?.();
-  }, [resolving, videoError]);
+  }, [resolving, videoError, explicitServer]);
 
   useEffect(() => {
     let cancelled = false;
@@ -772,6 +782,10 @@ export function MooviePlayer({
         setVaultMessage(partner.data.error);
       }
       setStreamUrl(null);
+      if (explicitServer || explicitPickRef.current) {
+        setVideoError(true);
+        return;
+      }
       const giratina = await fetchRayquazaStream(mediaId, mediaType, season, episode);
       if (cancelled) return;
       setStreamInfo(giratina.data);
@@ -786,12 +800,23 @@ export function MooviePlayer({
         setAssetBaseUrls(getStreamAssetBaseUrls(giratina.data.streamUrl, []));
         return;
       }
+      if (isAnime) {
+        for (const server of ['rayquaza', 'dialga', 'palkia'] as const) {
+          const ok = await tryLoadAnimeServer(server, animeAudio);
+          if (cancelled) return;
+          if (ok) return;
+        }
+      }
       setVideoError(true);
     }
 
     loadStream()
       .catch(() => {
         if (cancelled) return;
+        if (explicitServer || explicitPickRef.current) {
+          setVideoError(true);
+          return undefined;
+        }
         setStreamUrl(null);
         giratinaTriedRef.current = true;
         return fetchRayquazaStream(mediaId, mediaType, season, episode).then(({ data }) => {
@@ -924,12 +949,7 @@ export function MooviePlayer({
     };
   }, [assetBaseUrls]);
 
-  const loadAnimeServer = async (server: AnimeServerId, audioOverride?: 'sub' | 'dub') => {
-    const audio = audioOverride ?? animeAudio;
-    setActiveServer(server);
-    setVideoError(false);
-    setResolving(true);
-    setVaultMessage(null);
+  const tryLoadAnimeServer = async (server: AnimeServerId, audio: 'sub' | 'dub'): Promise<boolean> => {
     const absoluteEpisode =
       seasons
         .filter((s) => s.season_number > 0 && s.season_number < season)
@@ -946,6 +966,7 @@ export function MooviePlayer({
       });
       setStreamInfo(data);
       if (data?.success && data.streamUrl) {
+        setActiveServer(server);
         setStreamUrl(data.streamUrl);
         setIsBuffering(true);
         setQualityOptions([]);
@@ -956,19 +977,30 @@ export function MooviePlayer({
         if (audio === 'dub' && data.hasDub === false) {
           addToast('English dub unavailable on this server — showing Sub.', 'info');
         }
-      } else {
-        setVaultMessage(data?.error || 'This server has no stream for this title.');
-        setVideoError(true);
+        return true;
       }
+      setVaultMessage(data?.error || 'This server has no stream for this title.');
+      return false;
     } catch {
       setVaultMessage('This server could not load this title.');
-      setVideoError(true);
-    } finally {
-      setResolving(false);
+      return false;
     }
   };
 
+  const loadAnimeServer = async (server: AnimeServerId, audioOverride?: 'sub' | 'dub') => {
+    const audio = audioOverride ?? animeAudio;
+    explicitPickRef.current = true;
+    setActiveServer(server);
+    setVideoError(false);
+    setResolving(true);
+    setVaultMessage(null);
+    const ok = await tryLoadAnimeServer(server, audio);
+    if (!ok) setVideoError(true);
+    setResolving(false);
+  };
+
   const reloadArceus = async () => {
+    explicitPickRef.current = true;
     setActiveServer('arceus');
     giratinaTriedRef.current = false;
     if (streamUrl && !videoError) return;
@@ -2143,7 +2175,7 @@ export function MooviePlayer({
               >
                 Arceus
               </button>
-              <button type="button" className={`moovie-player__pill ${activeServer === 'giratina' ? 'is-active' : ''}`} onClick={() => { setVideoError(false); setResolving(true); void fetchRayquazaStream(mediaId, mediaType, season, episode).then(({ data }) => { setStreamInfo(data); if (data?.success && data.streamUrl) { setActiveServer('giratina'); setStreamUrl(data.streamUrl); setIsBuffering(true); setSubtitleTracks(data.subtitles || []); setStreamKey((key) => key + 1); } else setVideoError(true); }).finally(() => setResolving(false)); }}>Giratina</button>
+              <button type="button" className={`moovie-player__pill ${activeServer === 'giratina' ? 'is-active' : ''}`} onClick={() => { explicitPickRef.current = true; setVideoError(false); setResolving(true); void fetchRayquazaStream(mediaId, mediaType, season, episode).then(({ data }) => { setStreamInfo(data); if (data?.success && data.streamUrl) { setActiveServer('giratina'); setStreamUrl(data.streamUrl); setIsBuffering(true); setSubtitleTracks(data.subtitles || []); setStreamKey((key) => key + 1); } else setVideoError(true); }).finally(() => setResolving(false)); }}>Giratina</button>
                 <button
                   type="button"
                   className={`moovie-player__pill ${activeServer === 'rayquaza' ? 'is-active' : ''}`}

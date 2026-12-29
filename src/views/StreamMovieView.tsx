@@ -34,6 +34,7 @@ export function StreamMovieView({ id }: { id: string }) {
   const [serverIndex, setServerIndex] = useState(0);
   const [sourceMode, setSourceMode] = useState<'direct' | 'embed'>('direct');
   const [directServer, setDirectServer] = useState<DirectPlayerServer>('arceus');
+  const userChoseServerRef = useRef(false);
   const [playingServer, setPlayingServer] = useState<DirectPlayerServer | null>(null);
   const [embedProvider, setEmbedProvider] = useState<EmbedPlayerProvider>('vidgold');
   const [loading, setLoading] = useState(true);
@@ -175,12 +176,15 @@ export function StreamMovieView({ id }: { id: string }) {
                     imdbId={movie.imdb_id}
                     mediaType="movie"
                     preferredServer={directServer}
+                    explicitServer={userChoseServerRef.current}
                     isAnime={movie.original_language === 'ja' && movie.genres.some((g) => g.id === 16)}
                     releaseYear={movie.release_date?.slice(0, 4)}
                     backHref={`/movie/${id}`}
                     onActiveServerChange={setPlayingServer}
                     onUnavailable={() => {
-                      addToast('That server has no stream for this title — pick another server above.', 'info');
+                      setEmbedProvider('vidgold');
+                      setSourceMode('embed');
+                      addToast('Direct servers unavailable — switched to Vidgold.', 'info');
                     }}
                   />
                 ) : (
@@ -188,7 +192,7 @@ export function StreamMovieView({ id }: { id: string }) {
                     <iframe className="stream-frame__external-iframe" src={externalEmbedUrl} title={`${movie.title} on ${embedProvider === 'vidgold' ? 'Vidgold' : embedProvider === 'vidrift' ? 'Vidrift' : 'VidMario'}`} allow="autoplay *; fullscreen *; encrypted-media *; picture-in-picture *" allowFullScreen referrerPolicy="strict-origin-when-cross-origin" />
                   </div>
                 )}
-                <PlayerSourceControls mode={sourceMode} directServer={directServer} embedProvider={embedProvider} onModeChange={setSourceMode} onDirectServerChange={setDirectServer} onEmbedProviderChange={setEmbedProvider} playingServer={playingServer} />
+                <PlayerSourceControls mode={sourceMode} directServer={directServer} embedProvider={embedProvider} onModeChange={setSourceMode} onDirectServerChange={(server) => { userChoseServerRef.current = true; setDirectServer(server); }} onEmbedProviderChange={setEmbedProvider} playingServer={playingServer} />
               </div>
               <WatchSuggestions items={suggestions} hasMore={suggestionsHasMore} loadingMore={suggestionsLoading} onLoadMore={loadMoreSuggestions} />
             </div>

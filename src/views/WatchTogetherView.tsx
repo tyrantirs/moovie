@@ -420,6 +420,7 @@ export function WatchTogetherView() {
   const [members, setMembers] = useState<WatchTogetherMember[]>([]);
   const [kickingId, setKickingId] = useState('');
   const [hostBusyId, setHostBusyId] = useState('');
+  const wtExplicitServerRef = useRef(false);
   const [playbackCommand, setPlaybackCommand] = useState<PlaybackCommand | null>(null);
   const [titleDraft, setTitleDraft] = useState('');
   const wsRef = useRef<WebSocket | null>(null);
@@ -1705,12 +1706,15 @@ export function WatchTogetherView() {
                         mediaType={activeRoom.mediaType}
                         preferredServer={directServerForIndex(activeRoom.serverIndex)}
                         isAnime={activeRoom.serverIndex >= 5}
+                        explicitServer={wtExplicitServerRef.current || activeRoom.serverIndex === 1 || activeRoom.serverIndex >= 5}
                         season={activeRoom.season}
                         episode={activeRoom.episode}
                         playbackCommand={playbackCommand}
                         onPlaybackStateChange={handlePlayerPlaybackState}
                         onUnavailable={() => {
-                          addToast('That server has no stream for this title — pick another server above.', 'info');
+                          if (isEmbedServerIndex(activeRoom.serverIndex)) return;
+                          addToast('Direct servers unavailable — switched to Vidgold.', 'info');
+                          void updateActiveRoom({ serverIndex: 2 });
                         }}
                       />
                     ) : (
@@ -1741,8 +1745,8 @@ export function WatchTogetherView() {
                       mode={isEmbedServerIndex(activeRoom.serverIndex) ? 'embed' : 'direct'}
                       directServer={directServerForIndex(activeRoom.serverIndex)}
                       embedProvider={embedProviderForIndex(activeRoom.serverIndex)}
-                      onModeChange={(mode) => updateActiveRoom({ serverIndex: mode === 'direct' ? 0 : 2 })}
-                      onDirectServerChange={(server) => updateActiveRoom({ serverIndex: DIRECT_SERVER_INDEX[server] })}
+                      onModeChange={(mode) => { if (mode === 'direct') wtExplicitServerRef.current = true; void updateActiveRoom({ serverIndex: mode === 'direct' ? 0 : 2 }); }}
+                      onDirectServerChange={(server) => { wtExplicitServerRef.current = true; void updateActiveRoom({ serverIndex: DIRECT_SERVER_INDEX[server] }); }}
                       onEmbedProviderChange={(provider: EmbedPlayerProvider) => updateActiveRoom({ serverIndex: provider === 'vidgold' ? 2 : provider === 'vidrift' ? 3 : 4 })}
                     />
                   </div>
@@ -1941,8 +1945,8 @@ export function WatchTogetherView() {
                       mode={isEmbedServerIndex(activeRoom.serverIndex) ? 'embed' : 'direct'}
                       directServer={directServerForIndex(activeRoom.serverIndex)}
                       embedProvider={embedProviderForIndex(activeRoom.serverIndex)}
-                      onModeChange={(mode) => updateActiveRoom({ serverIndex: mode === 'direct' ? 0 : 2 })}
-                      onDirectServerChange={(server) => updateActiveRoom({ serverIndex: DIRECT_SERVER_INDEX[server] })}
+                      onModeChange={(mode) => { if (mode === 'direct') wtExplicitServerRef.current = true; void updateActiveRoom({ serverIndex: mode === 'direct' ? 0 : 2 }); }}
+                      onDirectServerChange={(server) => { wtExplicitServerRef.current = true; void updateActiveRoom({ serverIndex: DIRECT_SERVER_INDEX[server] }); }}
                       onEmbedProviderChange={(provider: EmbedPlayerProvider) => updateActiveRoom({ serverIndex: provider === 'vidgold' ? 2 : provider === 'vidrift' ? 3 : 4 })}
                     />
                   </div>

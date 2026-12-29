@@ -30,6 +30,7 @@ interface StreamFrameProps {
   episodesLoading?: boolean;
   onSeasonChange?: (season: number) => void;
   onSelectEpisode?: (episode: number) => void;
+  explicitServer?: boolean;
   onUnavailable?: () => void;
   onActiveServerChange?: (server: DirectPlayerServer) => void;
 }
@@ -51,6 +52,7 @@ export function StreamFrame({
   mediaType = 'movie',
   preferredServer = 'arceus',
   isAnime = false,
+  explicitServer = false,
   season = 0,
   episode = 0,
   releaseYear,
@@ -144,6 +146,7 @@ export function StreamFrame({
               mediaType={mediaType}
               preferredServer={preferredServer}
               isAnime={isAnime}
+              explicitServer={explicitServer}
               season={season || 1}
               episode={episode || 1}
               releaseYear={releaseYear}
