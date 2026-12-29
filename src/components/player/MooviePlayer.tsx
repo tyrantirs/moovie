@@ -414,6 +414,8 @@ export function MooviePlayer({
   const [zekromVariantId, setZekromVariantId] = useState<string | null>(null);
   const [zekromAudioOptions, setZekromAudioOptions] = useState<Array<{ label: string; variantId: string }> | null>(null);
   const zekromOptionsFetchRef = useRef<string | null>(null);
+  const [reshiramAvailable, setReshiramAvailable] = useState(false);
+  const reshiramOptionsFetchRef = useRef<string | null>(null);
   const explicitPickRef = useRef(false);
   const animeAudioInitRef = useRef(false);
   useEffect(() => {
@@ -427,13 +429,32 @@ export function MooviePlayer({
   useEffect(() => {
     setZekromAudioOptions(null);
     zekromOptionsFetchRef.current = null;
+    setReshiramAvailable(false);
+    reshiramOptionsFetchRef.current = null;
   }, [mediaId, mediaType, season, episode]);
 
   // Populate Zekrom audio variants whenever the Audio menu opens,
   // whatever direct server is currently playing.
   useEffect(() => {
-    if (settingsView !== 'audio' || activeServer === 'zekrom') return;
+    if (settingsView !== 'audio') return;
     const cacheKey = `${mediaId}:${mediaType}:${season}:${episode}`;
+    if (activeServer !== 'reshiram' && reshiramOptionsFetchRef.current !== cacheKey) {
+      reshiramOptionsFetchRef.current = cacheKey;
+      const absoluteEpisodeForReshiram =
+        seasons.filter((s) => s.season_number > 0 && s.season_number < season).reduce((sum, s) => sum + (s.episode_count || 0), 0) + episode;
+      void fetchAnimeStream('reshiram', {
+        tmdbId: mediaId,
+        title,
+        type: mediaType,
+        season,
+        episode,
+        absoluteEpisode: absoluteEpisodeForReshiram,
+        audio: animeAudio,
+      }).then(({ data }) => {
+        if (data?.success && data.streamUrl) setReshiramAvailable(true);
+      }).catch(() => {});
+    }
+    if (activeServer === 'zekrom') return;
     if (zekromOptionsFetchRef.current === cacheKey) return;
     zekromOptionsFetchRef.current = cacheKey;
     let cancelled = false;
@@ -2141,11 +2162,11 @@ export function MooviePlayer({
 
           {settingsView === 'audio' && <div className="moovie-player__popover-group">
             <span className="moovie-player__popover-label">Audio track</span>
-            {zekromDisplayOptions && zekromDisplayOptions.length > 1 && (
+            {((zekromDisplayOptions && zekromDisplayOptions.length > 1) || (reshiramAvailable && activeServer !== 'reshiram')) && (
               <>
                 <span className="moovie-player__popover-label">Audio version</span>
-                <div className="moovie-player__popover-pills" aria-label="Zekrom audio versions">
-                  {zekromDisplayOptions.map((option) => (
+                <div className="moovie-player__popover-pills" aria-label="Audio versions">
+                  {zekromDisplayOptions && zekromDisplayOptions.length > 1 && zekromDisplayOptions.map((option) => (
                     <button
                       key={option.variantId}
                       type="button"
@@ -2159,6 +2180,17 @@ export function MooviePlayer({
                       {option.label}
                     </button>
                   ))}
+                  {reshiramAvailable && activeServer !== 'reshiram' && (
+                    <button
+                      type="button"
+                      className="moovie-player__pill"
+                      aria-pressed={false}
+                      title="Russian audio via Reshiram"
+                      onClick={() => void loadAnimeServer('reshiram')}
+                    >
+                      Russian
+                    </button>
+                  )}
                 </div>
               </>
             )}
