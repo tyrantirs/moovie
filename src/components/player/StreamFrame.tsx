@@ -35,6 +35,19 @@ interface StreamFrameProps {
   onActiveServerChange?: (server: DirectPlayerServer) => void;
 }
 
+function normalizeEmbedUrl(value: string): string {
+  try {
+    const url = new URL(value, 'http://local');
+    url.searchParams.delete('t');
+    url.searchParams.delete('startAt');
+    url.searchParams.delete('start');
+    url.searchParams.delete('time');
+    return url.toString();
+  } catch {
+    return value;
+  }
+}
+
 const LOADING_MESSAGES = [
   'Threading the reel…',
   'Cueing the projector…',
@@ -103,7 +116,14 @@ export function StreamFrame({
     ? getWebImage(posterPath, 'medium')
     : '';
 
+  const lastEmbedKeyRef = useRef('');
   useEffect(() => {
+    // Resume timestamps ride along in embedUrl and change as playback
+    // progress saves — those alone must not resurrect the loading
+    // overlay (nothing would ever clear it again).
+    const normalized = normalizeEmbedUrl(embedUrl);
+    if (normalized === lastEmbedKeyRef.current) return;
+    lastEmbedKeyRef.current = normalized;
     setIsLoading(true);
     setHasError(false);
   }, [embedUrl]);

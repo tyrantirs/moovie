@@ -1097,6 +1097,9 @@ export function MooviePlayer({
     const ok = await tryLoadAnimeServer(server, audio, variantId);
     if (!ok) setVideoError(true);
     setResolving(false);
+    // Clear any parent loading overlay (e.g. StreamFrame) after
+    // manual server/audio switches, not just the initial load.
+    onReadyRef.current?.();
   };
 
   const reloadArceus = async () => {
