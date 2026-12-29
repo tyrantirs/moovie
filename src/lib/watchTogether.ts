@@ -38,7 +38,7 @@ export interface WatchTogetherMessage {
   id: string;
   roomId: string;
   sender: string;
-  senderRole: 'host' | 'guest' | 'system';
+  senderRole: 'host' | 'guest' | 'system' | 'bot';
   text: string;
   timestamp: string;
 }

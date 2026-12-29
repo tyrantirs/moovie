@@ -991,6 +991,17 @@
     }
   }
 
+  &--bot {
+    .wt-msg__body {
+      background: rgba(255, 90, 31, 0.08);
+      border-color: rgba(255, 90, 31, 0.35);
+    }
+
+    .wt-msg__sender {
+      color: var(--ember);
+    }
+  }
+
   &__body {
     min-width: 0;
     flex: 0 1 auto;

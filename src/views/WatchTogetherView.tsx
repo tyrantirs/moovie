@@ -1030,7 +1030,7 @@ export function WatchTogetherView() {
                       return (
                         <div
                           key={msg.id}
-                          className={`wt-msg ${isOwn ? 'wt-msg--own' : ''}`}
+                          className={`wt-msg ${isOwn ? 'wt-msg--own' : ''} ${msg.senderRole === 'bot' ? 'wt-msg--bot' : ''}`.trim()}
                         >
                           <div className="wt-msg__body">
                             <div className="wt-msg__meta">
@@ -1087,7 +1087,7 @@ export function WatchTogetherView() {
                     ref={chatInputRef}
                     type="text"
                     className="wt-input"
-                    placeholder="Type a message…"
+                    placeholder="Type a message… (@bot can help)"
                     value={chatInput}
                     onChange={(e) => setChatInput(e.target.value)}
                     maxLength={400}

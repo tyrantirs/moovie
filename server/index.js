@@ -18,7 +18,7 @@ try {
   const localEnv = fs.readFileSync(path.join(__dirname, '.env'), 'utf8');
   for (const line of localEnv.split(/\r?\n/)) {
     const match = line.match(/^\s*([A-Z_][A-Z0-9_]*)\s*=\s*(.*?)\s*$/);
-    if (!match || !['JWT_SECRET', 'ADMIN_CODE', 'DEPLOY_SECRET', 'CORS_ORIGINS', 'KLIPY_API_KEY', 'OPENSUBTITLES_API_KEY', 'HOST', 'PORT', 'DB_DIR', 'SHIELD_SECRET', 'SHIELD_URL', 'SHIELD_STATE_FILE'].includes(match[1]) || process.env[match[1]]) continue;
+    if (!match || !['JWT_SECRET', 'ADMIN_CODE', 'DEPLOY_SECRET', 'CORS_ORIGINS', 'KLIPY_API_KEY', 'OPENSUBTITLES_API_KEY', 'GROQ_API_KEY', 'GROQ_MODEL', 'HOST', 'PORT', 'DB_DIR', 'SHIELD_SECRET', 'SHIELD_URL', 'SHIELD_STATE_FILE'].includes(match[1]) || process.env[match[1]]) continue;
     process.env[match[1]] = match[2].replace(/^(?:"([\s\S]*)"|'([\s\S]*)')$/, (_whole, doubleQuoted, singleQuoted) => doubleQuoted ?? singleQuoted);
   }
 } catch { /* A local env file is optional. */ }
@@ -1459,6 +1459,99 @@ app.get('/api/rooms/:id/messages', requireAuth, (req, res) => {
   });
 });
 
+
+// ── Watch Together @bot assistant (Groq) ─────────────────────────────
+// A room member writes "@bot <question>" in chat; the reply is posted
+// back as a 'bot' message so the whole room sees it. Fire-and-forget:
+// the user's own message responds immediately, the bot answer arrives
+// via the usual message_added broadcast a moment later.
+const BOT_SENDER = '🤖 Moovie Bot';
+const BOT_COOLDOWN_MS = 12_000;
+const botLastCallAt = new Map();
+
+function insertBotMessage(roomId, text) {
+  const message = {
+    id: `msg_${crypto.randomUUID()}`,
+    roomId,
+    sender: BOT_SENDER,
+    senderRole: 'bot',
+    text: String(text).slice(0, 1000),
+    timestamp: new Date().toISOString(),
+  };
+  db.prepare(`
+    INSERT INTO wt_messages (id, room_id, sender, sender_role, text, timestamp)
+    VALUES (?, ?, ?, ?, ?, ?)
+  `).run(message.id, message.roomId, message.sender, message.senderRole, message.text, message.timestamp);
+  broadcastRoomEvent(roomId, { type: 'message_added', message });
+  return message;
+}
+
+function botQuestionFrom(text) {
+  const match = String(text || '').match(/(?:^|\s)@bot\b\s*[:,\-]?[ ]?(.*)$/is);
+  return match ? match[1].trim() : null;
+}
+
+async function replyAsBot(room, userMessage, userId) {
+  const question = botQuestionFrom(userMessage.text);
+  if (question === null) return;
+  if (userMessage.senderRole === 'bot' || userMessage.sender === BOT_SENDER) return;
+  const roomId = String(room.id).toUpperCase();
+  const cooldownKey = `${roomId}:${userId || userMessage.sender}`;
+  const now = Date.now();
+  if (now - (botLastCallAt.get(cooldownKey) || 0) < BOT_COOLDOWN_MS) return;
+  botLastCallAt.set(cooldownKey, now);
+  if (botLastCallAt.size > 500) {
+    for (const [key, value] of botLastCallAt) {
+      if (now - value > BOT_COOLDOWN_MS) botLastCallAt.delete(key);
+    }
+  }
+  if (!question) {
+    insertBotMessage(roomId, 'Hi! Ask me anything — for example: @bot suggest a horror movie like Wrong Turn.');
+    return;
+  }
+  const apiKey = process.env.GROQ_API_KEY;
+  if (!apiKey) {
+    insertBotMessage(roomId, "The bot isn't configured yet — add a GROQ_API_KEY to the server env to enable @bot.");
+    return;
+  }
+  const historyRows = db.prepare('SELECT sender, sender_role, text FROM wt_messages WHERE UPPER(room_id) = UPPER(?) AND id != ? ORDER BY timestamp DESC LIMIT 8')
+    .all(roomId, userMessage.id).reverse();
+  const watching = `${room.media_title || 'this title'} (${room.media_type === 'tv' ? `TV S${room.season} E${room.episode}` : 'movie'})`;
+  const messages = [
+    {
+      role: 'system',
+      content: `You are Moovie Bot, a friendly assistant inside a Watch Together party chat on a streaming site. The room is watching ${watching}. Answer concisely in a few short chat lines (no markdown tables). For movie/TV recommendations give 3-5 titles with year and a one-line reason each. Be helpful with anything else too — plot questions, what to watch next, general chat. Do not mention @bot.`,
+    },
+    ...historyRows.map((row) => ({
+      role: row.sender_role === 'bot' ? 'assistant' : 'user',
+      content: `${row.sender}: ${row.text}`,
+    })),
+    { role: 'user', content: `${userMessage.sender} asks: ${question.slice(0, 500)}` },
+  ];
+  try {
+    const response = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        model: process.env.GROQ_MODEL || 'openai/gpt-oss-20b',
+        messages,
+        temperature: 0.7,
+        max_tokens: 450,
+      }),
+      signal: AbortSignal.timeout(15000),
+    });
+    const payload = await response.json().catch(() => null);
+    const reply = payload?.choices?.[0]?.message?.content?.trim();
+    insertBotMessage(roomId, reply || "Sorry, I couldn't think of an answer right now — try me again in a moment.");
+  } catch {
+    insertBotMessage(roomId, "Sorry, I couldn't reach my brain right now — ask me again in a moment.");
+  }
+}
+
+function maybeReplyAsBot(room, userMessage, userId) {
+  replyAsBot(room, userMessage, userId).catch(() => {});
+}
+
 app.post('/api/rooms/:id/messages', requireAuth, rateLimit({ windowMs: 60_000, max: 20 }), (req, res) => {
   const roomId = req.params.id.toUpperCase();
   const room = db.prepare('SELECT * FROM wt_rooms WHERE UPPER(id) = UPPER(?)').get(roomId);
@@ -1482,6 +1575,7 @@ app.post('/api/rooms/:id/messages', requireAuth, rateLimit({ windowMs: 60_000, m
 
   broadcastRoomEvent(roomId, { type: 'message_added', message });
   res.status(201).json({ message });
+  maybeReplyAsBot(room, message, req.user?.id);
 });
 
 const watchPartyCleanupTimer = setInterval(cleanupExpiredWatchParties, 60_000);
