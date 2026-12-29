@@ -3,7 +3,7 @@
 import React, { useEffect, useRef } from 'react';
 
 export type PlayerSourceMode = 'direct' | 'embed';
-export type DirectPlayerServer = 'arceus' | 'giratina' | 'rayquaza' | 'dialga' | 'palkia' | 'zekrom';
+export type DirectPlayerServer = 'arceus' | 'giratina' | 'rayquaza' | 'dialga' | 'palkia' | 'zekrom' | 'reshiram';
 export type EmbedPlayerProvider = 'vidgold' | 'vidrift' | 'vidmario';
 
 export function PlayerSourceControls({
@@ -75,6 +75,7 @@ export function PlayerSourceControls({
           {serverButton('dialga', 'Dialga', directServer === 'dialga', playingServer === 'dialga', () => onDirectServerChange('dialga'))}
           {serverButton('palkia', 'Palkia', directServer === 'palkia', playingServer === 'palkia', () => onDirectServerChange('palkia'))}
           {serverButton('zekrom', 'Zekrom', directServer === 'zekrom', playingServer === 'zekrom', () => onDirectServerChange('zekrom'))}
+          {serverButton('reshiram', 'Reshiram', directServer === 'reshiram', playingServer === 'reshiram', () => onDirectServerChange('reshiram'))}
         </div>
       ) : (
         <div ref={serversRef} className="player-source-controls__servers" role="group" aria-label="Embed provider">

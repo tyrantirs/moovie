@@ -64,7 +64,7 @@ export interface MooviePlayerProps {
   mediaId: string | number;
   imdbId?: string;
   mediaType?: 'movie' | 'tv';
-  preferredServer?: 'arceus' | 'giratina' | 'rayquaza' | 'dialga' | 'palkia' | 'zekrom';
+  preferredServer?: 'arceus' | 'giratina' | 'rayquaza' | 'dialga' | 'palkia' | 'zekrom' | 'reshiram';
   isAnime?: boolean;
   season?: number;
   episode?: number;
@@ -409,7 +409,7 @@ export function MooviePlayer({
   const [controlsVisible, setControlsVisible] = useState(true);
   const [seekFeedback, setSeekFeedback] = useState<string | null>(null);
   const [videoError, setVideoError] = useState(false);
-  const [activeServer, setActiveServer] = useState<'arceus' | 'giratina' | 'rayquaza' | 'dialga' | 'palkia' | 'zekrom'>('arceus');
+  const [activeServer, setActiveServer] = useState<'arceus' | 'giratina' | 'rayquaza' | 'dialga' | 'palkia' | 'zekrom' | 'reshiram'>('arceus');
   const [animeAudio, setAnimeAudio] = useState<'sub' | 'dub'>('sub');
   const [zekromVariantId, setZekromVariantId] = useState<string | null>(null);
   const [zekromAudioOptions, setZekromAudioOptions] = useState<Array<{ label: string; variantId: string }> | null>(null);
@@ -738,7 +738,7 @@ export function MooviePlayer({
     const resumeAt = getResumeTimestamp(mediaId, mediaType, season, episode);
 
     async function loadStream() {
-      if (preferredServer === 'rayquaza' || preferredServer === 'dialga' || preferredServer === 'palkia' || preferredServer === 'zekrom') {
+      if (preferredServer === 'rayquaza' || preferredServer === 'dialga' || preferredServer === 'palkia' || preferredServer === 'zekrom' || preferredServer === 'reshiram') {
         await loadAnimeServer(preferredServer);
         return;
       }
@@ -840,6 +840,9 @@ export function MooviePlayer({
         const zekromOk = await tryLoadAnimeServer('zekrom', animeAudio, zekromVariantId || undefined);
         if (cancelled) return;
         if (zekromOk) return;
+        const reshiramOk = await tryLoadAnimeServer('reshiram', animeAudio);
+        if (cancelled) return;
+        if (reshiramOk) return;
       }
       if (isAnime) {
         for (const server of ['rayquaza', 'dialga', 'palkia'] as const) {
@@ -2110,7 +2113,7 @@ export function MooviePlayer({
 
           {settingsView === 'main' && <>
             <nav className="moovie-player__settings-menu" aria-label="Player settings sections">
-              <button type="button" onClick={() => setSettingsView('server')}><span>Server</span><span>{({ arceus: 'Arceus', giratina: 'Giratina', rayquaza: 'Rayquaza', dialga: 'Dialga', palkia: 'Palkia', zekrom: 'Zekrom' } as const)[activeServer]} <b>›</b></span></button>
+              <button type="button" onClick={() => setSettingsView('server')}><span>Server</span><span>{({ arceus: 'Arceus', giratina: 'Giratina', rayquaza: 'Rayquaza', dialga: 'Dialga', palkia: 'Palkia', zekrom: 'Zekrom', reshiram: 'Reshiram' } as const)[activeServer]} <b>›</b></span></button>
               {qualityOptions.length > 0 && <button type="button" onClick={() => setSettingsView('quality')}><span>Quality</span><span>{activeQualityLabel || 'Auto'} <b>›</b></span></button>}
               <button type="button" onClick={() => setSettingsView('subtitles')}><span>Subtitles</span><span>{subtitlesOn ? (allSubtitleTracks.find((sub) => sub.url === activeSubUrl)?.label || 'On') : 'Off'} <b>›</b></span></button>
               <button type="button" onClick={() => setSettingsView('audio')}><span>Audio</span><span>{audioTrackOptions.find((track) => track.id === activeAudioTrack)?.label || streamInfo?.audioLanguage || 'Unknown'} <b>›</b></span></button>
@@ -2269,6 +2272,13 @@ export function MooviePlayer({
                   onClick={() => void loadAnimeServer('zekrom', undefined, zekromVariantId || undefined)}
                 >
                   Zekrom
+                </button>
+                <button
+                  type="button"
+                  className={`moovie-player__pill ${activeServer === 'reshiram' ? 'is-active' : ''}`}
+                  onClick={() => void loadAnimeServer('reshiram')}
+                >
+                  Reshiram
                 </button>
             </div>
             {(isAnime || activeServer === 'rayquaza' || activeServer === 'dialga' || activeServer === 'palkia') && (

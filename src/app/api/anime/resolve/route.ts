@@ -7,6 +7,7 @@ import { resolveMegaPlay } from '@/lib/anime/servers/megaplay';
 import { resolveKaa } from '@/lib/anime/servers/kaa';
 import { resolveReAnime } from '@/lib/anime/servers/reanime';
 import { resolveNetMirror } from '@/lib/anime/servers/netmirror';
+import { resolveWhereWatch } from '@/lib/anime/servers/wherewatch';
 import { signProxyUrl } from '@/lib/anime/proxySign';
 
 // Direct servers (Pokemon-god names):
@@ -23,6 +24,7 @@ const SERVERS: Record<string, { label: string; resolve: AnimeResolver; needsMapp
   dialga: { label: 'Dialga', resolve: (input, mapping, signal) => resolveKaa(input, mapping, signal), needsMapping: false },
   palkia: { label: 'Palkia', resolve: (input, mapping, signal) => resolveReAnime(input, mapping, signal), needsMapping: true },
   zekrom: { label: 'Zekrom', resolve: (input, mapping, signal) => resolveNetMirror(input, mapping, signal), needsMapping: false },
+  reshiram: { label: 'Reshiram', resolve: (input, mapping, signal) => resolveWhereWatch(input, mapping, signal), needsMapping: false },
 };
 
 export async function GET(request: NextRequest) {
