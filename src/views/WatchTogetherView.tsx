@@ -221,6 +221,9 @@ export function WatchTogetherView() {
   const [ytResults, setYtResults] = useState<YoutubeSearchResult[]>([]);
   const [ytSearching, setYtSearching] = useState(false);
   const [ytError, setYtError] = useState('');
+  const [ytSuggestions, setYtSuggestions] = useState<string[]>([]);
+  const [ytSuggestOpen, setYtSuggestOpen] = useState(false);
+  const [ytSuggestIndex, setYtSuggestIndex] = useState(-1);
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [caretPos, setCaretPos] = useState(0);
   const [mentionDismissed, setMentionDismissed] = useState(false);
@@ -392,12 +395,12 @@ export function WatchTogetherView() {
     }
   };
 
-  const handleYoutubeSearch = async (event: React.FormEvent) => {
-    event.preventDefault();
-    const q = ytQuery.trim();
+  const runYoutubeSearch = async (rawQuery: string) => {
+    const q = rawQuery.trim();
     if (!q || ytSearching) return;
     setYtSearching(true);
     setYtError('');
+    setYtSuggestOpen(false);
     try {
       const res = await apiRequest<{ results: YoutubeSearchResult[] }>(`/api/youtube/search?q=${encodeURIComponent(q)}`);
       setYtResults(res.results || []);
@@ -406,6 +409,64 @@ export function WatchTogetherView() {
       setYtResults([]);
     } finally {
       setYtSearching(false);
+    }
+  };
+
+  const handleYoutubeSearch = (event: React.FormEvent) => {
+    event.preventDefault();
+    void runYoutubeSearch(ytQuery);
+  };
+
+  const pickYtSuggestion = (suggestion: string) => {
+    setYtQuery(suggestion);
+    setYtSuggestOpen(false);
+    setYtSuggestIndex(-1);
+    void runYoutubeSearch(suggestion);
+  };
+
+  // Live suggestions while typing (debounced, like the @mention popup).
+  useEffect(() => {
+    const q = ytQuery.trim();
+    if (q.length < 2) {
+      setYtSuggestions([]);
+      setYtSuggestOpen(false);
+      setYtSuggestIndex(-1);
+      return;
+    }
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      void (async () => {
+        try {
+          const res = await apiRequest<{ suggestions: string[] }>(`/api/youtube/suggest?q=${encodeURIComponent(q)}`);
+          if (cancelled) return;
+          setYtSuggestions(res.suggestions || []);
+          setYtSuggestIndex(-1);
+          setYtSuggestOpen(true);
+        } catch {
+          if (!cancelled) setYtSuggestions([]);
+        }
+      })();
+    }, 220);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [ytQuery]);
+
+  const handleYtInputKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    if (!ytSuggestOpen || !ytSuggestions.length) return;
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      setYtSuggestIndex((value) => (value + 1) % ytSuggestions.length);
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      setYtSuggestIndex((value) => (value <= 0 ? ytSuggestions.length - 1 : value - 1));
+    } else if (event.key === 'Enter' && ytSuggestIndex >= 0) {
+      event.preventDefault();
+      pickYtSuggestion(ytSuggestions[ytSuggestIndex]);
+    } else if (event.key === 'Escape') {
+      setYtSuggestOpen(false);
+      setYtSuggestIndex(-1);
     }
   };
 
@@ -1220,15 +1281,37 @@ export function WatchTogetherView() {
                 {youtubeMode && (
                   <section className="wt-youtube" aria-label="YouTube">
                     <form className="wt-youtube__form" onSubmit={handleYoutubeSearch}>
-                      <input
-                        type="search"
-                        className="wt-input"
-                        placeholder="Search YouTube videos…"
-                        value={ytQuery}
-                        onChange={(e) => setYtQuery(e.target.value)}
-                        aria-label="Search YouTube videos"
-                        maxLength={120}
-                      />
+                      <div className="wt-youtube__field">
+                        <input
+                          type="text"
+                          className="wt-input"
+                          placeholder="Search YouTube videos…"
+                          value={ytQuery}
+                          onChange={(e) => setYtQuery(e.target.value)}
+                          onFocus={() => { if (ytSuggestions.length) setYtSuggestOpen(true); }}
+                          onKeyDown={handleYtInputKeyDown}
+                          aria-label="Search YouTube videos"
+                          autoComplete="off"
+                          maxLength={120}
+                        />
+                        {ytSuggestOpen && ytSuggestions.length > 0 && (
+                          <div className="wt-youtube__suggest" role="listbox" aria-label="Search suggestions">
+                            {ytSuggestions.map((suggestion, index) => (
+                              <button
+                                key={suggestion}
+                                type="button"
+                                role="option"
+                                aria-selected={index === ytSuggestIndex}
+                                className={`wt-youtube__suggest-item ${index === ytSuggestIndex ? 'is-active' : ''}`}
+                                onMouseDown={(event) => { event.preventDefault(); pickYtSuggestion(suggestion); }}
+                                onMouseEnter={() => setYtSuggestIndex(index)}
+                              >
+                                {suggestion}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </div>
                       <Button type="submit" size="sm" variant="primary" disabled={ytSearching || !ytQuery.trim()}>{ytSearching ? 'Searching…' : 'Search'}</Button>
                     </form>
                     {ytError && <p className="wt-youtube__error" role="alert">{ytError}</p>}

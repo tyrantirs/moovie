@@ -1638,6 +1638,33 @@ async function callYouTubeWithPool(q) {
 // YouTube search for Watch Together YouTube mode. Keys stay server-side;
 // clients only see video metadata.
 // server-side (YOUTUBE_API_KEY env); clients only see video metadata.
+const ytSuggestCache = new Map();
+
+app.get('/api/youtube/suggest', requireAuth, rateLimit({ windowMs: 60_000, max: 120 }), async (req, res) => {
+  const q = String(req.query.q || '').trim().slice(0, 120);
+  if (q.length < 2) return res.json({ suggestions: [] });
+  const cacheKey = q.toLowerCase();
+  const cached = ytSuggestCache.get(cacheKey);
+  if (cached && Date.now() - cached.at < 60_000) return res.json({ suggestions: cached.suggestions });
+  try {
+    const url = `https://suggestqueries.google.com/complete/search?client=firefox&ds=yt&q=${encodeURIComponent(q)}`;
+    const upstream = await fetch(url, {
+      headers: { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130.0.0.0 Safari/537.36' },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!upstream.ok) return res.status(502).json({ error: 'Suggestions unavailable.' });
+    const payload = await upstream.json().catch(() => null);
+    const suggestions = Array.isArray(payload?.[1])
+      ? payload[1].filter((item) => typeof item === 'string').slice(0, 8)
+      : [];
+    if (ytSuggestCache.size > 200) ytSuggestCache.clear();
+    ytSuggestCache.set(cacheKey, { at: Date.now(), suggestions });
+    res.json({ suggestions });
+  } catch {
+    res.status(502).json({ error: 'Suggestions unavailable.' });
+  }
+});
+
 app.get('/api/youtube/search', requireAuth, rateLimit({ windowMs: 60_000, max: 30 }), async (req, res) => {
   const q = String(req.query.q || '').trim().slice(0, 120);
   if (!q) return res.status(400).json({ error: 'Search query required.' });
