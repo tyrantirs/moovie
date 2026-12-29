@@ -14,7 +14,7 @@ import {
   type PlayerControlId,
 } from '@/lib/settings';
 
-type SettingsTab = 'account' | 'appearance' | 'playback' | 'watchtogether' | 'anime' | 'subtitles' | 'experimental' | 'about';
+type SettingsTab = 'account' | 'appearance' | 'playback' | 'watchtogether' | 'anime' | 'region' | 'subtitles' | 'experimental' | 'about';
 
 const TAB_ITEMS: Array<{ id: SettingsTab; label: string }> = [
   { id: 'account', label: 'Account' },
@@ -22,6 +22,7 @@ const TAB_ITEMS: Array<{ id: SettingsTab; label: string }> = [
   { id: 'playback', label: 'Playback' },
   { id: 'watchtogether', label: 'Watch Together' },
   { id: 'anime', label: 'Anime' },
+  { id: 'region', label: 'Region' },
   { id: 'subtitles', label: 'Subtitles' },
   { id: 'experimental', label: 'Experimental' },
   { id: 'about', label: 'About' },
@@ -290,33 +291,6 @@ export function SettingsView() {
 
           {activeTab === 'playback' && (
             <>
-            <div className="settings-section">
-              <div className="settings-section__head">
-                <h2>Region</h2>
-                <p>Filter the Movies, Shows and TMDB Anime catalogues to titles from one country. Global shows everything. (AniList anime stays Japanese.)</p>
-              </div>
-              <div className="settings-list">
-                <div className="settings-row">
-                  <div className="settings-row__info">
-                    <h3>Country</h3>
-                  </div>
-                  <select
-                    className="settings-select"
-                    value={settings.region}
-                    onChange={(e) =>
-                      updateSettings((prev) => ({ ...prev, region: e.target.value }))
-                    }
-                    aria-label="Region"
-                  >
-                    <option value="">Global (all countries)</option>
-                    {countryOptions().map((c) => (
-                      <option key={c.code} value={c.code}>{c.label}</option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-            </div>
-
             <div className="settings-section">
               <div className="settings-section__head">
                 <h2>Playback</h2>
@@ -802,6 +776,44 @@ export function SettingsView() {
                     <p>Browse anime on Moovie.</p>
                   </div>
                   <Button variant="outline" size="sm" to="/anime">Anime</Button>
+                </div>
+              </div>
+            </div>
+            </>
+          )}
+
+          {activeTab === 'region' && (
+            <>
+            <div className="settings-section">
+              <div className="settings-section__head">
+                <h2>Region</h2>
+                <p>Filter the Movies, Shows and TMDB Anime catalogues to titles from one country. Global shows everything. (AniList anime stays Japanese.)</p>
+              </div>
+              <div className="settings-list">
+                <div className="settings-row">
+                  <div className="settings-row__info">
+                    <h3>Country</h3>
+                  </div>
+                  <select
+                    className="settings-select"
+                    value={settings.region}
+                    onChange={(e) =>
+                      updateSettings((prev) => ({ ...prev, region: e.target.value }))
+                    }
+                    aria-label="Region"
+                  >
+                    <option value="">Global (all countries)</option>
+                    {countryOptions().map((c) => (
+                      <option key={c.code} value={c.code}>{c.label}</option>
+                    ))}
+                  </select>
+                </div>
+                <div className="settings-row">
+                  <div className="settings-row__info">
+                    <h3>Open home</h3>
+                    <p>See the catalogue filtered to your region.</p>
+                  </div>
+                  <Button variant="outline" size="sm" to="/">Home</Button>
                 </div>
               </div>
             </div>
