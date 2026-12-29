@@ -411,6 +411,7 @@ export function MooviePlayer({
   const [videoError, setVideoError] = useState(false);
   const [activeServer, setActiveServer] = useState<'arceus' | 'giratina' | 'rayquaza' | 'dialga' | 'palkia' | 'zekrom'>('arceus');
   const [animeAudio, setAnimeAudio] = useState<'sub' | 'dub'>('sub');
+  const [zekromVariantId, setZekromVariantId] = useState<string | null>(null);
   const explicitPickRef = useRef(false);
   const animeAudioInitRef = useRef(false);
   useEffect(() => {
@@ -801,7 +802,7 @@ export function MooviePlayer({
         return;
       }
       {
-        const zekromOk = await tryLoadAnimeServer('zekrom', animeAudio);
+        const zekromOk = await tryLoadAnimeServer('zekrom', animeAudio, zekromVariantId || undefined);
         if (cancelled) return;
         if (zekromOk) return;
       }
@@ -954,7 +955,7 @@ export function MooviePlayer({
     };
   }, [assetBaseUrls]);
 
-  const tryLoadAnimeServer = async (server: AnimeServerId, audio: 'sub' | 'dub'): Promise<boolean> => {
+  const tryLoadAnimeServer = async (server: AnimeServerId, audio: 'sub' | 'dub', variantId?: string): Promise<boolean> => {
     const absoluteEpisode =
       seasons
         .filter((s) => s.season_number > 0 && s.season_number < season)
@@ -968,10 +969,12 @@ export function MooviePlayer({
         episode,
         absoluteEpisode,
         audio,
+        ...(variantId ? { variantId } : {}),
       });
       setStreamInfo(data);
       if (data?.success && data.streamUrl) {
         setActiveServer(server);
+        if (server === 'zekrom') setZekromVariantId(data.audioVariantId || variantId || null);
         setStreamUrl(data.streamUrl);
         setIsBuffering(true);
         setQualityOptions([]);
@@ -992,14 +995,14 @@ export function MooviePlayer({
     }
   };
 
-  const loadAnimeServer = async (server: AnimeServerId, audioOverride?: 'sub' | 'dub') => {
+  const loadAnimeServer = async (server: AnimeServerId, audioOverride?: 'sub' | 'dub', variantId?: string) => {
     const audio = audioOverride ?? animeAudio;
     explicitPickRef.current = true;
     setActiveServer(server);
     setVideoError(false);
     setResolving(true);
     setVaultMessage(null);
-    const ok = await tryLoadAnimeServer(server, audio);
+    const ok = await tryLoadAnimeServer(server, audio, variantId);
     if (!ok) setVideoError(true);
     setResolving(false);
   };
@@ -2098,6 +2101,27 @@ export function MooviePlayer({
 
           {settingsView === 'audio' && <div className="moovie-player__popover-group">
             <span className="moovie-player__popover-label">Audio track</span>
+            {streamInfo?.audioOptions && streamInfo.audioOptions.length > 1 && (
+              <>
+                <span className="moovie-player__popover-label">Audio version (NetMirror)</span>
+                <div className="moovie-player__popover-pills" aria-label="NetMirror audio versions">
+                  {streamInfo.audioOptions.map((option) => (
+                    <button
+                      key={option.variantId}
+                      type="button"
+                      className={`moovie-player__pill ${(streamInfo.audioVariantId || zekromVariantId) === option.variantId ? 'is-active' : ''}`}
+                      aria-pressed={(streamInfo.audioVariantId || zekromVariantId) === option.variantId}
+                      onClick={() => {
+                        setZekromVariantId(option.variantId);
+                        void loadAnimeServer('zekrom', animeAudio, option.variantId);
+                      }}
+                    >
+                      {option.label}
+                    </button>
+                  ))}
+                </div>
+              </>
+            )}
             {audioTrackOptions.length > 0 ? (
               <div className="moovie-player__popover-pills" aria-label="Available audio languages">
                 {audioTrackOptions.map((track) => (
@@ -2205,7 +2229,7 @@ export function MooviePlayer({
                 <button
                   type="button"
                   className={`moovie-player__pill ${activeServer === 'zekrom' ? 'is-active' : ''}`}
-                  onClick={() => void loadAnimeServer('zekrom')}
+                  onClick={() => void loadAnimeServer('zekrom', undefined, zekromVariantId || undefined)}
                 >
                   Zekrom
                 </button>

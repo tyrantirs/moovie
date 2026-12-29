@@ -33,6 +33,11 @@ function timeoutSignal(signal: AbortSignal, ms: number): AbortSignal {
   return AbortSignal.any([signal, AbortSignal.timeout(ms)]);
 }
 
+function labelFromTitle(value: string): string {
+  const match = value.match(/\[([^\]]+)\]\s*$/);
+  return match ? match[1].trim() : 'Original';
+}
+
 function normalizeTitle(value: string): string {
   return value
     .replace(/\[[^\]]*\]\s*$/g, '')
@@ -127,14 +132,21 @@ export async function resolveNetMirror(
   const exactFirst = pool
     .slice()
     .sort((a, b) => {
-      const aExact = normalizeTitle(String(a.title || '')) === wantedTitle ? 1 : 0;
-      const bExact = normalizeTitle(String(b.title || '')) === wantedTitle ? 1 : 0;
-      return bExact - aExact;
+      const score = (item: AnyRecord) => {
+        const title = String(item.title || '');
+        let s = normalizeTitle(title) === wantedTitle ? 2 : 0;
+        if (!/\[[^\]]+\]\s*$/.test(title.trim())) s += 1;
+        return s;
+      };
+      return score(b) - score(a);
     })
     .slice(0, 4);
 
   let detail: AnyRecord | null = null;
-  if (tmdbId) {
+  if (input.variantId) {
+    detail = await fetchDetail(wantedType, input.variantId, signal).catch(() => null);
+  }
+  if (!detail && tmdbId) {
     for (const candidate of exactFirst) {
       const candidateDetail = await fetchDetail(wantedType, String(candidate.id), signal);
       if (candidateDetail && String(candidateDetail.tm_id || '') === tmdbId) {
@@ -148,6 +160,35 @@ export async function resolveNetMirror(
     detail = await fetchDetail(wantedType, String(first.id), signal);
   }
   if (!detail) throw new Error('NetMirror title not found.');
+
+  // Multi-audio catalogue: other entries for the same TMDB title are
+  // language editions ([Hindi], [Telugu], … or the untagged original).
+  const targetTmId = String(detail.tm_id || '');
+  const audioByLabel = new Map<string, { label: string; variantId: string }>();
+  const chosenLabel = labelFromTitle(String(detail.title || ''));
+  audioByLabel.set(chosenLabel.toLowerCase(), { label: chosenLabel, variantId: String(detail.id) });
+  if (targetTmId && pool.length > 1) {
+    const variantDetails = await Promise.all(
+      pool
+        .filter((candidate) => String(candidate.id) !== String(detail.id))
+        .slice(0, 6)
+        .map(async (candidate) => {
+          try {
+            const variantDetail = await fetchDetail(wantedType, String(candidate.id), signal);
+            if (!variantDetail || String(variantDetail.tm_id || '') !== targetTmId) return null;
+            return { label: labelFromTitle(String(variantDetail.title || candidate.title || '')), variantId: String(candidate.id) };
+          } catch {
+            return null;
+          }
+        }),
+    );
+    for (const variant of variantDetails) {
+      if (variant && !audioByLabel.has(variant.label.toLowerCase())) {
+        audioByLabel.set(variant.label.toLowerCase(), variant);
+      }
+    }
+  }
+  const audioOptions = audioByLabel.size > 1 ? [...audioByLabel.values()] : undefined;
 
   const internalId = String(detail.id || '').trim();
   const tmId = String(detail.tm_id || internalId);
@@ -200,6 +241,9 @@ export async function resolveNetMirror(
           subtitles: [],
           hasDub: false,
           audioType: input.audio,
+          audioOptions,
+          audioVariantId: String(detail.id),
+          audioLanguage: chosenLabel,
         };
       }
     } catch {

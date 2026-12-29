@@ -34,6 +34,7 @@ export async function GET(request: NextRequest) {
   const episode = Math.max(1, Number(params.get('episode') || 1) || 1);
   const absolute = Math.max(episode, Number(params.get('absolute') || episode) || episode);
   const audio = params.get('audio') === 'dub' ? 'dub' : 'sub';
+  const variant = params.get('variant')?.trim() || undefined;
   const serverKey = (params.get('server') || 'rayquaza').toLowerCase();
   const server = SERVERS[serverKey];
 
@@ -79,6 +80,7 @@ export async function GET(request: NextRequest) {
       episode,
       absoluteEpisode: absolute,
       audio,
+      ...(variant ? { variantId: variant } : {}),
     };
     const result = await server.resolve(input, mapping as AnimeMapping, deadline.signal);
     const streamUrl = signProxyUrl(result.masterUrl, result.referer, result.origin, 1800, result.xorPlaylistKey);
@@ -95,6 +97,9 @@ export async function GET(request: NextRequest) {
       })),
       hasDub: result.hasDub,
       audioType: result.audioType,
+      audioOptions: result.audioOptions,
+      audioVariantId: result.audioVariantId,
+      audioLanguage: result.audioLanguage,
       intro: result.intro ?? null,
       outro: result.outro ?? null,
     }, { headers: { 'Cache-Control': 'no-store' } });

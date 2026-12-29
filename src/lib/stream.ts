@@ -194,6 +194,8 @@ export interface PartnerStreamResponse {
   audioLanguage?: string;
   hasDub?: boolean;
   audioType?: string;
+  audioOptions?: Array<{ label: string; variantId: string }>;
+  audioVariantId?: string;
   intro?: { start: number; end: number } | null;
   outro?: { start: number; end: number } | null;
   subtitles?: StreamSubtitleTrack[];
@@ -329,6 +331,7 @@ export async function fetchAnimeStream(
     episode: number;
     absoluteEpisode?: number;
     audio: 'sub' | 'dub';
+    variantId?: string;
   },
 ): Promise<{ data: PartnerStreamResponse | null; status: number }> {
   try {
@@ -342,6 +345,7 @@ export async function fetchAnimeStream(
       episode: String(params.episode),
       absolute: String(params.absoluteEpisode ?? params.episode),
       audio: params.audio,
+      ...(params.variantId ? { variant: params.variantId } : {}),
     });
     const response = await fetch(`/api/anime/resolve?${qs.toString()}`, {
       cache: 'no-store',
