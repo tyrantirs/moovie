@@ -2206,7 +2206,7 @@ export function MooviePlayer({
           {settingsView === 'audio' && <div className="moovie-player__popover-group">
             <span className="moovie-player__popover-label">Audio track{totalAudioCount > 0 ? ` (${totalAudioCount})` : ''}</span>
             {audioVersionCount > 0 && (
-              <div className="moovie-player__popover-pills" aria-label="Audio versions">
+              <div className="moovie-player__popover-pills moovie-player__audio-list" aria-label="Audio versions">
                 {zekromPillOptions.map((option, index) => (
                   <button
                     key={option.variantId}
@@ -2250,7 +2250,7 @@ export function MooviePlayer({
               </div>
             )}
             {audioTrackOptions.length > 0 ? (
-              <div className="moovie-player__popover-pills" aria-label="Available audio languages">
+              <div className="moovie-player__popover-pills moovie-player__audio-list" aria-label="Available audio languages">
                 {audioTrackOptions.map((track, trackIndex) => (
                   <button
                     key={track.id}
@@ -2275,26 +2275,6 @@ export function MooviePlayer({
             ) : audioVersionCount > 0 ? null : (
               <p className="moovie-player__subtitle-status">Audio language is not available for this stream.</p>
             )}
-            <span className="moovie-player__popover-label">Audio volume</span>
-            <div className="moovie-player__settings-volume">
-              <button type="button" onClick={toggleMute}>{isMuted ? 'Unmute' : 'Mute'}</button>
-              <input type="range" min={0} max={1} step={0.05} value={isMuted ? 0 : volume} onChange={(event) => handleVolumeChange(Number(event.target.value))} aria-label="Audio volume level" />
-            </div>
-            <button
-              type="button"
-              className={`moovie-player__pill ${settings.playback.rememberVolume ? 'is-active' : ''}`}
-              aria-pressed={settings.playback.rememberVolume}
-              onClick={() => updateSettings((prev) => ({
-                ...prev,
-                playback: {
-                  ...prev.playback,
-                  rememberVolume: !prev.playback.rememberVolume,
-                  ...(prev.playback.rememberVolume ? {} : { savedVolume: volume, savedMuted: isMuted }),
-                },
-              }))}
-            >
-              Remember volume {settings.playback.rememberVolume ? 'On' : 'Off'}
-            </button>
           </div>}
 
           {settingsView === 'episodes' && mediaType === 'tv' && <div className="moovie-player__popover-group moovie-player__episodes-settings">

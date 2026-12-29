@@ -1970,3 +1970,15 @@
   from { opacity: 0; transform: translateX(7px); }
   to { opacity: 1; transform: translateX(0); }
 }
+
+.moovie-player__audio-list {
+  flex-direction: column;
+  align-items: stretch;
+
+  .moovie-player__pill {
+    display: flex;
+    width: 100%;
+    justify-content: flex-start;
+    text-align: left;
+  }
+}
