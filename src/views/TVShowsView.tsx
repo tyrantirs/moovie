@@ -52,7 +52,7 @@ export function TVShowsView() {
       }
       const params = new URLSearchParams({
         page: String(page),
-        sort_by: filters.sortBy,
+        sort_by: region && filters.sortBy === 'popularity.desc' ? 'vote_count.desc' : filters.sortBy,
       });
       if (!region) params.set('vote_count.gte', '30');
       if (filters.genres.length) params.set('with_genres', filters.genres.join(','));

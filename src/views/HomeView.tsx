@@ -50,7 +50,7 @@ export function HomeView({ initialFeatured }: { initialFeatured: Movie[] }) {
       ? Promise.resolve()
       : (region
           ? fetchDiscoverMovies(
-              `https://api.themoviedb.org/3/discover/movie?with_origin_country=${region}&sort_by=popularity.desc&page=1`,
+              `https://api.themoviedb.org/3/discover/movie?with_origin_country=${region}&sort_by=vote_count.desc&page=1`,
             ).then((result) => result.results ?? [])
           : fetchHighlightMovies('featured'))
           .then((items) => {
@@ -66,13 +66,13 @@ export function HomeView({ initialFeatured }: { initialFeatured: Movie[] }) {
       // No vote-count floor in regional mode: show the country's whole
       // catalogue (sorting still surfaces the popular/rated titles first).
       void fetchDiscoverMovies(
-        `https://api.themoviedb.org/3/discover/movie?with_origin_country=${region}&sort_by=popularity.desc&page=1`,
+        `https://api.themoviedb.org/3/discover/movie?with_origin_country=${region}&sort_by=vote_count.desc&page=1`,
       ).then((result) => setPopular(result.results ?? [])).catch(() => undefined);
       void fetchDiscoverMovies(
         `https://api.themoviedb.org/3/discover/movie?with_origin_country=${region}&primary_release_date.lte=${todayIso}&sort_by=primary_release_date.desc&page=1`,
       ).then((result) => setNowPlaying(result.results ?? [])).catch(() => undefined);
       void fetchDiscoverShows(
-        `https://api.themoviedb.org/3/discover/tv?with_origin_country=${region}&sort_by=popularity.desc&page=1`,
+        `https://api.themoviedb.org/3/discover/tv?with_origin_country=${region}&sort_by=vote_count.desc&page=1`,
       ).then((result) => setShows(result.results ?? [])).catch(() => undefined);
       void fetchDiscoverShows(
         `https://api.themoviedb.org/3/discover/tv?with_origin_country=${region}&with_status=0&sort_by=first_air_date.desc&page=1`,
