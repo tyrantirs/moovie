@@ -1388,10 +1388,7 @@ export function WatchTogetherView() {
                       )}
                     </div>
                     <div className="wt-group-setting wt-group-setting--row">
-                      <div>
-                        <p>Visibility</p>
-                        <span className="meta">{activeRoom.isPublic ? 'Anyone with the link can join.' : 'Only invited people can join.'}</span>
-                      </div>
+                      <p>Visibility</p>
                       <Button
                         size="sm"
                         variant="outline"
@@ -1402,19 +1399,13 @@ export function WatchTogetherView() {
                       </Button>
                     </div>
                     <div className="wt-group-setting wt-group-setting--row">
-                      <div>
-                        <p>Turn off sync</p>
-                        <span className="meta">{isHost ? 'Stop broadcasting your playback to the room and watch independently. Chat stays on.' : 'Watch at your own pace — host play/pause/seek won’t move your player. Chat stays on, and you can share your timestamp in chat.'}</span>
-                      </div>
+                      <p>Turn off sync</p>
                       <Button size="sm" variant={syncOff ? 'primary' : 'outline'} onClick={togglePersonalSync}>
                         {syncOff ? 'Sync is off — turn on' : 'Turn off sync'}
                       </Button>
                     </div>
                     <div className="wt-group-setting wt-group-setting--row">
-                      <div>
-                        <p>Sync playback</p>
-                        <span className="meta">Host play, pause and seek apply to everyone in the room.</span>
-                      </div>
+                      <p>Sync playback</p>
                       <button
                         type="button"
                         role="switch"
@@ -1431,7 +1422,6 @@ export function WatchTogetherView() {
                       <p>Invite</p>
                       <Button size="sm" variant="outline" onClick={() => void handleCopyInvite()}>Copy invite link</Button>
                     </div>
-                    {!isHost && <p className="meta">Only the host can change group settings.</p>}
                   </div>
                 )}
               </aside>

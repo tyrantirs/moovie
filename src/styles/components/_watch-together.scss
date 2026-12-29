@@ -1006,7 +1006,7 @@
     min-width: 0;
     flex: 0 1 auto;
     max-width: 86%;
-    padding: 0.55rem 0.75rem;
+    padding: 0.65rem 0.85rem;
     border-radius: var(--r-md);
     border-bottom-left-radius: 4px;
     background: var(--surface-tint);
@@ -1024,6 +1024,7 @@
   &__sender {
     font-size: var(--fs-xs);
     font-weight: 600;
+    letter-spacing: 0.02em;
     color: var(--bone-100);
   }
 
@@ -1045,9 +1046,13 @@
   }
 
   &__text {
-    font-size: var(--fs-sm);
+    font-size: 0.95rem;
+    font-weight: 400;
+    letter-spacing: 0.005em;
     color: var(--bone-200);
-    line-height: 1.4;
+    line-height: 1.6;
+    white-space: pre-wrap;
+    overflow-wrap: break-word;
     word-break: break-word;
   }
 }
