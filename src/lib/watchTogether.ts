@@ -15,7 +15,7 @@ export interface WatchTogetherRoom {
   serverIndex: number;
   playbackState: 'playing' | 'paused';
   hostUserId?: string | null;
-  settings?: { sync: boolean; bot?: boolean };
+  settings?: { sync?: boolean; bot?: boolean; youtube?: boolean; youtubeVideoId?: string | null; youtubeTitle?: string | null };
   updatedAt: string;
   createdAt: string;
 }

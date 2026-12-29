@@ -82,6 +82,14 @@ function formatTime(iso: string): string {
 }
 
 
+interface YoutubeSearchResult {
+  videoId: string;
+  title: string;
+  channelTitle: string;
+  thumbnail?: string;
+  publishedAt?: string;
+}
+
 interface ResolvedSuggestion {
   id: number;
   mediaType: 'movie' | 'tv';
@@ -209,6 +217,10 @@ export function WatchTogetherView() {
   }, [activeRoom?.mediaId, activeRoom?.mediaType]);
 
   const [chatInput, setChatInput] = useState('');
+  const [ytQuery, setYtQuery] = useState('');
+  const [ytResults, setYtResults] = useState<YoutubeSearchResult[]>([]);
+  const [ytSearching, setYtSearching] = useState(false);
+  const [ytError, setYtError] = useState('');
   const [emojiOpen, setEmojiOpen] = useState(false);
   const [caretPos, setCaretPos] = useState(0);
   const [mentionDismissed, setMentionDismissed] = useState(false);
@@ -267,6 +279,7 @@ export function WatchTogetherView() {
     : activeRoom.hostName === displayName);
   const roomSyncEnabled = activeRoom?.settings?.sync !== false;
   const botEnabled = activeRoom?.settings?.bot !== false;
+  const youtubeMode = activeRoom?.settings?.youtube === true;
 
   // Buffer-free sync: small drift is corrected with a temporary rate
   // nudge (no seek); hard seeks only for discrete host seeks and large
@@ -363,6 +376,41 @@ export function WatchTogetherView() {
     } finally {
       setKickingId('');
     }
+  };
+
+  const toggleGroupYoutube = async (enabled: boolean) => {
+    if (!activeRoom) return;
+    try {
+      const res = await apiRequest<{ room: WatchTogetherRoom }>(`/api/rooms/${activeRoom.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ settings: { youtube: enabled } }),
+      });
+      setActiveRoom(res.room);
+      setRooms((prev) => prev.map((r) => (r.id === res.room.id ? res.room : r)));
+    } catch (err) {
+      addToast(err instanceof Error ? err.message : 'Could not update group settings.', 'error');
+    }
+  };
+
+  const handleYoutubeSearch = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const q = ytQuery.trim();
+    if (!q || ytSearching) return;
+    setYtSearching(true);
+    setYtError('');
+    try {
+      const res = await apiRequest<{ results: YoutubeSearchResult[] }>(`/api/youtube/search?q=${encodeURIComponent(q)}`);
+      setYtResults(res.results || []);
+    } catch (err) {
+      setYtError(err instanceof Error ? err.message : 'YouTube search failed.');
+      setYtResults([]);
+    } finally {
+      setYtSearching(false);
+    }
+  };
+
+  const selectYoutubeVideo = (video: YoutubeSearchResult) => {
+    void updateActiveRoom({ settings: { youtubeVideoId: video.videoId, youtubeTitle: video.title } });
   };
 
   const saveGroupTitle = async () => {
@@ -1107,7 +1155,21 @@ export function WatchTogetherView() {
                     />
                   )}
                   <div className="wt-player-frame">
-                    {!isEmbedServerIndex(activeRoom.serverIndex) ? (
+                    {youtubeMode ? (
+                      activeRoom.settings?.youtubeVideoId ? (
+                        <iframe
+                          key={activeRoom.settings.youtubeVideoId}
+                          src={`https://www.youtube-nocookie.com/embed/${encodeURIComponent(activeRoom.settings.youtubeVideoId)}?rel=0`}
+                          title={activeRoom.settings.youtubeTitle || 'YouTube video'}
+                          className="wt-player-frame__iframe"
+                          allow="accelerometer; autoplay; encrypted-media; picture-in-picture; fullscreen"
+                          allowFullScreen
+                          referrerPolicy="strict-origin-when-cross-origin"
+                        />
+                      ) : (
+                        <div className="wt-youtube__empty">Search YouTube below and pick a video to watch together.</div>
+                      )
+                    ) : !isEmbedServerIndex(activeRoom.serverIndex) ? (
                       <MooviePlayer
                         key={`${activeRoom.mediaId}-${activeRoom.mediaType}-${activeRoom.season}-${activeRoom.episode}-${activeRoom.serverIndex}`}
                         title={activeRoom.mediaTitle}
@@ -1142,16 +1204,53 @@ export function WatchTogetherView() {
                   </div>
                 </div>
 
-                <div className="wt-source-controls-desktop">
-                  <PlayerSourceControls
-                    mode={isEmbedServerIndex(activeRoom.serverIndex) ? 'embed' : 'direct'}
-                    directServer={directServerForIndex(activeRoom.serverIndex)}
-                    embedProvider={embedProviderForIndex(activeRoom.serverIndex)}
-                    onModeChange={(mode) => updateActiveRoom({ serverIndex: mode === 'direct' ? 0 : 2 })}
-                    onDirectServerChange={(server) => updateActiveRoom({ serverIndex: DIRECT_SERVER_INDEX[server] })}
-                    onEmbedProviderChange={(provider: EmbedPlayerProvider) => updateActiveRoom({ serverIndex: provider === 'vidgold' ? 2 : provider === 'vidrift' ? 3 : 4 })}
-                  />
-                </div>
+                {!youtubeMode && (
+                  <div className="wt-source-controls-desktop">
+                    <PlayerSourceControls
+                      mode={isEmbedServerIndex(activeRoom.serverIndex) ? 'embed' : 'direct'}
+                      directServer={directServerForIndex(activeRoom.serverIndex)}
+                      embedProvider={embedProviderForIndex(activeRoom.serverIndex)}
+                      onModeChange={(mode) => updateActiveRoom({ serverIndex: mode === 'direct' ? 0 : 2 })}
+                      onDirectServerChange={(server) => updateActiveRoom({ serverIndex: DIRECT_SERVER_INDEX[server] })}
+                      onEmbedProviderChange={(provider: EmbedPlayerProvider) => updateActiveRoom({ serverIndex: provider === 'vidgold' ? 2 : provider === 'vidrift' ? 3 : 4 })}
+                    />
+                  </div>
+                )}
+
+                {youtubeMode && (
+                  <section className="wt-youtube" aria-label="YouTube">
+                    <form className="wt-youtube__form" onSubmit={handleYoutubeSearch}>
+                      <input
+                        type="search"
+                        className="wt-input"
+                        placeholder="Search YouTube videos…"
+                        value={ytQuery}
+                        onChange={(e) => setYtQuery(e.target.value)}
+                        aria-label="Search YouTube videos"
+                        maxLength={120}
+                      />
+                      <Button type="submit" size="sm" variant="primary" disabled={ytSearching || !ytQuery.trim()}>{ytSearching ? 'Searching…' : 'Search'}</Button>
+                    </form>
+                    {ytError && <p className="wt-youtube__error" role="alert">{ytError}</p>}
+                    {ytResults.length > 0 && (
+                      <div className="wt-youtube__results">
+                        {ytResults.map((video) => (
+                          <button
+                            key={video.videoId}
+                            type="button"
+                            className={`wt-youtube__item ${video.videoId === activeRoom.settings?.youtubeVideoId ? 'is-active' : ''}`}
+                            onClick={() => selectYoutubeVideo(video)}
+                          >
+                            {video.thumbnail && <img src={video.thumbnail} alt="" loading="lazy" />}
+                            <span className="wt-youtube__item-title">{video.title}</span>
+                            <span className="wt-youtube__item-channel">{video.channelTitle}</span>
+                          </button>
+                        ))}
+                      </div>
+                    )}
+                    <p className="wt-youtube__hint">YouTube plays independently on each screen — chat while you watch.</p>
+                  </section>
+                )}
 
                 <div className="wt-controls">
                   <div className="wt-controls__now">
@@ -1222,16 +1321,18 @@ export function WatchTogetherView() {
               </section>
 
               <aside className="wt-chat" aria-label="Room chat">
-                <div className="wt-source-controls-mobile">
-                  <PlayerSourceControls
-                    mode={isEmbedServerIndex(activeRoom.serverIndex) ? 'embed' : 'direct'}
-                    directServer={directServerForIndex(activeRoom.serverIndex)}
-                    embedProvider={embedProviderForIndex(activeRoom.serverIndex)}
-                    onModeChange={(mode) => updateActiveRoom({ serverIndex: mode === 'direct' ? 0 : 2 })}
-                    onDirectServerChange={(server) => updateActiveRoom({ serverIndex: DIRECT_SERVER_INDEX[server] })}
-                    onEmbedProviderChange={(provider: EmbedPlayerProvider) => updateActiveRoom({ serverIndex: provider === 'vidgold' ? 2 : provider === 'vidrift' ? 3 : 4 })}
-                  />
-                </div>
+                {!youtubeMode && (
+                  <div className="wt-source-controls-mobile">
+                    <PlayerSourceControls
+                      mode={isEmbedServerIndex(activeRoom.serverIndex) ? 'embed' : 'direct'}
+                      directServer={directServerForIndex(activeRoom.serverIndex)}
+                      embedProvider={embedProviderForIndex(activeRoom.serverIndex)}
+                      onModeChange={(mode) => updateActiveRoom({ serverIndex: mode === 'direct' ? 0 : 2 })}
+                      onDirectServerChange={(server) => updateActiveRoom({ serverIndex: DIRECT_SERVER_INDEX[server] })}
+                      onEmbedProviderChange={(provider: EmbedPlayerProvider) => updateActiveRoom({ serverIndex: provider === 'vidgold' ? 2 : provider === 'vidrift' ? 3 : 4 })}
+                    />
+                  </div>
+                )}
                 <div className="wt-chat__tabs" role="tablist" aria-label="Room panel">
                   <button type="button" role="tab" aria-selected={panelTab === 'chat'} className={`wt-source-tab ${panelTab === 'chat' ? 'is-active' : ''}`} onClick={() => setPanelTab('chat')}>Chat</button>
                   <button type="button" role="tab" aria-selected={panelTab === 'people'} className={`wt-source-tab ${panelTab === 'people' ? 'is-active' : ''}`} onClick={() => setPanelTab('people')}>People{members.length > 0 ? ` (${members.length})` : ''}</button>
@@ -1443,6 +1544,20 @@ export function WatchTogetherView() {
                         disabled={!isHost}
                         className={`wt-group-switch ${botEnabled ? 'is-on' : ''}`}
                         onClick={() => void toggleGroupBot(!botEnabled)}
+                      >
+                        <span />
+                      </button>
+                    </div>
+                    <div className="wt-group-setting wt-group-setting--row">
+                      <p>YouTube mode</p>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={youtubeMode}
+                        aria-label="YouTube mode"
+                        disabled={!isHost}
+                        className={`wt-group-switch ${youtubeMode ? 'is-on' : ''}`}
+                        onClick={() => void toggleGroupYoutube(!youtubeMode)}
                       >
                         <span />
                       </button>

@@ -18,7 +18,7 @@ try {
   const localEnv = fs.readFileSync(path.join(__dirname, '.env'), 'utf8');
   for (const line of localEnv.split(/\r?\n/)) {
     const match = line.match(/^\s*([A-Z_][A-Z0-9_]*)\s*=\s*(.*?)\s*$/);
-    if (!match || !['JWT_SECRET', 'ADMIN_CODE', 'DEPLOY_SECRET', 'CORS_ORIGINS', 'KLIPY_API_KEY', 'OPENSUBTITLES_API_KEY', 'GROQ_API_KEY', 'GROQ_MODEL', 'HOST', 'PORT', 'DB_DIR', 'SHIELD_SECRET', 'SHIELD_URL', 'SHIELD_STATE_FILE'].includes(match[1]) || process.env[match[1]]) continue;
+    if (!match || !['JWT_SECRET', 'ADMIN_CODE', 'DEPLOY_SECRET', 'CORS_ORIGINS', 'KLIPY_API_KEY', 'OPENSUBTITLES_API_KEY', 'GROQ_API_KEY', 'GROQ_MODEL', 'YOUTUBE_API_KEY', 'HOST', 'PORT', 'DB_DIR', 'SHIELD_SECRET', 'SHIELD_URL', 'SHIELD_STATE_FILE'].includes(match[1]) || process.env[match[1]]) continue;
     process.env[match[1]] = match[2].replace(/^(?:"([\s\S]*)"|'([\s\S]*)')$/, (_whole, doubleQuoted, singleQuoted) => doubleQuoted ?? singleQuoted);
   }
 } catch { /* A local env file is optional. */ }
@@ -319,9 +319,15 @@ function requireAdmin(req, res, next) {
 function parseRoomSettings(raw) {
   try {
     const parsed = raw ? JSON.parse(raw) : null;
-    return { sync: parsed?.sync !== false, bot: parsed?.bot !== false };
+    return {
+      sync: parsed?.sync !== false,
+      bot: parsed?.bot !== false,
+      youtube: parsed?.youtube === true,
+      youtubeVideoId: typeof parsed?.youtubeVideoId === 'string' ? parsed.youtubeVideoId : null,
+      youtubeTitle: typeof parsed?.youtubeTitle === 'string' ? parsed.youtubeTitle : null,
+    };
   } catch {
-    return { sync: true, bot: true };
+    return { sync: true, bot: true, youtube: false, youtubeVideoId: null, youtubeTitle: null };
   }
 }
 
@@ -1350,6 +1356,42 @@ app.post('/api/community-chat/:channel/messages', requireAuth, (req, res) => {
   res.status(201).json({ message });
 });
 
+
+// YouTube search for Watch Together YouTube mode. The API key stays
+// server-side (YOUTUBE_API_KEY env); clients only see video metadata.
+app.get('/api/youtube/search', requireAuth, rateLimit({ windowMs: 60_000, max: 30 }), async (req, res) => {
+  const apiKey = process.env.YOUTUBE_API_KEY;
+  if (!apiKey) return res.status(503).json({ error: 'YouTube search is not configured yet — add a YOUTUBE_API_KEY on the server.' });
+  const q = String(req.query.q || '').trim().slice(0, 120);
+  if (!q) return res.status(400).json({ error: 'Search query required.' });
+  const url = new URL('https://www.googleapis.com/youtube/v3/search');
+  url.searchParams.set('part', 'snippet');
+  url.searchParams.set('type', 'video');
+  url.searchParams.set('videoEmbeddable', 'true');
+  url.searchParams.set('maxResults', '12');
+  url.searchParams.set('q', q);
+  url.searchParams.set('key', apiKey);
+  try {
+    const upstream = await fetch(url, { signal: AbortSignal.timeout(10000) });
+    const payload = await upstream.json().catch(() => null);
+    if (!upstream.ok) {
+      return res.status(502).json({ error: payload?.error?.message || 'YouTube search failed.' });
+    }
+    const results = (payload?.items || [])
+      .map((item) => ({
+        videoId: item?.id?.videoId,
+        title: item?.snippet?.title || '',
+        channelTitle: item?.snippet?.channelTitle || '',
+        thumbnail: item?.snippet?.thumbnails?.medium?.url || item?.snippet?.thumbnails?.default?.url || undefined,
+        publishedAt: item?.snippet?.publishedAt || undefined,
+      }))
+      .filter((video) => video.videoId);
+    res.json({ results });
+  } catch {
+    res.status(502).json({ error: 'YouTube search unavailable.' });
+  }
+});
+
 app.get('/api/gifs/search', rateLimit({ windowMs: 60_000, max: 30 }), async (req, res) => {
   const apiKey = process.env.KLIPY_API_KEY;
   if (!apiKey) return res.status(503).json({ error: 'GIF search is not configured.' });
@@ -1466,12 +1508,18 @@ app.patch('/api/rooms/:id', requireAuth, rateLimit({ windowMs: 60_000, max: 30 }
 
   let nextSettingsRaw = existing.settings;
   if (req.body?.settings !== undefined) {
-    if (existing.host_user_id !== req.user.id) {
+    const settingsPatch = req.body.settings || {};
+    const isHostUser = existing.host_user_id === req.user.id;
+    const hostOnlyPresent = ['sync', 'bot', 'youtube'].some((key) => settingsPatch[key] !== undefined);
+    if (!isHostUser && hostOnlyPresent) {
       return res.status(403).json({ error: 'Only the host can change group settings.' });
     }
     const merged = { ...parseRoomSettings(existing.settings) };
-    if (typeof req.body.settings?.sync === 'boolean') merged.sync = req.body.settings.sync;
-    if (typeof req.body.settings?.bot === 'boolean') merged.bot = req.body.settings.bot;
+    if (typeof settingsPatch.sync === 'boolean') merged.sync = settingsPatch.sync;
+    if (typeof settingsPatch.bot === 'boolean') merged.bot = settingsPatch.bot;
+    if (typeof settingsPatch.youtube === 'boolean') merged.youtube = settingsPatch.youtube;
+    if (typeof settingsPatch.youtubeVideoId === 'string') merged.youtubeVideoId = settingsPatch.youtubeVideoId.slice(0, 32);
+    if (typeof settingsPatch.youtubeTitle === 'string') merged.youtubeTitle = settingsPatch.youtubeTitle.slice(0, 200);
     nextSettingsRaw = JSON.stringify(merged);
   }
 
