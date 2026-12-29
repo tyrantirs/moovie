@@ -1889,6 +1889,11 @@ export function MooviePlayer({
   const zekromActiveVariantId = activeServer === 'zekrom' ? (streamInfo?.audioVariantId || zekromVariantId) : null;
   const kyuremDisplayOptions = activeServer === 'kyurem' ? streamInfo?.audioOptions : kyuremAudioOptions;
   const kyuremActiveVariantId = activeServer === 'kyurem' ? (streamInfo?.audioVariantId || kyuremVariantId) : null;
+  const zekromPillOptions = zekromDisplayOptions && zekromDisplayOptions.length > 1 ? zekromDisplayOptions : [];
+  const kyuremPillOptions = kyuremDisplayOptions && (kyuremDisplayOptions.length > 1 || activeServer !== 'kyurem') ? kyuremDisplayOptions : [];
+  const showReshiramPill = reshiramAvailable && activeServer !== 'reshiram';
+  const audioVersionCount = zekromPillOptions.length + kyuremPillOptions.length + (showReshiramPill ? 1 : 0);
+  const totalAudioCount = audioVersionCount + audioTrackOptions.length;
 
   return (
     <div
@@ -2199,57 +2204,54 @@ export function MooviePlayer({
           </>}
 
           {settingsView === 'audio' && <div className="moovie-player__popover-group">
-            <span className="moovie-player__popover-label">Audio track</span>
-            {((zekromDisplayOptions && zekromDisplayOptions.length > 1) || (kyuremDisplayOptions && (kyuremDisplayOptions.length > 1 || activeServer !== 'kyurem')) || (reshiramAvailable && activeServer !== 'reshiram')) && (
-              <>
-                <span className="moovie-player__popover-label">Audio version</span>
-                <div className="moovie-player__popover-pills" aria-label="Audio versions">
-                  {zekromDisplayOptions && zekromDisplayOptions.length > 1 && zekromDisplayOptions.map((option) => (
-                    <button
-                      key={option.variantId}
-                      type="button"
-                      className={`moovie-player__pill ${zekromActiveVariantId === option.variantId ? 'is-active' : ''}`}
-                      aria-pressed={zekromActiveVariantId === option.variantId}
-                      onClick={() => {
-                        setZekromVariantId(option.variantId);
-                        void loadAnimeServer('zekrom', animeAudio, option.variantId);
-                      }}
-                    >
-                      {option.label}
-                    </button>
-                  ))}
-                  {kyuremDisplayOptions && kyuremDisplayOptions.map((option) => (
-                    <button
-                      key={`kyurem-${option.variantId}`}
-                      type="button"
-                      className={`moovie-player__pill ${kyuremActiveVariantId === option.variantId ? 'is-active' : ''}`}
-                      aria-pressed={kyuremActiveVariantId === option.variantId}
-                      title={`${option.label} via Kyurem`}
-                      onClick={() => {
-                        setKyuremVariantId(option.variantId);
-                        void loadAnimeServer('kyurem', animeAudio, option.variantId);
-                      }}
-                    >
-                      {option.label}
-                    </button>
-                  ))}
-                  {reshiramAvailable && activeServer !== 'reshiram' && (
-                    <button
-                      type="button"
-                      className="moovie-player__pill"
-                      aria-pressed={false}
-                      title="Russian audio via Reshiram"
-                      onClick={() => void loadAnimeServer('reshiram')}
-                    >
-                      Russian
-                    </button>
-                  )}
-                </div>
-              </>
+            <span className="moovie-player__popover-label">Audio track{totalAudioCount > 0 ? ` (${totalAudioCount})` : ''}</span>
+            {audioVersionCount > 0 && (
+              <div className="moovie-player__popover-pills" aria-label="Audio versions">
+                {zekromPillOptions.map((option, index) => (
+                  <button
+                    key={option.variantId}
+                    type="button"
+                    className={`moovie-player__pill ${zekromActiveVariantId === option.variantId ? 'is-active' : ''}`}
+                    aria-pressed={zekromActiveVariantId === option.variantId}
+                    onClick={() => {
+                      setZekromVariantId(option.variantId);
+                      void loadAnimeServer('zekrom', animeAudio, option.variantId);
+                    }}
+                  >
+                    {`${index + 1}. `}{option.label}
+                  </button>
+                ))}
+                {kyuremPillOptions.map((option, index) => (
+                  <button
+                    key={`kyurem-${option.variantId}`}
+                    type="button"
+                    className={`moovie-player__pill ${kyuremActiveVariantId === option.variantId ? 'is-active' : ''}`}
+                    aria-pressed={kyuremActiveVariantId === option.variantId}
+                    title={`${option.label} via Kyurem`}
+                    onClick={() => {
+                      setKyuremVariantId(option.variantId);
+                      void loadAnimeServer('kyurem', animeAudio, option.variantId);
+                    }}
+                  >
+                    {`${zekromPillOptions.length + index + 1}. `}{option.label}
+                  </button>
+                ))}
+                {showReshiramPill && (
+                  <button
+                    type="button"
+                    className="moovie-player__pill"
+                    aria-pressed={false}
+                    title="Russian audio via Reshiram"
+                    onClick={() => void loadAnimeServer('reshiram')}
+                  >
+                    {`${audioVersionCount}. `}Russian
+                  </button>
+                )}
+              </div>
             )}
             {audioTrackOptions.length > 0 ? (
               <div className="moovie-player__popover-pills" aria-label="Available audio languages">
-                {audioTrackOptions.map((track) => (
+                {audioTrackOptions.map((track, trackIndex) => (
                   <button
                     key={track.id}
                     type="button"
@@ -2266,11 +2268,11 @@ export function MooviePlayer({
                       }));
                     }}
                   >
-                    {track.label}{track.language && track.label !== track.language ? ` (${track.language})` : ''}
+                    {`${audioVersionCount + trackIndex + 1}. `}{track.label}{track.language && track.label !== track.language ? ` (${track.language})` : ''}
                   </button>
                 ))}
               </div>
-            ) : (
+            ) : audioVersionCount > 0 ? null : (
               <p className="moovie-player__subtitle-status">Audio language is not available for this stream.</p>
             )}
             <span className="moovie-player__popover-label">Audio volume</span>
