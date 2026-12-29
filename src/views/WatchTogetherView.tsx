@@ -90,6 +90,148 @@ interface YoutubeSearchResult {
   publishedAt?: string;
 }
 
+let ytApiPromise: Promise<void> | null = null;
+
+function loadYoutubeApi(): Promise<void> {
+  if (ytApiPromise) return ytApiPromise;
+  ytApiPromise = new Promise((resolve, reject) => {
+    const w = window as unknown as { YT?: { Player?: unknown }; onYouTubeIframeAPIReady?: () => void };
+    if (w.YT?.Player) {
+      resolve();
+      return;
+    }
+    const previous = w.onYouTubeIframeAPIReady;
+    w.onYouTubeIframeAPIReady = () => {
+      previous?.();
+      resolve();
+    };
+    const tag = document.createElement('script');
+    tag.src = 'https://www.youtube.com/iframe_api';
+    tag.async = true;
+    tag.onerror = () => reject(new Error('YouTube API failed to load'));
+    document.head.appendChild(tag);
+  });
+  return ytApiPromise;
+}
+
+// YouTube embed via the IFrame API so end-of-video behaviour is ours
+// (advance/replay) instead of YouTube's clickable end-screen cards,
+// which navigate away to youtube.com. The iframe is also sandboxed
+// (no popups / top-navigation) as a second layer of protection.
+function YoutubeEmbed({
+  videoId,
+  title,
+  onEnded,
+  replayOnEnd = false,
+}: {
+  videoId: string;
+  title?: string;
+  onEnded?: () => void;
+  replayOnEnd?: boolean;
+}) {
+  const targetRef = useRef<HTMLDivElement>(null);
+  const behaviorRef = useRef<{ onEnded?: () => void; replayOnEnd: boolean }>({ onEnded, replayOnEnd });
+  behaviorRef.current = { onEnded, replayOnEnd };
+  const [apiReady, setApiReady] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    void loadYoutubeApi()
+      .then(() => {
+        if (!cancelled) setApiReady(true);
+      })
+      .catch(() => {
+        if (!cancelled) setApiReady(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!apiReady || !targetRef.current) return;
+    const w = window as unknown as {
+      YT: {
+        Player: new (
+          el: HTMLElement,
+          options: {
+            videoId: string;
+            width: string;
+            height: string;
+            playerVars: Record<string, string | number>;
+            events: {
+              onReady: (event: { target: { getIframe?: () => HTMLIFrameElement | null } }) => void;
+              onStateChange: (event: { data: number; target: { seekTo?: (s: number, a: boolean) => void; playVideo?: () => void } }) => void;
+            };
+          },
+        ) => { destroy?: () => void };
+        PlayerState: { ENDED: number };
+      };
+    };
+    let player: { destroy?: () => void } | undefined;
+    try {
+      player = new w.YT.Player(targetRef.current, {
+        videoId,
+        width: '100%',
+        height: '100%',
+        playerVars: { rel: 0, modestbranding: 1, iv_load_policy: 3, playsinline: 1 },
+        events: {
+          onReady: (event) => {
+            try {
+              event.target.getIframe?.()?.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-presentation');
+            } catch {
+              // ignore sandbox failures
+            }
+          },
+          onStateChange: (event) => {
+            if (event.data !== w.YT.PlayerState.ENDED) return;
+            const behavior = behaviorRef.current;
+            if (behavior.replayOnEnd) {
+              try {
+                event.target.seekTo?.(0, true);
+                event.target.playVideo?.();
+                return;
+              } catch {
+                // fall through to advance
+              }
+            }
+            behavior.onEnded?.();
+          },
+        },
+      });
+    } catch {
+      player = undefined;
+    }
+    return () => {
+      try {
+        player?.destroy?.();
+      } catch {
+        // ignore destroy failures
+      }
+    };
+  }, [apiReady, videoId]);
+
+  if (!apiReady) {
+    return (
+      <iframe
+        key={videoId}
+        src={`https://www.youtube-nocookie.com/embed/${encodeURIComponent(videoId)}?rel=0&modestbranding=1&iv_load_policy=3&playsinline=1`}
+        title={title || 'YouTube video'}
+        className="wt-player-frame__iframe yt-embed-host"
+        allow="accelerometer; autoplay; encrypted-media; picture-in-picture; fullscreen"
+        allowFullScreen
+        sandbox="allow-scripts allow-same-origin allow-presentation"
+        referrerPolicy="strict-origin-when-cross-origin"
+      />
+    );
+  }
+  return (
+    <div className="yt-embed-host">
+      <div ref={targetRef} />
+    </div>
+  );
+}
+
 interface ResolvedSuggestion {
   id: number;
   mediaType: 'movie' | 'tv';
@@ -515,6 +657,14 @@ export function WatchTogetherView() {
         addToast('Could not load the next Short.', 'error');
       }
     })();
+  };
+
+  const ytCurrentIndex = ytResults.findIndex((video) => video.videoId === activeRoom?.settings?.youtubeVideoId);
+  const ytHasNext = ytCurrentIndex >= 0 && ytCurrentIndex < ytResults.length - 1;
+  const advanceYoutube = () => {
+    if (ytCurrentIndex >= 0 && ytCurrentIndex < ytResults.length - 1) {
+      selectYoutubeVideo(ytResults[ytCurrentIndex + 1]);
+    }
   };
 
   const saveGroupTitle = async () => {
@@ -1263,13 +1413,11 @@ export function WatchTogetherView() {
                       <div className="wt-shorts">
                         <div className="wt-shorts__frame">
                           {activeRoom.settings?.youtubeVideoId ? (
-                            <iframe
+                            <YoutubeEmbed
                               key={activeRoom.settings.youtubeVideoId}
-                              src={`https://www.youtube-nocookie.com/embed/${encodeURIComponent(activeRoom.settings.youtubeVideoId)}?rel=0&playsinline=1`}
+                              videoId={activeRoom.settings.youtubeVideoId}
                               title={activeRoom.settings.youtubeTitle || 'YouTube Short'}
-                              allow="accelerometer; autoplay; encrypted-media; picture-in-picture; fullscreen"
-                              allowFullScreen
-                              referrerPolicy="strict-origin-when-cross-origin"
+                              onEnded={() => stepShorts(1)}
                             />
                           ) : (
                             <div className="wt-youtube__empty wt-youtube__empty--shorts">Search Shorts below and pick one to watch together.</div>
@@ -1278,14 +1426,12 @@ export function WatchTogetherView() {
                       </div>
                     ) : youtubeMode ? (
                       activeRoom.settings?.youtubeVideoId ? (
-                        <iframe
+                        <YoutubeEmbed
                           key={activeRoom.settings.youtubeVideoId}
-                          src={`https://www.youtube-nocookie.com/embed/${encodeURIComponent(activeRoom.settings.youtubeVideoId)}?rel=0`}
+                          videoId={activeRoom.settings.youtubeVideoId}
                           title={activeRoom.settings.youtubeTitle || 'YouTube video'}
-                          className="wt-player-frame__iframe"
-                          allow="accelerometer; autoplay; encrypted-media; picture-in-picture; fullscreen"
-                          allowFullScreen
-                          referrerPolicy="strict-origin-when-cross-origin"
+                          replayOnEnd={!ytHasNext}
+                          onEnded={advanceYoutube}
                         />
                       ) : (
                         <div className="wt-youtube__empty">Search YouTube below and pick a video to watch together.</div>

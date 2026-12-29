@@ -1641,3 +1641,24 @@
   height: 100%;
   min-height: 0;
 }
+
+.yt-embed-host {
+  width: 100%;
+  height: 100%;
+
+  iframe {
+    width: 100% !important;
+    height: 100% !important;
+    border: 0;
+    display: block;
+  }
+}
+
+.wt-player-frame .yt-embed-host {
+  position: absolute;
+  inset: 0;
+}
+
+.wt-shorts__frame iframe {
+  position: relative;
+}
