@@ -266,6 +266,7 @@ export function WatchTogetherView() {
     ? activeRoom.hostUserId === user?.id
     : activeRoom.hostName === displayName);
   const roomSyncEnabled = activeRoom?.settings?.sync !== false;
+  const botEnabled = activeRoom?.settings?.bot !== false;
 
   // Buffer-free sync: small drift is corrected with a temporary rate
   // nudge (no seek); hard seeks only for discrete host seeks and large
@@ -377,6 +378,20 @@ export function WatchTogetherView() {
       const res = await apiRequest<{ room: WatchTogetherRoom }>(`/api/rooms/${activeRoom.id}`, {
         method: 'PATCH',
         body: JSON.stringify({ settings: { sync: enabled } }),
+      });
+      setActiveRoom(res.room);
+      setRooms((prev) => prev.map((r) => (r.id === res.room.id ? res.room : r)));
+    } catch (err) {
+      addToast(err instanceof Error ? err.message : 'Could not update group settings.', 'error');
+    }
+  };
+
+  const toggleGroupBot = async (enabled: boolean) => {
+    if (!activeRoom) return;
+    try {
+      const res = await apiRequest<{ room: WatchTogetherRoom }>(`/api/rooms/${activeRoom.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ settings: { bot: enabled } }),
       });
       setActiveRoom(res.room);
       setRooms((prev) => prev.map((r) => (r.id === res.room.id ? res.room : r)));
@@ -908,7 +923,7 @@ export function WatchTogetherView() {
   const mentionOptions = useMemo(() => {
     if (!mentionMatch || mentionDismissed) return [];
     const options = [
-      { label: 'Moovie Bot', insert: '@bot', hint: 'Ask me anything', isBot: true },
+      ...(botEnabled ? [{ label: 'Moovie Bot', insert: '@bot', hint: 'Ask me anything', isBot: true }] : []),
       ...members
         .filter((member) => member.username.toLowerCase() !== displayName.trim().toLowerCase())
         .map((member) => ({
@@ -922,7 +937,7 @@ export function WatchTogetherView() {
     return options.filter(
       (option) => option.label.toLowerCase().includes(mentionMatch.query) || option.insert.slice(1).toLowerCase().startsWith(mentionMatch.query),
     );
-  }, [mentionMatch, mentionDismissed, members, displayName]);
+  }, [mentionMatch, mentionDismissed, members, displayName, botEnabled]);
 
   useEffect(() => {
     setMentionIndex(0);
@@ -1414,6 +1429,20 @@ export function WatchTogetherView() {
                         disabled={!isHost}
                         className={`wt-group-switch ${roomSyncEnabled ? 'is-on' : ''}`}
                         onClick={() => void toggleGroupSync(!roomSyncEnabled)}
+                      >
+                        <span />
+                      </button>
+                    </div>
+                    <div className="wt-group-setting wt-group-setting--row">
+                      <p>Bot (@bot)</p>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={botEnabled}
+                        aria-label="Bot (@bot)"
+                        disabled={!isHost}
+                        className={`wt-group-switch ${botEnabled ? 'is-on' : ''}`}
+                        onClick={() => void toggleGroupBot(!botEnabled)}
                       >
                         <span />
                       </button>

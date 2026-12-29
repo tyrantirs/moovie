@@ -319,9 +319,9 @@ function requireAdmin(req, res, next) {
 function parseRoomSettings(raw) {
   try {
     const parsed = raw ? JSON.parse(raw) : null;
-    return { sync: parsed?.sync !== false };
+    return { sync: parsed?.sync !== false, bot: parsed?.bot !== false };
   } catch {
-    return { sync: true };
+    return { sync: true, bot: true };
   }
 }
 
@@ -1471,6 +1471,7 @@ app.patch('/api/rooms/:id', requireAuth, rateLimit({ windowMs: 60_000, max: 30 }
     }
     const merged = { ...parseRoomSettings(existing.settings) };
     if (typeof req.body.settings?.sync === 'boolean') merged.sync = req.body.settings.sync;
+    if (typeof req.body.settings?.bot === 'boolean') merged.bot = req.body.settings.bot;
     nextSettingsRaw = JSON.stringify(merged);
   }
 
@@ -1841,6 +1842,7 @@ async function replyAsBot(room, userMessage, userId) {
   const question = botQuestionFrom(userMessage.text);
   if (question === null) return;
   if (userMessage.senderRole === 'bot' || userMessage.sender === BOT_SENDER) return;
+  if (parseRoomSettings(room.settings).bot === false) return;
   const roomId = String(room.id).toUpperCase();
   const cooldownKey = `${roomId}:${userId || userMessage.sender}`;
   const now = Date.now();
