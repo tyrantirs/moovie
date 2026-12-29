@@ -33,16 +33,17 @@ function timeoutSignal(signal: AbortSignal, ms: number): AbortSignal {
   return AbortSignal.any([signal, AbortSignal.timeout(ms)]);
 }
 
-const audioOptionsCache = new Map<string, { at: number; options: Array<{ label: string; variantId: string }> }>();
+const audioOptionsCache = new Map<string, { at: number; options: Array<{ label: string; variantId: string }>; defaultVariantId?: string }>();
 
 function labelFromTitle(value: string): string {
-  const match = value.match(/\[([^\]]+)\]\s*$/);
-  return match ? match[1].trim() : 'Original';
+  const brackets = [...value.matchAll(/\[([^\]]+)\]/g)].map((m) => m[1].trim()).filter(Boolean);
+  return brackets.pop() || 'Original';
 }
 
 function normalizeTitle(value: string): string {
   return value
-    .replace(/\[[^\]]*\]\s*$/g, '')
+    .replace(/\[[^\]]*\]/g, ' ')
+    .replace(/\s+s\d+\s*-\s*s?\d+\s*$/i, ' ')
     .replace(/&/g, 'and')
     .replace(/[^a-z0-9]+/g, ' ')
     .trim()
@@ -170,19 +171,35 @@ export async function resolveNetMirror(
   const cachedOptions = audioOptionsCache.get(optionsCacheKey);
   const freshCachedOptions = cachedOptions && Date.now() - cachedOptions.at < 600_000 ? cachedOptions.options : null;
   const audioByLabel = new Map<string, { label: string; variantId: string }>();
-  const chosenLabel = labelFromTitle(String(detail.title || ''));
+  let chosenLabel = labelFromTitle(String(detail.title || ''));
   audioByLabel.set(chosenLabel.toLowerCase(), { label: chosenLabel, variantId: String(detail.id) });
+  const variantDetailById = new Map<string, AnyRecord>();
+  const chosenBaseTitle = normalizeTitle(String(detail.title || ''));
+  const chosenDetailId = String(detail.id);
   if (freshCachedOptions) {
     for (const option of freshCachedOptions) audioByLabel.set(option.label.toLowerCase(), option);
-  } else if (targetTmId && pool.length > 1) {
+    const cachedDefaultId = cachedOptions?.defaultVariantId;
+    if (!input.variantId && cachedDefaultId && cachedDefaultId !== String(detail.id)) {
+      const cachedDefaultDetail = await fetchDetail(wantedType, cachedDefaultId, signal).catch(() => null);
+      if (cachedDefaultDetail) {
+        detail = cachedDefaultDetail;
+        chosenLabel = labelFromTitle(String(detail.title || ''));
+      }
+    }
+  } else if (pool.length > 1) {
     const variantDetails = await Promise.all(
       pool
-        .filter((candidate) => String(candidate.id) !== String(detail.id))
+        .filter((candidate) => String(candidate.id) !== chosenDetailId)
         .slice(0, 6)
         .map(async (candidate) => {
           try {
             const variantDetail = await fetchDetail(wantedType, String(candidate.id), signal);
-            if (!variantDetail || String(variantDetail.tm_id || '') !== targetTmId) return null;
+            if (!variantDetail) return null;
+            const variantTmId = String(variantDetail.tm_id || '');
+            if (targetTmId && variantTmId && variantTmId !== targetTmId) return null;
+            const variantBase = normalizeTitle(String(variantDetail.title || candidate.title || ''));
+            if (chosenBaseTitle && variantBase && variantBase !== chosenBaseTitle) return null;
+            variantDetailById.set(String(candidate.id), variantDetail);
             return { label: labelFromTitle(String(variantDetail.title || candidate.title || '')), variantId: String(candidate.id) };
           } catch {
             return null;
@@ -192,6 +209,20 @@ export async function resolveNetMirror(
     for (const variant of variantDetails) {
       if (variant && !audioByLabel.has(variant.label.toLowerCase())) {
         audioByLabel.set(variant.label.toLowerCase(), variant);
+      }
+    }
+    // Default playback should be the untagged original edition when
+    // one exists (the TMDB-id verify loop may have landed on a
+    // language edition whose tm_id matches while the original's
+    // entry carries a different/null tm_id).
+    if (!input.variantId) {
+      const originalOption = audioByLabel.get('original');
+      if (originalOption && originalOption.variantId !== String(detail.id)) {
+        const originalDetail = variantDetailById.get(originalOption.variantId);
+        if (originalDetail) {
+          detail = originalDetail;
+          chosenLabel = 'Original';
+        }
       }
     }
   }
@@ -205,7 +236,11 @@ export async function resolveNetMirror(
   const audioOptions = orderedOptions.length > 1 ? orderedOptions : undefined;
   if (!freshCachedOptions && optionsCacheKey !== ':movie' && optionsCacheKey !== ':tv') {
     if (audioOptionsCache.size > 200) audioOptionsCache.clear();
-    audioOptionsCache.set(optionsCacheKey, { at: Date.now(), options: audioOptions || [] });
+    audioOptionsCache.set(optionsCacheKey, {
+      at: Date.now(),
+      options: audioOptions || [],
+      defaultVariantId: audioByLabel.get('original')?.variantId,
+    });
   }
 
   const internalId = String(detail.id || '').trim();

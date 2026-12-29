@@ -157,10 +157,12 @@ export async function resolveDramaHq(
 
   // 1) Resolve slug candidates against their catalog API; a candidate
   //    only counts when its TMDB id matches the requested title.
+  const rawTitleCandidates = [input.title, mapping?.english, mapping?.romaji, mapping?.native]
+    .filter(Boolean)
+    .map((value) => String(value));
   const slugCandidates = [...new Set(
-    [input.title, mapping?.english, mapping?.romaji, mapping?.native]
-      .filter(Boolean)
-      .map((value) => slugify(String(value))),
+    [...rawTitleCandidates, ...rawTitleCandidates.map((value) => value.split(':')[0]), ...rawTitleCandidates.map((value) => value.split(':').slice(-1)[0])]
+      .map((value) => slugify(value)),
   )].filter(Boolean);
   const wantedTmdbId = /^\d+$/.test(input.tmdbId) ? input.tmdbId : '';
 
