@@ -1344,3 +1344,108 @@
 
   &:hover { background: var(--surface-tint); }
 }
+
+.wt-chat__form-wrap {
+  position: relative;
+  flex: 0 0 auto;
+}
+
+.wt-mention {
+  position: absolute;
+  left: var(--s-3);
+  right: var(--s-3);
+  bottom: calc(100% + 6px);
+  z-index: 30;
+  max-height: 224px;
+  overflow-y: auto;
+  padding: var(--s-1);
+  border: 1px solid var(--rule-strong);
+  border-radius: var(--r-md);
+  background: rgba(16, 14, 11, 0.97);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45);
+
+  &__option {
+    display: flex;
+    align-items: center;
+    gap: var(--s-2);
+    width: 100%;
+    padding: 0.45rem 0.55rem;
+    border: 0;
+    border-radius: var(--r-sm);
+    background: transparent;
+    text-align: left;
+    cursor: pointer;
+
+    &.is-active { background: rgba(255, 90, 31, 0.14); }
+  }
+
+  &__avatar {
+    flex: 0 0 auto;
+    width: 26px;
+    height: 26px;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    background: var(--surface-tint);
+    border: 1px solid var(--rule);
+    font-size: 0.8rem;
+    color: var(--bone-100);
+  }
+
+  &__name {
+    color: var(--bone-100);
+    font-size: var(--fs-sm);
+    font-weight: 600;
+  }
+
+  &__hint {
+    margin-left: auto;
+    color: var(--bone-400);
+    font-size: var(--fs-xs);
+  }
+}
+
+.wt-msg__suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--s-2);
+  margin-top: var(--s-2);
+}
+
+.wt-suggestion {
+  width: 64px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  text-align: left;
+
+  &__poster {
+    display: grid;
+    place-items: center;
+    width: 64px;
+    height: 96px;
+    object-fit: cover;
+    border-radius: var(--r-sm);
+    border: 1px solid var(--rule);
+    background: var(--surface-tint);
+    color: var(--bone-300);
+    font-size: 1.4rem;
+    transition: border-color 0.15s ease, transform 0.15s ease;
+
+    &--empty { font-weight: 700; }
+  }
+
+  &:hover .wt-suggestion__poster {
+    border-color: var(--ember);
+    transform: translateY(-2px);
+  }
+
+  &__label {
+    display: block;
+    margin-top: 3px;
+    font-size: 0.62rem;
+    line-height: 1.2;
+    color: var(--bone-300);
+  }
+}

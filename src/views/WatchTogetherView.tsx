@@ -22,6 +22,7 @@ import {
   getRoomMessages,
   saveRoom,
   subscribeWatchTogether,
+  type BotSuggestion,
   type WatchTogetherMember,
   type WatchTogetherMessage,
   type WatchTogetherRoom,
@@ -80,6 +81,109 @@ function formatTime(iso: string): string {
   }
 }
 
+
+interface ResolvedSuggestion {
+  id: number;
+  mediaType: 'movie' | 'tv';
+  title: string;
+  year?: string;
+  posterPath?: string;
+  backdropPath?: string;
+}
+
+const resolvedSuggestionCache = new Map<string, ResolvedSuggestion | null>();
+
+function normalizeSuggestionTitle(value: string): string {
+  return value.toLowerCase().replace(/&/g, 'and').replace(/[^a-z0-9]+/g, ' ').trim();
+}
+
+// Resolve a bot-suggested title against the TMDB catalogue so the chat
+// can show its poster; clicking a poster (host only) switches the room.
+async function resolveBotSuggestion(suggestion: BotSuggestion): Promise<ResolvedSuggestion | null> {
+  const cacheKey = `${suggestion.title}|${suggestion.year || ''}`.toLowerCase();
+  if (resolvedSuggestionCache.has(cacheKey)) return resolvedSuggestionCache.get(cacheKey) ?? null;
+  let resolved: ResolvedSuggestion | null = null;
+  try {
+    const results = await fetchMultiSearch(suggestion.title);
+    const wanted = normalizeSuggestionTitle(suggestion.title);
+    const candidates: Array<{ score: number; value: ResolvedSuggestion }> = [];
+    const consider = (
+      title: string | undefined,
+      date: string | undefined,
+      popularity: number | undefined,
+      entry: ResolvedSuggestion,
+    ) => {
+      let score = popularity || 0;
+      const candidateTitle = normalizeSuggestionTitle(title || '');
+      if (candidateTitle === wanted) score += 100;
+      else if (wanted && candidateTitle && (candidateTitle.startsWith(wanted) || wanted.startsWith(candidateTitle))) score += 40;
+      const year = date ? date.slice(0, 4) : undefined;
+      if (suggestion.year && year === String(suggestion.year)) score += 50;
+      else if (suggestion.year && year) score -= 20;
+      candidates.push({ score, value: { ...entry, year } });
+    };
+    for (const movie of results.movies) {
+      const extra = movie as unknown as { backdrop_path?: string | null; popularity?: number };
+      consider(movie.title || movie.original_title, movie.release_date, extra.popularity, {
+        id: movie.id,
+        mediaType: 'movie',
+        title: movie.title || movie.original_title || suggestion.title,
+        posterPath: movie.poster_path || undefined,
+        backdropPath: extra.backdrop_path || undefined,
+      });
+    }
+    for (const show of results.tv) {
+      const extra = show as unknown as { backdrop_path?: string | null; popularity?: number };
+      consider(show.name || show.original_name, show.first_air_date, extra.popularity, {
+        id: show.id,
+        mediaType: 'tv',
+        title: show.name || show.original_name || suggestion.title,
+        posterPath: show.poster_path || undefined,
+        backdropPath: extra.backdrop_path || undefined,
+      });
+    }
+    candidates.sort((a, b) => b.score - a.score);
+    resolved = candidates[0]?.value ?? null;
+  } catch {
+    resolved = null;
+  }
+  resolvedSuggestionCache.set(cacheKey, resolved);
+  return resolved;
+}
+
+function BotSuggestions({ suggestions, onPick }: { suggestions: BotSuggestion[]; onPick: (item: ResolvedSuggestion) => void }) {
+  const [resolved, setResolved] = useState<Array<ResolvedSuggestion | null>>([]);
+  useEffect(() => {
+    let cancelled = false;
+    void Promise.all(suggestions.map((suggestion) => resolveBotSuggestion(suggestion))).then((items) => {
+      if (!cancelled) setResolved(items);
+    });
+    return () => { cancelled = true; };
+  }, [suggestions]);
+  const visible = resolved.filter((item): item is ResolvedSuggestion => Boolean(item));
+  if (!visible.length) return null;
+  return (
+    <div className="wt-msg__suggestions" aria-label="Suggested titles — click a poster to watch">
+      {visible.map((item) => (
+        <button
+          key={`${item.mediaType}-${item.id}`}
+          type="button"
+          className="wt-suggestion"
+          onClick={() => onPick(item)}
+          title={`Watch ${item.title}${item.year ? ` (${item.year})` : ''} in this room`}
+        >
+          {item.posterPath ? (
+            <img className="wt-suggestion__poster" src={getWebImage(item.posterPath, 'small')} alt="" loading="lazy" />
+          ) : (
+            <span className="wt-suggestion__poster wt-suggestion__poster--empty" aria-hidden="true">{item.title.slice(0, 1).toUpperCase()}</span>
+          )}
+          <span className="wt-suggestion__label">{item.title}{item.year ? ` (${item.year})` : ''}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function WatchTogetherView() {
   const router = useRouter();
   const { user, ready } = useAuth();
@@ -106,6 +210,9 @@ export function WatchTogetherView() {
 
   const [chatInput, setChatInput] = useState('');
   const [emojiOpen, setEmojiOpen] = useState(false);
+  const [caretPos, setCaretPos] = useState(0);
+  const [mentionDismissed, setMentionDismissed] = useState(false);
+  const [mentionIndex, setMentionIndex] = useState(0);
   const chatInputRef = useRef<HTMLInputElement>(null);
   const [ownPosition, setOwnPosition] = useState(0);
   const [panelTab, setPanelTab] = useState<'chat' | 'people' | 'settings'>('chat');
@@ -680,6 +787,25 @@ export function WatchTogetherView() {
     setSearchResults([]);
   };
 
+  const handleBotSuggestionPick = (item: ResolvedSuggestion) => {
+    if (!isHost) {
+      addToast('Only the host can change what the room is watching — ask them to click the poster.', 'info');
+      return;
+    }
+    void updateActiveRoom(
+      {
+        mediaType: item.mediaType,
+        mediaId: String(item.id),
+        mediaTitle: item.title,
+        posterPath: item.posterPath,
+        backdropPath: item.backdropPath,
+        season: 1,
+        episode: 1,
+      },
+      `${displayName} switched to "${item.title}".`,
+    );
+  };
+
   const sendChatText = async (text: string) => {
     if (!activeRoom) return;
     const isHost = displayName.toLowerCase() === activeRoom.hostName.toLowerCase();
@@ -735,6 +861,7 @@ export function WatchTogetherView() {
       input.focus();
       const pos = start + emoji.length;
       try { input.setSelectionRange(pos, pos); } catch { /* ignore */ }
+      setCaretPos(pos);
     });
   };
 
@@ -744,6 +871,72 @@ export function WatchTogetherView() {
       ...prev,
       watchTogether: { ...prev.watchTogether, syncEnabled: syncOff },
     }));
+  };
+
+  // @mention dropdown: typing "@" offers the bot + everyone in the room.
+  const mentionMatch = useMemo(() => {
+    const upto = chatInput.slice(0, caretPos);
+    const atIndex = upto.lastIndexOf('@');
+    if (atIndex === -1) return null;
+    if (atIndex > 0 && !/\s/.test(upto[atIndex - 1])) return null;
+    const fragment = upto.slice(atIndex + 1);
+    if (/\s/.test(fragment)) return null;
+    return { query: fragment.toLowerCase(), start: atIndex, end: caretPos };
+  }, [chatInput, caretPos]);
+
+  const mentionOptions = useMemo(() => {
+    if (!mentionMatch || mentionDismissed) return [];
+    const options = [
+      { label: 'Moovie Bot', insert: '@bot', hint: 'Ask me anything', isBot: true },
+      ...members
+        .filter((member) => member.username.toLowerCase() !== displayName.trim().toLowerCase())
+        .map((member) => ({
+          label: member.username,
+          insert: `@${member.username}`,
+          hint: member.isHost ? 'Host' : 'Room member',
+          isBot: false,
+        })),
+    ];
+    if (!mentionMatch.query) return options;
+    return options.filter(
+      (option) => option.label.toLowerCase().includes(mentionMatch.query) || option.insert.slice(1).toLowerCase().startsWith(mentionMatch.query),
+    );
+  }, [mentionMatch, mentionDismissed, members, displayName]);
+
+  useEffect(() => {
+    setMentionIndex(0);
+  }, [mentionMatch?.query]);
+
+  const selectMention = (option: { insert: string }) => {
+    if (!mentionMatch) return;
+    const inserted = `${option.insert} `;
+    const next = chatInput.slice(0, mentionMatch.start) + inserted + chatInput.slice(mentionMatch.end);
+    setChatInput(next);
+    const pos = mentionMatch.start + inserted.length;
+    setCaretPos(pos);
+    setMentionDismissed(false);
+    requestAnimationFrame(() => {
+      const input = chatInputRef.current;
+      if (!input) return;
+      input.focus();
+      try { input.setSelectionRange(pos, pos); } catch { /* ignore */ }
+    });
+  };
+
+  const handleChatInputKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    if (!mentionMatch || !mentionOptions.length) return;
+    if (event.key === 'ArrowDown') {
+      event.preventDefault();
+      setMentionIndex((value) => (value + 1) % mentionOptions.length);
+    } else if (event.key === 'ArrowUp') {
+      event.preventDefault();
+      setMentionIndex((value) => (value - 1 + mentionOptions.length) % mentionOptions.length);
+    } else if (event.key === 'Enter' || event.key === 'Tab') {
+      event.preventDefault();
+      selectMention(mentionOptions[Math.min(mentionIndex, mentionOptions.length - 1)]);
+    } else if (event.key === 'Escape') {
+      setMentionDismissed(true);
+    }
   };
 
   const embedUrl = useMemo(() => {
@@ -1041,6 +1234,9 @@ export function WatchTogetherView() {
                               <span className="wt-msg__time">{formatTime(msg.timestamp)}</span>
                             </div>
                             <p className="wt-msg__text">{msg.text}</p>
+                            {msg.senderRole === 'bot' && msg.suggestions?.length ? (
+                              <BotSuggestions suggestions={msg.suggestions} onPick={handleBotSuggestionPick} />
+                            ) : null}
                           </div>
                         </div>
                       );
@@ -1073,29 +1269,60 @@ export function WatchTogetherView() {
                   </div>
                 )}
 
-                <form className="wt-chat__form" onSubmit={handleSendChat}>
-                  <button
-                    type="button"
-                    className="wt-chat__emoji-btn"
-                    aria-label="Insert emoji"
-                    aria-expanded={emojiOpen}
-                    onClick={() => setEmojiOpen((v) => !v)}
-                  >
-                    😀
-                  </button>
-                  <input
-                    ref={chatInputRef}
-                    type="text"
-                    className="wt-input"
-                    placeholder="Type a message… (@bot can help)"
-                    value={chatInput}
-                    onChange={(e) => setChatInput(e.target.value)}
-                    maxLength={400}
-                  />
-                  <Button type="submit" variant="primary" size="sm">
-                    Send
-                  </Button>
-                </form>
+                <div className="wt-chat__form-wrap">
+                  {mentionMatch && mentionOptions.length > 0 && (
+                    <div className="wt-mention" role="listbox" aria-label="Mention someone">
+                      {mentionOptions.map((option, index) => {
+                        const activeIndex = Math.min(mentionIndex, mentionOptions.length - 1);
+                        return (
+                          <button
+                            key={option.insert}
+                            type="button"
+                            role="option"
+                            aria-selected={index === activeIndex}
+                            className={`wt-mention__option ${index === activeIndex ? 'is-active' : ''}`}
+                            onMouseDown={(event) => { event.preventDefault(); selectMention(option); }}
+                            onMouseEnter={() => setMentionIndex(index)}
+                          >
+                            <span className="wt-mention__avatar" aria-hidden="true">{option.isBot ? '🤖' : option.label.slice(0, 1).toUpperCase()}</span>
+                            <span className="wt-mention__name">{option.label}</span>
+                            <span className="wt-mention__hint">{option.hint}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                  <form className="wt-chat__form" onSubmit={handleSendChat}>
+                    <button
+                      type="button"
+                      className="wt-chat__emoji-btn"
+                      aria-label="Insert emoji"
+                      aria-expanded={emojiOpen}
+                      onClick={() => setEmojiOpen((v) => !v)}
+                    >
+                      😀
+                    </button>
+                    <input
+                      ref={chatInputRef}
+                      type="text"
+                      className="wt-input"
+                      placeholder="Type a message… (@ to mention)"
+                      value={chatInput}
+                      onChange={(e) => {
+                        setChatInput(e.target.value);
+                        setCaretPos(e.currentTarget.selectionStart ?? e.target.value.length);
+                        setMentionDismissed(false);
+                      }}
+                      onSelect={(e) => setCaretPos(e.currentTarget.selectionStart ?? chatInput.length)}
+                      onClick={(e) => setCaretPos(e.currentTarget.selectionStart ?? chatInput.length)}
+                      onKeyDown={handleChatInputKeyDown}
+                      maxLength={400}
+                    />
+                    <Button type="submit" variant="primary" size="sm">
+                      Send
+                    </Button>
+                  </form>
+                </div>
                 </>)}
 
                 {panelTab === 'people' && (

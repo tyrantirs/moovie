@@ -187,6 +187,10 @@ if (!roomColumns.includes('host_user_id')) {
   if (!cols.includes('playback')) db.exec('ALTER TABLE wt_rooms ADD COLUMN playback TEXT');
   if (!cols.includes('settings')) db.exec('ALTER TABLE wt_rooms ADD COLUMN settings TEXT');
 }
+{ // Bot suggestion metadata on chat messages (added Dec 2026)
+  const cols = db.prepare('PRAGMA table_info(wt_messages)').all().map((c) => c.name);
+  if (!cols.includes('meta')) db.exec('ALTER TABLE wt_messages ADD COLUMN meta TEXT');
+}
 // Preserve ownership for older private rooms where the host name matches an account.
 db.exec(`
   UPDATE wt_rooms
@@ -1532,6 +1536,7 @@ app.get('/api/rooms/:id/messages', requireAuth, (req, res) => {
       sender: r.sender,
       senderRole: r.sender_role,
       text: r.text,
+      ...(parseMessageSuggestions(r.meta).length ? { suggestions: parseMessageSuggestions(r.meta) } : {}),
       timestamp: r.timestamp,
     })),
   });
@@ -1695,19 +1700,66 @@ const BOT_SENDER = '🤖 Moovie Bot';
 const BOT_COOLDOWN_MS = 12_000;
 const botLastCallAt = new Map();
 
-function insertBotMessage(roomId, text) {
+function parseMessageSuggestions(raw) {
+  try {
+    const parsed = raw ? JSON.parse(raw) : null;
+    const list = Array.isArray(parsed?.suggestions) ? parsed.suggestions : [];
+    return list
+      .filter((item) => item && typeof item.title === 'string' && item.title.trim())
+      .slice(0, 5)
+      .map((item) => ({ title: item.title.trim(), ...(Number.isFinite(item.year) ? { year: item.year } : {}) }));
+  } catch {
+    return [];
+  }
+}
+
+// The bot is asked to end recommendation replies with a final line:
+// "SUGGESTIONS: Title (Year); Title (Year)". Pull that line out of the
+// visible text and keep it as structured metadata so the client can
+// render clickable poster chips for each suggested title.
+function extractBotSuggestions(text) {
+  const source = String(text || '');
+  const match = source.match(/(?:^|\n)\s*SUGGESTIONS:\s*(.+?)\s*$/is);
+  if (!match) return { text: source.trim(), suggestions: [] };
+  const suggestions = [];
+  const seen = new Set();
+  for (const part of match[1].split(/[;|]/)) {
+    const item = part.match(/^(.+?)\s*\((\d{4})\)\s*$/) || part.match(/^(.+?)\s*$/);
+    const title = item?.[1]?.trim().replace(/^[-•\s]+/, '');
+    const year = item?.[2] ? Number(item[2]) : undefined;
+    if (!title) continue;
+    const key = `${title.toLowerCase()}|${year || ''}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    suggestions.push(year ? { title, year } : { title });
+    if (suggestions.length >= 5) break;
+  }
+  return { text: source.slice(0, match.index).trim(), suggestions };
+}
+
+function insertBotMessage(roomId, text, suggestions) {
+  const cleanSuggestions = Array.isArray(suggestions) ? suggestions.slice(0, 5) : [];
   const message = {
     id: `msg_${crypto.randomUUID()}`,
     roomId,
     sender: BOT_SENDER,
     senderRole: 'bot',
     text: String(text).slice(0, 1000),
+    ...(cleanSuggestions.length ? { suggestions: cleanSuggestions } : {}),
     timestamp: new Date().toISOString(),
   };
   db.prepare(`
-    INSERT INTO wt_messages (id, room_id, sender, sender_role, text, timestamp)
-    VALUES (?, ?, ?, ?, ?, ?)
-  `).run(message.id, message.roomId, message.sender, message.senderRole, message.text, message.timestamp);
+    INSERT INTO wt_messages (id, room_id, sender, sender_role, text, timestamp, meta)
+    VALUES (?, ?, ?, ?, ?, ?, ?)
+  `).run(
+    message.id,
+    message.roomId,
+    message.sender,
+    message.senderRole,
+    message.text,
+    message.timestamp,
+    cleanSuggestions.length ? JSON.stringify({ suggestions: cleanSuggestions }) : null,
+  );
   broadcastRoomEvent(roomId, { type: 'message_added', message });
   return message;
 }
@@ -1745,7 +1797,7 @@ async function replyAsBot(room, userMessage, userId) {
   const messages = [
     {
       role: 'system',
-      content: `You are Moovie Bot, a friendly assistant inside a Watch Together party chat on a streaming site. The room is watching ${watching}. Answer concisely in a few short chat lines (no markdown tables). For movie/TV recommendations give 3-5 titles with year and a one-line reason each. Be helpful with anything else too — plot questions, what to watch next, general chat. Do not mention @bot.`,
+      content: `You are Moovie Bot, a friendly assistant inside a Watch Together party chat on a streaming site. The room is watching ${watching}. Answer concisely in a few short chat lines (no markdown tables). For movie/TV recommendations give 3-5 titles with year and a one-line reason each. Be helpful with anything else too — plot questions, what to watch next, general chat. Do not mention @bot. If you recommend specific movies or TV shows, end your reply with a final line in exactly this format: SUGGESTIONS: Title One (2024); Title Two (1998) — exact official titles with release years, up to 5, separated by semicolons. Only add that line when you actually recommend specific titles.`,
     },
     ...historyRows.map((row) => ({
       role: row.sender_role === 'bot' ? 'assistant' : 'user',
@@ -1755,7 +1807,8 @@ async function replyAsBot(room, userMessage, userId) {
   ];
   const result = await callGroqWithPool(messages).catch(() => ({ reply: null }));
   if (result.reply) {
-    insertBotMessage(roomId, result.reply);
+    const extracted = extractBotSuggestions(result.reply);
+    insertBotMessage(roomId, extracted.text || result.reply, extracted.suggestions);
   } else if (result.exhausted) {
     insertBotMessage(roomId, 'All @bot API keys are out of quota or busy right now — please try again later.');
   } else {

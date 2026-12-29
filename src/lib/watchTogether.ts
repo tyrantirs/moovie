@@ -34,12 +34,18 @@ export interface WatchTogetherPlayback {
   serverNow: number;
 }
 
+export interface BotSuggestion {
+  title: string;
+  year?: number;
+}
+
 export interface WatchTogetherMessage {
   id: string;
   roomId: string;
   sender: string;
   senderRole: 'host' | 'guest' | 'system' | 'bot';
   text: string;
+  suggestions?: BotSuggestion[];
   timestamp: string;
 }
 
