@@ -180,9 +180,7 @@ export function StreamMovieView({ id }: { id: string }) {
                     backHref={`/movie/${id}`}
                     onActiveServerChange={setPlayingServer}
                     onUnavailable={() => {
-                      setEmbedProvider('vidgold');
-                      setSourceMode('embed');
-                      addToast('Direct servers unavailable — switched to Vidgold.', 'info');
+                      addToast('That server has no stream for this title — pick another server above.', 'info');
                     }}
                   />
                 ) : (

@@ -1710,9 +1710,7 @@ export function WatchTogetherView() {
                         playbackCommand={playbackCommand}
                         onPlaybackStateChange={handlePlayerPlaybackState}
                         onUnavailable={() => {
-                          if (isEmbedServerIndex(activeRoom.serverIndex)) return;
-                          addToast('Direct servers unavailable — switched to Vidgold.', 'info');
-                          void updateActiveRoom({ serverIndex: 2 });
+                          addToast('That server has no stream for this title — pick another server above.', 'info');
                         }}
                       />
                     ) : (
