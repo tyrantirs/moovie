@@ -27,7 +27,8 @@ import {
   type WatchTogetherMessage,
   type WatchTogetherRoom,
 } from '@/lib/watchTogether';
-import { apiRequest, getWsUrl } from '@/lib/apiClient';
+import { apiRequest, getApiBase, getAuthToken, getWsUrl } from '@/lib/apiClient';
+import Hls from 'hls.js';
 import { planSyncCommand } from '@/lib/watchSync';
 
 interface PickerItem {
@@ -88,6 +89,40 @@ interface YoutubeSearchResult {
   channelTitle: string;
   thumbnail?: string;
   publishedAt?: string;
+}
+
+// Bring-your-own-link playback: streams the room's pasted URL through
+// the backend proxy (room + JWT in the query) so CORS-blocked hosts
+// still play for everyone. HLS via hls.js, everything else native.
+function CustomVideoPlayer({ url, roomId }: { url: string; roomId: string }) {
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const token = getAuthToken() || '';
+  const proxyUrl = `${getApiBase()}/api/custom-proxy?room=${encodeURIComponent(roomId)}&token=${encodeURIComponent(token)}&url=${encodeURIComponent(url)}`;
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    let hls: Hls | null = null;
+    if (/\.m3u8(\?|#|$)/i.test(url) && Hls.isSupported()) {
+      hls = new Hls({ enableWorker: true });
+      hls.loadSource(proxyUrl);
+      hls.attachMedia(video);
+    } else {
+      video.src = proxyUrl;
+    }
+    const attemptPlay = () => {
+      void video.play().catch(() => {});
+    };
+    video.addEventListener('loadedmetadata', attemptPlay, { once: true });
+    return () => {
+      video.removeEventListener('loadedmetadata', attemptPlay);
+      try {
+        hls?.destroy();
+      } catch {
+        // ignore destroy failures
+      }
+    };
+  }, [proxyUrl, url]);
+  return <video ref={videoRef} controls playsInline className="wt-custom__video" aria-label="Custom video" />;
 }
 
 let ytApiPromise: Promise<void> | null = null;
@@ -363,6 +398,9 @@ export function WatchTogetherView() {
   const [ytResults, setYtResults] = useState<YoutubeSearchResult[]>([]);
   const [ytSearching, setYtSearching] = useState(false);
   const [ytError, setYtError] = useState('');
+  const [customUrlInput, setCustomUrlInput] = useState('');
+  const [customError, setCustomError] = useState('');
+  const [customBusy, setCustomBusy] = useState(false);
   const [ytSuggestions, setYtSuggestions] = useState<string[]>([]);
   const [ytSuggestOpen, setYtSuggestOpen] = useState(false);
   const [ytSuggestIndex, setYtSuggestIndex] = useState(-1);
@@ -428,6 +466,7 @@ export function WatchTogetherView() {
   const botEnabled = activeRoom?.settings?.bot !== false;
   const youtubeMode = activeRoom?.settings?.youtube === true;
   const shortsMode = activeRoom?.settings?.shorts === true;
+  const customMode = activeRoom?.settings?.custom === true;
 
   // Buffer-free sync: small drift is corrected with a temporary rate
   // nudge (no seek); hard seeks only for discrete host seeks and large
@@ -551,6 +590,50 @@ export function WatchTogetherView() {
       setRooms((prev) => prev.map((r) => (r.id === res.room.id ? res.room : r)));
     } catch (err) {
       addToast(err instanceof Error ? err.message : 'Could not update group settings.', 'error');
+    }
+  };
+
+  const toggleGroupCustom = async (enabled: boolean) => {
+    if (!activeRoom) return;
+    try {
+      const res = await apiRequest<{ room: WatchTogetherRoom }>(`/api/rooms/${activeRoom.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ settings: { custom: enabled } }),
+      });
+      setActiveRoom(res.room);
+      setRooms((prev) => prev.map((r) => (r.id === res.room.id ? res.room : r)));
+    } catch (err) {
+      addToast(err instanceof Error ? err.message : 'Could not update group settings.', 'error');
+    }
+  };
+
+  const handleCustomLinkSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!activeRoom || customBusy) return;
+    const value = customUrlInput.trim();
+    if (!value) return;
+    try {
+      const parsed = new URL(value);
+      if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') throw new Error('bad protocol');
+    } catch {
+      setCustomError('Paste a valid http(s) link.');
+      return;
+    }
+    setCustomBusy(true);
+    setCustomError('');
+    try {
+      const res = await apiRequest<{ room: WatchTogetherRoom }>(`/api/rooms/${activeRoom.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ settings: { customUrl: value } }),
+      });
+      setActiveRoom(res.room);
+      setRooms((prev) => prev.map((r) => (r.id === res.room.id ? res.room : r)));
+      setCustomUrlInput('');
+      addToast('Link set for the room.', 'success');
+    } catch (err) {
+      setCustomError(err instanceof Error ? err.message : 'Could not use that link.');
+    } finally {
+      setCustomBusy(false);
     }
   };
 
@@ -1453,8 +1536,14 @@ export function WatchTogetherView() {
                       aria-hidden="true"
                     />
                   )}
-                  <div className={`wt-player-frame ${youtubeMode && shortsMode ? 'wt-player-frame--shorts' : ''}`}>
-                    {youtubeMode && shortsMode ? (
+                  <div className={`wt-player-frame ${youtubeMode && shortsMode && !customMode ? 'wt-player-frame--shorts' : ''}`}>
+                    {customMode ? (
+                      activeRoom.settings?.customUrl ? (
+                        <CustomVideoPlayer key={activeRoom.settings.customUrl} url={activeRoom.settings.customUrl} roomId={activeRoom.id} />
+                      ) : (
+                        <div className="wt-youtube__empty">Paste a video link below to play it in the room.</div>
+                      )
+                    ) : youtubeMode && shortsMode ? (
                       <div className="wt-shorts">
                         <div className="wt-shorts__frame">
                           {activeRoom.settings?.youtubeVideoId ? (
@@ -1516,7 +1605,7 @@ export function WatchTogetherView() {
                   </div>
                 </div>
 
-                {youtubeMode && shortsMode && (
+                {youtubeMode && shortsMode && !customMode && (
                   <div className="wt-shorts__controls">
                     <Button size="sm" variant="outline" onClick={() => stepShorts(-1)}>← Prev</Button>
                     <span className="wt-shorts__title">{activeRoom.settings?.youtubeTitle || 'No Short selected'}</span>
@@ -1524,7 +1613,7 @@ export function WatchTogetherView() {
                   </div>
                 )}
 
-                {!youtubeMode && (
+                {!youtubeMode && !customMode && (
                   <div className="wt-source-controls-desktop">
                     <PlayerSourceControls
                       mode={isEmbedServerIndex(activeRoom.serverIndex) ? 'embed' : 'direct'}
@@ -1537,7 +1626,7 @@ export function WatchTogetherView() {
                   </div>
                 )}
 
-                {youtubeMode && (
+                {youtubeMode && !customMode && (
                   <section className="wt-youtube" aria-label="YouTube">
                     <form className="wt-youtube__form" onSubmit={handleYoutubeSearch}>
                       <div className="wt-youtube__field">
@@ -1591,6 +1680,29 @@ export function WatchTogetherView() {
                       </div>
                     )}
                     <p className="wt-youtube__hint">{shortsMode ? 'Shorts play independently on each screen — Next changes it for everyone.' : 'YouTube plays independently on each screen — chat while you watch.'}</p>
+                  </section>
+                )}
+
+                {customMode && (
+                  <section className="wt-custom" aria-label="Custom link">
+                    <form className="wt-custom__form" onSubmit={handleCustomLinkSubmit}>
+                      <input
+                        type="text"
+                        className="wt-input"
+                        placeholder="Paste a video link — direct file, HLS, Google Drive…"
+                        value={customUrlInput}
+                        onChange={(e) => setCustomUrlInput(e.target.value)}
+                        aria-label="Custom video link"
+                        autoComplete="off"
+                        maxLength={2048}
+                      />
+                      <Button type="submit" size="sm" variant="primary" disabled={customBusy || !customUrlInput.trim()}>{customBusy ? 'Setting…' : 'Play link'}</Button>
+                    </form>
+                    {customError && <p className="wt-custom__error" role="alert">{customError}</p>}
+                    {activeRoom.settings?.customUrl && (
+                      <p className="wt-custom__now">Now: {activeRoom.settings?.customTitle || 'Custom video'}</p>
+                    )}
+                    <p className="wt-custom__hint">Direct video/HLS links and Google Drive / Dropbox share links play for everyone, each on their own screen — chat while you watch.</p>
                   </section>
                 )}
 
@@ -1663,7 +1775,7 @@ export function WatchTogetherView() {
               </section>
 
               <aside className="wt-chat" aria-label="Room chat">
-                {!youtubeMode && (
+                {!youtubeMode && !customMode && (
                   <div className="wt-source-controls-mobile">
                     <PlayerSourceControls
                       mode={isEmbedServerIndex(activeRoom.serverIndex) ? 'embed' : 'direct'}
@@ -1921,6 +2033,20 @@ export function WatchTogetherView() {
                         disabled={!isHost}
                         className={`wt-group-switch ${shortsMode ? 'is-on' : ''}`}
                         onClick={() => void toggleGroupShorts(!shortsMode)}
+                      >
+                        <span />
+                      </button>
+                    </div>
+                    <div className="wt-group-setting wt-group-setting--row">
+                      <p>Custom link mode</p>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={customMode}
+                        aria-label="Custom link mode"
+                        disabled={!isHost}
+                        className={`wt-group-switch ${customMode ? 'is-on' : ''}`}
+                        onClick={() => void toggleGroupCustom(!customMode)}
                       >
                         <span />
                       </button>

@@ -1662,3 +1662,45 @@
 .wt-shorts__frame iframe {
   position: relative;
 }
+
+.wt-custom {
+  margin-top: var(--s-3);
+
+  &__form {
+    display: flex;
+    gap: var(--s-2);
+
+    .wt-input { flex: 1 1 auto; min-width: 0; }
+  }
+
+  &__error {
+    color: #fca5a5;
+    font-size: var(--fs-xs);
+    margin-top: var(--s-2);
+  }
+
+  &__now {
+    color: var(--bone-200);
+    font-size: var(--fs-xs);
+    margin-top: var(--s-2);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  &__hint {
+    color: var(--bone-400);
+    font-size: var(--fs-xs);
+    margin-top: var(--s-2);
+  }
+
+  &__video {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+    background: #000;
+    border: 0;
+  }
+}
