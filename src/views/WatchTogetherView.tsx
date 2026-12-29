@@ -403,6 +403,9 @@ export function WatchTogetherView() {
   const [customBusy, setCustomBusy] = useState(false);
   const [torboxMagnet, setTorboxMagnet] = useState('');
   const [torboxBusy, setTorboxBusy] = useState(false);
+  const [torboxProgress, setTorboxProgress] = useState<{ percent: number; message: string } | null>(null);
+  const torboxJobRef = useRef<string | null>(null);
+  const torboxTimerRef = useRef<number | null>(null);
   const [torboxKey, setTorboxKey] = useState(() => (typeof window !== 'undefined' ? window.localStorage.getItem('lm:torbox:key') || '' : ''));
   const [ytSuggestions, setYtSuggestions] = useState<string[]>([]);
   const [ytSuggestOpen, setYtSuggestOpen] = useState(false);
@@ -700,19 +703,26 @@ export function WatchTogetherView() {
     if (!magnet) return;
     setTorboxBusy(true);
     setCustomError('');
+    setTorboxProgress({ percent: 5, message: 'Adding torrent to TorBox…' });
     try {
-      const res = await apiRequest<{ room: WatchTogetherRoom }>(`/api/rooms/${activeRoom.id}/torbox-resolve`, {
+      const res = await apiRequest<{ jobId: string }>(`/api/rooms/${activeRoom.id}/torbox-resolve`, {
         method: 'POST',
         body: JSON.stringify({ apiKey, magnet }),
       });
-      setActiveRoom(res.room);
-      setRooms((prev) => prev.map((r) => (r.id === res.room.id ? res.room : r)));
-      setTorboxMagnet('');
-      addToast('TorBox link set for the room.', 'success');
+      torboxJobRef.current = res.jobId;
+      if (torboxTimerRef.current) window.clearTimeout(torboxTimerRef.current);
+      torboxTimerRef.current = window.setTimeout(() => {
+        if (torboxJobRef.current === res.jobId) {
+          torboxJobRef.current = null;
+          setTorboxBusy(false);
+          setTorboxProgress(null);
+          setCustomError('Still resolving in the background — if it finishes, the player will update.');
+        }
+      }, 120000);
     } catch (err) {
-      setCustomError(err instanceof Error ? err.message : 'TorBox resolve failed.');
-    } finally {
       setTorboxBusy(false);
+      setTorboxProgress(null);
+      setCustomError(err instanceof Error ? err.message : 'TorBox resolve failed.');
     }
   };
 
@@ -1089,6 +1099,28 @@ export function WatchTogetherView() {
               prev && prev.id.toUpperCase() === event.room.id.toUpperCase() ? event.room : prev
             );
             setRooms((prev) => prev.map((r) => (r.id === event.room.id ? event.room : r)));
+          } else if (event.type === 'torbox_progress') {
+            if (torboxJobRef.current && event.jobId === torboxJobRef.current) {
+              if (event.stage === 'error') {
+                if (torboxTimerRef.current) window.clearTimeout(torboxTimerRef.current);
+                torboxJobRef.current = null;
+                setTorboxBusy(false);
+                setTorboxProgress(null);
+                setCustomError(event.message || 'TorBox resolve failed.');
+              } else if (event.stage === 'done') {
+                if (torboxTimerRef.current) window.clearTimeout(torboxTimerRef.current);
+                torboxJobRef.current = null;
+                setTorboxBusy(false);
+                setTorboxProgress(null);
+                setTorboxMagnet('');
+                addToast('TorBox link set for the room.', 'success');
+              } else {
+                setTorboxProgress({
+                  percent: typeof event.percent === 'number' ? event.percent : 0,
+                  message: event.message || 'Resolving…',
+                });
+              }
+            }
           } else if (event.type === 'kicked') {
             addToast('The host removed you from this room.', 'error');
             setActiveRoom(null);
@@ -1808,6 +1840,12 @@ export function WatchTogetherView() {
                       />
                       <Button type="submit" size="sm" variant="primary" disabled={customBusy || !customInputs[customKind].trim()}>{customBusy ? 'Setting…' : 'Play link'}</Button>
                     </form>
+                    )}
+                    {torboxBusy && torboxProgress && (
+                      <div className="wt-custom__progress" role="status">
+                        <div className="wt-custom__progress-track"><span style={{ width: `${Math.max(0, Math.min(100, torboxProgress.percent))}%` }} /></div>
+                        <p>{torboxProgress.message} ({Math.max(0, Math.min(100, torboxProgress.percent))}%)</p>
+                      </div>
                     )}
                     {customError && <p className="wt-custom__error" role="alert">{customError}</p>}
                     {activeCustomUrl && (

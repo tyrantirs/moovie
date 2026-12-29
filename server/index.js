@@ -1878,7 +1878,7 @@ function pickTorboxFile(files) {
   return pool.slice().sort((a, b) => (b.size || 0) - (a.size || 0))[0];
 }
 
-async function torboxResolve(apiKey, input) {
+async function torboxResolve(apiKey, input, onProgress) {
   const isMagnet = input.startsWith('magnet:');
   const prefix = isMagnet ? 'torrents' : 'webdl';
   const idParam = isMagnet ? 'torrent_id' : 'web_id';
@@ -1921,10 +1921,23 @@ async function torboxResolve(apiKey, input) {
     } catch {
       // keep polling
     }
+    const state = String(item?.download_state || '').toLowerCase();
+    const prog = state === 'cached' || state === 'completed' || state === 'uploading'
+      ? 1
+      : Math.min(1, Math.max(0, Number(item?.progress || 0)));
+    const stateText = state === 'cached' || state === 'completed' || state === 'uploading'
+      ? 'Cached on TorBox — preparing files…'
+      : state === 'metadl'
+        ? 'Fetching torrent metadata…'
+        : state === 'downloading'
+          ? 'Downloading on TorBox…'
+          : 'Waiting for TorBox…';
+    onProgress?.('downloading', Math.round(10 + prog * 75), `${stateText} ${Math.round(prog * 100)}%`);
   }
 
   const file = pickTorboxFile(item?.files);
   if (!file) return { ready: false };
+  onProgress?.('picking', 92, `Selected ${file.name} — getting stream link…`);
   const dlParams = new URLSearchParams({
     token: apiKey,
     [idParam]: String(itemId),
@@ -1941,11 +1954,54 @@ async function torboxResolve(apiKey, input) {
   return { ready: true, url, title: file.name || item?.name || 'TorBox video', fileName: file.name, fileSize: file.size || 0 };
 }
 
+const torboxJobs = new Map();
+
+async function runTorboxJob(job) {
+  const progress = (stage, percent, message) => {
+    job.stage = stage;
+    job.percent = percent;
+    job.message = message;
+    broadcastRoomEvent(job.roomId, { type: 'torbox_progress', roomId: job.roomId, jobId: job.id, stage, percent, message });
+  };
+  try {
+    progress('adding', 5, 'Adding torrent to TorBox…');
+    const resolved = await torboxResolve(job.apiKey, job.input, progress);
+    if (!resolved.ready) {
+      progress('error', 0, 'TorBox is still downloading that torrent — wait a bit and press Resolve again.');
+      return;
+    }
+    const room = db.prepare('SELECT * FROM wt_rooms WHERE UPPER(id) = UPPER(?)').get(job.roomId);
+    if (!room) {
+      progress('error', 0, 'Room no longer exists.');
+      return;
+    }
+    const merged = { ...parseRoomSettings(room.settings) };
+    merged.torbox = true;
+    merged.customHls = false;
+    merged.customDrive = false;
+    merged.customFile = false;
+    merged.torboxUrl = resolved.url;
+    merged.torboxTitle = resolved.title.slice(0, 200);
+    db.prepare('UPDATE wt_rooms SET settings = ?, updated_at = ? WHERE id = ?')
+      .run(JSON.stringify(merged), new Date().toISOString(), room.id);
+    const updated = mapRoom(db.prepare('SELECT * FROM wt_rooms WHERE id = ?').get(room.id));
+    broadcastRoomEvent(job.roomId, { type: 'room_updated', room: updated });
+    progress('done', 100, 'Ready');
+  } catch (err) {
+    progress('error', 0, err.message || 'TorBox resolve failed.');
+  } finally {
+    job.apiKey = '';
+    job.input = '';
+    const cleanup = setTimeout(() => torboxJobs.delete(job.id), 60000);
+    cleanup.unref?.();
+  }
+}
+
 app.post('/api/rooms/:id/torbox-resolve', requireAuth, rateLimit({ windowMs: 60_000, max: 6 }), async (req, res) => {
   const room = db.prepare('SELECT * FROM wt_rooms WHERE UPPER(id) = UPPER(?)').get(req.params.id);
   if (!room || !canAccessRoom(room, req)) return res.status(404).json({ error: 'Room not found.' });
   const apiKey = String(req.body?.apiKey || '').trim();
-  if (!apiKey || /\\s/.test(apiKey) || apiKey.length > 200) {
+  if (!apiKey || /\s/.test(apiKey) || apiKey.length > 200) {
     return res.status(400).json({ error: 'Paste your TorBox API key in the panel first.' });
   }
   const input = String(req.body?.magnet || req.body?.link || '').trim().slice(0, 2048);
@@ -1961,27 +2017,20 @@ app.post('/api/rooms/:id/torbox-resolve', requireAuth, rateLimit({ windowMs: 60_
       return res.status(400).json({ error: 'Paste a magnet link or a direct http(s) link.' });
     }
   }
-  let resolved;
-  try {
-    resolved = await torboxResolve(apiKey, input);
-  } catch (err) {
-    return res.status(err.status && err.status >= 400 && err.status < 500 ? err.status : 502).json({ error: err.message || 'TorBox resolve failed.' });
-  }
-  if (!resolved.ready) {
-    return res.status(409).json({ error: 'TorBox is still downloading that torrent — wait a bit and press Resolve again.' });
-  }
-  const merged = { ...parseRoomSettings(room.settings) };
-  merged.torbox = true;
-  merged.customHls = false;
-  merged.customDrive = false;
-  merged.customFile = false;
-  merged.torboxUrl = resolved.url;
-  merged.torboxTitle = resolved.title.slice(0, 200);
-  db.prepare('UPDATE wt_rooms SET settings = ?, updated_at = ? WHERE id = ?')
-    .run(JSON.stringify(merged), new Date().toISOString(), room.id);
-  const updated = mapRoom(db.prepare('SELECT * FROM wt_rooms WHERE id = ?').get(room.id));
-  broadcastRoomEvent(room.id, { type: 'room_updated', room: updated });
-  res.json({ room: updated, file: { name: resolved.fileName, size: resolved.fileSize } });
+  const job = {
+    id: crypto.randomUUID(),
+    roomId: String(room.id).toUpperCase(),
+    userId: req.user.id,
+    apiKey,
+    input,
+    stage: 'adding',
+    percent: 5,
+    message: 'Adding torrent to TorBox…',
+    done: false,
+  };
+  torboxJobs.set(job.id, job);
+  runTorboxJob(job).catch(() => {});
+  return res.status(202).json({ jobId: job.id });
 });
 
 const ytSuggestCache = new Map();

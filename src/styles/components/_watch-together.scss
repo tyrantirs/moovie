@@ -1712,3 +1712,28 @@
     border: 0;
   }
 }
+
+.wt-custom__progress {
+  margin-top: var(--s-3);
+}
+
+.wt-custom__progress-track {
+  height: 6px;
+  border-radius: var(--r-pill);
+  background: var(--surface-tint);
+  overflow: hidden;
+
+  span {
+    display: block;
+    height: 100%;
+    background: var(--ember);
+    border-radius: var(--r-pill);
+    transition: width 0.45s ease;
+  }
+}
+
+.wt-custom__progress p {
+  color: var(--bone-300);
+  font-size: var(--fs-xs);
+  margin-top: var(--s-2);
+}
