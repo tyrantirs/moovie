@@ -54,7 +54,7 @@ export function AnimeTmdbView() {
     setFilters(INITIAL_FILTERS);
   };
 
-  const fetchPage = useCallback(async (requestedPage: number) => {
+  const fetchPage = useCallback(async (requestedPage: number): Promise<{ items: AnimeItem[]; totalPages: number }> => {
       // Anime = Animation (genre 16) + Japanese original language, forced
       // on top of whatever extra genres the user picks in the filters.
       const forcedGenres = [ANIMATION_GENRE_ID, ...filters.genres.filter((g) => g !== ANIMATION_GENRE_ID)];
@@ -82,7 +82,7 @@ export function AnimeTmdbView() {
         if (filters.runtimeBand === 'standard') { base.set('with_runtime.gte', '30'); base.set('with_runtime.lte', '59'); }
         if (filters.runtimeBand === 'long') base.set('with_runtime.gte', '60');
         const res = await fetchDiscoverShows(`https://api.themoviedb.org/3/discover/tv?${base.toString()}`);
-        return { items: res.results ?? [], totalPages: Math.min(res.total_pages ?? 1, 500) };
+        return { items: (res.results ?? []) as AnimeItem[], totalPages: Math.min(res.total_pages ?? 1, 500) };
       } else {
         if (!region) base.set('vote_count.gte', '300');
         base.set('primary_release_date.gte', `${filters.yearRange[0]}-01-01`);
@@ -92,11 +92,11 @@ export function AnimeTmdbView() {
         if (filters.runtimeBand === 'feature') { base.set('with_runtime.gte', '120'); base.set('with_runtime.lte', '149'); }
         if (filters.runtimeBand === 'epic') base.set('with_runtime.gte', '150');
         const res = await fetchDiscoverMovies(`https://api.themoviedb.org/3/discover/movie?${base.toString()}`);
-        return { items: res.results ?? [], totalPages: Math.min(res.total_pages ?? 1, 500) };
+        return { items: (res.results ?? []) as AnimeItem[], totalPages: Math.min(res.total_pages ?? 1, 500) };
       }
   }, [filters, region, tab]);
 
-  const catalog = useInfiniteCatalog(fetchPage, (item) => item.id);
+  const catalog = useInfiniteCatalog<AnimeItem>(fetchPage, (item) => item.id);
 
   return (
     <>
