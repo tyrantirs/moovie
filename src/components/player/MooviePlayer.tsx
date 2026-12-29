@@ -438,10 +438,10 @@ export function MooviePlayer({
     kyuremOptionsFetchRef.current = null;
   }, [mediaId, mediaType, season, episode]);
 
-  // Populate Zekrom audio variants whenever the Audio menu opens,
-  // whatever direct server is currently playing.
+  // Populate Zekrom/Kyurem/Reshiram audio variants as soon as the
+  // title loads (whatever direct server is playing), so they are
+  // already in the Audio menu by the time the user opens it.
   useEffect(() => {
-    if (settingsView !== 'audio') return;
     const cacheKey = `${mediaId}:${mediaType}:${season}:${episode}`;
     if (activeServer !== 'reshiram' && reshiramOptionsFetchRef.current !== cacheKey) {
       reshiramOptionsFetchRef.current = cacheKey;
@@ -504,7 +504,7 @@ export function MooviePlayer({
     }).catch(() => {
       if (zekromOptionsFetchRef.current === cacheKey) zekromOptionsFetchRef.current = null;
     });
-  }, [settingsView, activeServer, mediaId, mediaType, season, episode]);
+  }, [activeServer, mediaId, mediaType, season, episode]);
   const applyingRemoteRef = useRef(false);
   const lastSyncReportRef = useRef(0);
 

@@ -33,6 +33,8 @@ function timeoutSignal(signal: AbortSignal, ms: number): AbortSignal {
   return AbortSignal.any([signal, AbortSignal.timeout(ms)]);
 }
 
+const audioOptionsCache = new Map<string, { at: number; options: Array<{ label: string; variantId: string }> }>();
+
 function labelFromTitle(value: string): string {
   const match = value.match(/\[([^\]]+)\]\s*$/);
   return match ? match[1].trim() : 'Original';
@@ -164,10 +166,15 @@ export async function resolveNetMirror(
   // Multi-audio catalogue: other entries for the same TMDB title are
   // language editions ([Hindi], [Telugu], … or the untagged original).
   const targetTmId = String(detail.tm_id || '');
+  const optionsCacheKey = `${targetTmId || tmdbId}:${wantedType}`;
+  const cachedOptions = audioOptionsCache.get(optionsCacheKey);
+  const freshCachedOptions = cachedOptions && Date.now() - cachedOptions.at < 600_000 ? cachedOptions.options : null;
   const audioByLabel = new Map<string, { label: string; variantId: string }>();
   const chosenLabel = labelFromTitle(String(detail.title || ''));
   audioByLabel.set(chosenLabel.toLowerCase(), { label: chosenLabel, variantId: String(detail.id) });
-  if (targetTmId && pool.length > 1) {
+  if (freshCachedOptions) {
+    for (const option of freshCachedOptions) audioByLabel.set(option.label.toLowerCase(), option);
+  } else if (targetTmId && pool.length > 1) {
     const variantDetails = await Promise.all(
       pool
         .filter((candidate) => String(candidate.id) !== String(detail.id))
@@ -189,6 +196,10 @@ export async function resolveNetMirror(
     }
   }
   const audioOptions = audioByLabel.size > 1 ? [...audioByLabel.values()] : undefined;
+  if (!freshCachedOptions && optionsCacheKey !== ':movie' && optionsCacheKey !== ':tv') {
+    if (audioOptionsCache.size > 200) audioOptionsCache.clear();
+    audioOptionsCache.set(optionsCacheKey, { at: Date.now(), options: audioOptions || [] });
+  }
 
   const internalId = String(detail.id || '').trim();
   const tmId = String(detail.tm_id || internalId);

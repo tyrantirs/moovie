@@ -13,6 +13,7 @@ import type { AnimeMapping } from '@/lib/anime/mapping';
 // signed proxy like every other direct server.
 
 const DH_BASE = 'https://dramahq.to';
+const dhAudioOptionsCache = new Map<string, { at: number; options: Array<{ label: string; variantId: string }> }>();
 const DH_REFERER = 'https://dramahq.to/';
 
 type AnyRecord = Record<string, unknown>;
@@ -212,14 +213,23 @@ export async function resolveDramaHq(
   if (!chosen) throw new Error('No stream found for this title on this server.');
 
   // 4) Audio options = groups that have at least one playable server.
-  const audioOptions: Array<{ label: string; variantId: string }> = [];
-  for (const candidate of groups) {
-    if (!playableServers(candidate).length) continue;
-    const label = String(candidate.label || candidate.language || candidate.languageCode);
-    const variantId = String(candidate.languageCode);
-    if (!audioOptions.some((option) => option.variantId === variantId)) {
-      audioOptions.push({ label, variantId });
+  const optionsCacheKey = `${input.tmdbId || watchPath}:${type}:${season}`;
+  const cachedEntry = dhAudioOptionsCache.get(optionsCacheKey);
+  let audioOptions: Array<{ label: string; variantId: string }>;
+  if (cachedEntry && Date.now() - cachedEntry.at < 600_000) {
+    audioOptions = cachedEntry.options;
+  } else {
+    audioOptions = [];
+    for (const candidate of groups) {
+      if (!playableServers(candidate).length) continue;
+      const label = String(candidate.label || candidate.language || candidate.languageCode);
+      const variantId = String(candidate.languageCode);
+      if (!audioOptions.some((option) => option.variantId === variantId)) {
+        audioOptions.push({ label, variantId });
+      }
     }
+    if (dhAudioOptionsCache.size > 200) dhAudioOptionsCache.clear();
+    dhAudioOptionsCache.set(optionsCacheKey, { at: Date.now(), options: audioOptions });
   }
 
   return {
