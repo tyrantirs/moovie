@@ -4,6 +4,9 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { lookup } from 'node:dns/promises';
+import { isIP } from 'node:net';
+import { Readable } from 'node:stream';
 import bcrypt from 'bcryptjs';
 import cors from 'cors';
 import Database from 'better-sqlite3';
@@ -361,9 +364,45 @@ function parseRoomSettings(raw) {
       shorts: parsed?.shorts === true,
       youtubeVideoId: typeof parsed?.youtubeVideoId === 'string' ? parsed.youtubeVideoId : null,
       youtubeTitle: typeof parsed?.youtubeTitle === 'string' ? parsed.youtubeTitle : null,
+      custom: parsed?.custom === true,
+      customUrl: typeof parsed?.customUrl === 'string' ? parsed.customUrl : null,
+      customTitle: typeof parsed?.customTitle === 'string' ? parsed.customTitle : null,
     };
   } catch {
-    return { sync: true, bot: true, youtube: false, shorts: false, youtubeVideoId: null, youtubeTitle: null };
+    return { sync: true, bot: true, youtube: false, shorts: false, youtubeVideoId: null, youtubeTitle: null, custom: false, customUrl: null, customTitle: null };
+  }
+}
+
+function normalizeCustomUrl(raw) {
+  let url;
+  try {
+    url = new URL(String(raw || '').trim());
+  } catch {
+    return null;
+  }
+  if (url.protocol !== 'https:' && url.protocol !== 'http:') return null;
+  const host = url.hostname.toLowerCase();
+  if (host === 'drive.google.com' || host.endsWith('.drive.google.com')) {
+    const id = url.pathname.match(/\/file\/d\/([^/]+)/)?.[1] || url.searchParams.get('id');
+    if (id) return `https://drive.usercontent.google.com/download?id=${encodeURIComponent(id)}&export=download&confirm=t`;
+  }
+  if (host === 'dropbox.com' || host === 'www.dropbox.com') {
+    url.searchParams.delete('dl');
+    url.searchParams.set('raw', '1');
+    return url.toString();
+  }
+  return url.toString();
+}
+
+function titleFromCustomUrl(value) {
+  try {
+    const url = new URL(value);
+    if (url.hostname.toLowerCase().includes('drive')) return 'Google Drive video';
+    const name = decodeURIComponent(url.pathname.split('/').filter(Boolean).pop() || '');
+    const cleaned = name.replace(/\.[a-z0-9]+$/i, '').replace(/[-_]+/g, ' ').trim();
+    return (cleaned || url.hostname).slice(0, 80);
+  } catch {
+    return 'Custom video';
   }
 }
 
@@ -1676,6 +1715,118 @@ async function callYouTubeWithPool(q, kind = 'video') {
 // YouTube search for Watch Together YouTube mode. Keys stay server-side;
 // clients only see video metadata.
 // server-side (YOUTUBE_API_KEY env); clients only see video metadata.
+
+// Custom-link playback proxy: streams a room member's pasted URL
+// (direct file / HLS / Drive share) through the backend so hosts
+// without CORS headers still play for everyone in the room.
+// Room membership + JWT ride in the query (same pattern as WS),
+// and every upstream URL passes the SSRF guard below.
+const CUSTOM_PROXY_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36';
+
+function isPublicIp(address) {
+  const family = isIP(address);
+  if (family === 4) {
+    const [a, b] = address.split('.').map(Number);
+    return !(a === 0 || a === 10 || a === 127 || a >= 224
+      || (a === 100 && b >= 64 && b <= 127)
+      || (a === 169 && b === 254) || (a === 172 && b >= 16 && b <= 31)
+      || (a === 192 && (b === 0 || b === 168)) || (a === 198 && (b === 18 || b === 19)));
+  }
+  return family === 6 && /^[23]/i.test(address);
+}
+
+async function assertSafePublicUrl(value) {
+  try {
+    const url = new URL(value);
+    if ((url.protocol !== 'https:' && url.protocol !== 'http:') || (url.port && url.port !== '80' && url.port !== '443')) return null;
+    const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, '');
+    if (host === 'localhost' || host.endsWith('.localhost') || host.endsWith('.local')) return null;
+    const addresses = isIP(host) ? [{ address: host }] : await lookup(host, { all: true, verbatim: true });
+    if (!addresses.length || addresses.some(({ address }) => !isPublicIp(address))) return null;
+    return url;
+  } catch {
+    return null;
+  }
+}
+
+async function fetchPublicRedirects(url, init) {
+  let current = url;
+  for (let hop = 0; hop <= 3; hop += 1) {
+    const response = await fetch(current, { ...init, redirect: 'manual' });
+    if (![301, 302, 303, 307, 308].includes(response.status)) return response;
+    const location = response.headers.get('location');
+    if (!location || hop === 3) return response;
+    const next = await assertSafePublicUrl(new URL(location, current).toString());
+    if (!next) throw new Error('Unsafe upstream redirect');
+    current = next;
+  }
+  throw new Error('Too many upstream redirects');
+}
+
+app.get('/api/custom-proxy', rateLimit({ windowMs: 60_000, max: 240 }), async (req, res) => {
+  const roomId = String(req.query.room || '').toUpperCase();
+  const token = String(req.query.token || '');
+  let user = null;
+  try {
+    user = jwt.verify(token, JWT_SECRET);
+  } catch {
+    user = null;
+  }
+  if (!user?.id) return res.status(401).json({ error: 'Authentication required.' });
+  const room = db.prepare('SELECT * FROM wt_rooms WHERE UPPER(id) = UPPER(?)').get(roomId);
+  if (!room || isUserKicked(roomId, user.id) || (!room.is_public && !isHostOfRoom(room, user.id))) {
+    return res.status(404).json({ error: 'Room not found.' });
+  }
+  const target = await assertSafePublicUrl(String(req.query.url || ''));
+  if (!target) return res.status(400).json({ error: 'Invalid URL.' });
+  try {
+    const upstream = await fetchPublicRedirects(target, {
+      headers: {
+        'User-Agent': CUSTOM_PROXY_UA,
+        Accept: '*/*',
+        ...(req.headers.range ? { Range: req.headers.range } : {}),
+      },
+      signal: AbortSignal.timeout(20000),
+    });
+    const contentType = upstream.headers.get('content-type') || '';
+    const looksLikePlaylist = /mpegurl/i.test(contentType) || /\.m3u8(?:$|\?)/i.test(target.pathname);
+    if (upstream.ok && looksLikePlaylist) {
+      const text = await upstream.text();
+      const rewrite = (uri) => {
+        try {
+          const absolute = new URL(uri, target).toString();
+          return `/api/custom-proxy?room=${roomId}&token=${encodeURIComponent(token)}&url=${encodeURIComponent(absolute)}`;
+        } catch {
+          return uri;
+        }
+      };
+      const rewritten = text.split(/\r?\n/).map((line) => {
+        const trimmed = line.trim();
+        if (!trimmed) return line;
+        if (trimmed.startsWith('#')) {
+          return line.replace(/URI="([^"]+)"/g, (_match, uri) => `URI="${rewrite(uri)}"`);
+        }
+        return rewrite(trimmed);
+      }).join('\n');
+      res.set('Content-Type', 'application/vnd.apple.mpegurl; charset=utf-8');
+      res.set('Cache-Control', 'no-store');
+      return res.status(upstream.status).send(rewritten);
+    }
+    res.status(upstream.status);
+    for (const name of ['content-type', 'content-length', 'content-range', 'accept-ranges']) {
+      const value = upstream.headers.get(name);
+      if (value) res.set(name, value);
+    }
+    if (!upstream.headers.get('content-type')) res.set('Content-Type', 'application/octet-stream');
+    if (!upstream.body) return res.end();
+    Readable.fromWeb(upstream.body).on('error', () => res.destroy()).pipe(res);
+    return undefined;
+  } catch {
+    if (!res.headersSent) return res.status(502).json({ error: 'Could not fetch that link.' });
+    return undefined;
+  }
+});
+
 const ytSuggestCache = new Map();
 
 app.get('/api/youtube/suggest', requireAuth, rateLimit({ windowMs: 60_000, max: 120 }), async (req, res) => {
@@ -1836,7 +1987,7 @@ app.patch('/api/rooms/:id', requireAuth, rateLimit({ windowMs: 60_000, max: 30 }
   if (req.body?.settings !== undefined) {
     const settingsPatch = req.body.settings || {};
     const isHostUser = isHostOfRoom(existing, req.user.id);
-    const hostOnlyPresent = ['sync', 'bot', 'youtube', 'shorts'].some((key) => settingsPatch[key] !== undefined);
+    const hostOnlyPresent = ['sync', 'bot', 'youtube', 'shorts', 'custom'].some((key) => settingsPatch[key] !== undefined);
     if (!isHostUser && hostOnlyPresent) {
       return res.status(403).json({ error: 'Only the host can change group settings.' });
     }
@@ -1845,6 +1996,23 @@ app.patch('/api/rooms/:id', requireAuth, rateLimit({ windowMs: 60_000, max: 30 }
     if (typeof settingsPatch.bot === 'boolean') merged.bot = settingsPatch.bot;
     if (typeof settingsPatch.youtube === 'boolean') merged.youtube = settingsPatch.youtube;
     if (typeof settingsPatch.shorts === 'boolean') merged.shorts = settingsPatch.shorts;
+    if (typeof settingsPatch.custom === 'boolean') merged.custom = settingsPatch.custom;
+    if (typeof settingsPatch.customUrl === 'string') {
+      const rawUrl = settingsPatch.customUrl.trim();
+      if (!rawUrl) {
+        merged.customUrl = null;
+        merged.customTitle = null;
+      } else {
+        const normalized = normalizeCustomUrl(rawUrl);
+        if (!normalized) return res.status(400).json({ error: 'Paste a valid http(s) video link.' });
+        merged.customUrl = normalized;
+        merged.customTitle = typeof settingsPatch.customTitle === 'string' && settingsPatch.customTitle.trim()
+          ? settingsPatch.customTitle.trim().slice(0, 200)
+          : titleFromCustomUrl(normalized);
+      }
+    } else if (typeof settingsPatch.customTitle === 'string') {
+      merged.customTitle = settingsPatch.customTitle.trim().slice(0, 200) || null;
+    }
     if (typeof settingsPatch.youtubeVideoId === 'string') merged.youtubeVideoId = settingsPatch.youtubeVideoId.slice(0, 32);
     if (typeof settingsPatch.youtubeTitle === 'string') merged.youtubeTitle = settingsPatch.youtubeTitle.slice(0, 200);
     nextSettingsRaw = JSON.stringify(merged);
