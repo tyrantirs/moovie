@@ -254,6 +254,8 @@ export interface WatchTogetherSettings {
 export interface AppSettings {
   theme: ThemeId;
   animeSource: AnimeSource;
+  /** Default audio for anime direct servers (Rayquaza/Dialga/Palkia). */
+  animeDefaultAudio: 'sub' | 'dub';
   /** ISO 3166-1 alpha-2 country code for catalogue filtering; '' = Global. */
   region: string;
   watchTogether: WatchTogetherSettings;
@@ -269,6 +271,7 @@ export const DEFAULT_SOURCE_PRIORITY = movieServers.map((s) => s.name);
 export const DEFAULT_SETTINGS: AppSettings = {
   theme: 'signature',
   animeSource: 'anilist',
+  animeDefaultAudio: 'sub',
   region: '',
   watchTogether: {
     syncEnabled: true,
@@ -320,6 +323,7 @@ export function loadSettings(): AppSettings {
   return {
     theme: saved.theme || DEFAULT_SETTINGS.theme,
     animeSource: saved.animeSource === 'tmdb' ? 'tmdb' : 'anilist',
+    animeDefaultAudio: saved.animeDefaultAudio === 'dub' ? 'dub' : 'sub',
     region: typeof saved.region === 'string' && /^[A-Z]{2}$/.test(saved.region) ? saved.region : '',
     playback: {
       ...DEFAULT_SETTINGS.playback,

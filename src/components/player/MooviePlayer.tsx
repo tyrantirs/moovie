@@ -409,6 +409,13 @@ export function MooviePlayer({
   const [videoError, setVideoError] = useState(false);
   const [activeServer, setActiveServer] = useState<'arceus' | 'giratina' | 'rayquaza' | 'dialga' | 'palkia'>('arceus');
   const [animeAudio, setAnimeAudio] = useState<'sub' | 'dub'>('sub');
+  const animeAudioInitRef = useRef(false);
+  useEffect(() => {
+    if (settingsReady && !animeAudioInitRef.current) {
+      animeAudioInitRef.current = true;
+      setAnimeAudio(settings.animeDefaultAudio === 'dub' ? 'dub' : 'sub');
+    }
+  }, [settingsReady, settings.animeDefaultAudio]);
   const applyingRemoteRef = useRef(false);
   const lastSyncReportRef = useRef(0);
 
@@ -2166,6 +2173,7 @@ export function MooviePlayer({
                   className={`moovie-player__pill ${animeAudio === 'sub' ? 'is-active' : ''}`}
                   onClick={() => {
                     setAnimeAudio('sub');
+                    updateSettings((prev) => ({ ...prev, animeDefaultAudio: 'sub' }));
                     if (activeServer === 'rayquaza' || activeServer === 'dialga' || activeServer === 'palkia') void loadAnimeServer(activeServer, 'sub');
                   }}
                 >
@@ -2176,6 +2184,7 @@ export function MooviePlayer({
                   className={`moovie-player__pill ${animeAudio === 'dub' ? 'is-active' : ''}`}
                   onClick={() => {
                     setAnimeAudio('dub');
+                    updateSettings((prev) => ({ ...prev, animeDefaultAudio: 'dub' }));
                     if (activeServer === 'rayquaza' || activeServer === 'dialga' || activeServer === 'palkia') void loadAnimeServer(activeServer, 'dub');
                   }}
                 >

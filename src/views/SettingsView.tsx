@@ -14,13 +14,14 @@ import {
   type PlayerControlId,
 } from '@/lib/settings';
 
-type SettingsTab = 'account' | 'appearance' | 'playback' | 'watchtogether' | 'subtitles' | 'experimental' | 'about';
+type SettingsTab = 'account' | 'appearance' | 'playback' | 'watchtogether' | 'anime' | 'subtitles' | 'experimental' | 'about';
 
 const TAB_ITEMS: Array<{ id: SettingsTab; label: string }> = [
   { id: 'account', label: 'Account' },
   { id: 'appearance', label: 'Appearance' },
   { id: 'playback', label: 'Playback' },
   { id: 'watchtogether', label: 'Watch Together' },
+  { id: 'anime', label: 'Anime' },
   { id: 'subtitles', label: 'Subtitles' },
   { id: 'experimental', label: 'Experimental' },
   { id: 'about', label: 'About' },
@@ -587,33 +588,6 @@ export function SettingsView() {
               </div>
             </div>
 
-            <div className="settings-section">
-              <div className="settings-section__head">
-                <h2>Anime catalogue</h2>
-                <p>Choose the data source for the Anime section.</p>
-              </div>
-              <div className="settings-list">
-                <div className="settings-row">
-                  <div className="settings-row__info">
-                    <h3>Anime source</h3>
-                  </div>
-                  <select
-                    className="settings-select"
-                    value={settings.animeSource}
-                    onChange={(e) =>
-                      updateSettings((prev) => ({
-                        ...prev,
-                        animeSource: e.target.value as typeof prev.animeSource,
-                      }))
-                    }
-                    aria-label="Anime catalogue source"
-                  >
-                    <option value="tmdb">TMDB</option>
-                    <option value="anilist">AniList (default)</option>
-                  </select>
-                </div>
-              </div>
-            </div>
             </>
           )}
 
@@ -760,6 +734,74 @@ export function SettingsView() {
                     <p>Start or join a Watch Together room.</p>
                   </div>
                   <Button variant="outline" size="sm" to="/watch-together">Watch Together</Button>
+                </div>
+              </div>
+            </div>
+            </>
+          )}
+
+          {activeTab === 'anime' && (
+            <>
+            <div className="settings-section">
+              <div className="settings-section__head">
+                <h2>Anime catalogue</h2>
+                <p>Choose the data source for the Anime section.</p>
+              </div>
+              <div className="settings-list">
+                <div className="settings-row">
+                  <div className="settings-row__info">
+                    <h3>Anime source</h3>
+                  </div>
+                  <select
+                    className="settings-select"
+                    value={settings.animeSource}
+                    onChange={(e) =>
+                      updateSettings((prev) => ({
+                        ...prev,
+                        animeSource: e.target.value as typeof prev.animeSource,
+                      }))
+                    }
+                    aria-label="Anime catalogue source"
+                  >
+                    <option value="tmdb">TMDB</option>
+                    <option value="anilist">AniList (default)</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <div className="settings-section">
+              <div className="settings-section__head">
+                <h2>Audio</h2>
+                <p>Default language for anime direct servers (Rayquaza, Dialga, Palkia).</p>
+              </div>
+              <div className="settings-list">
+                <div className="settings-row">
+                  <div className="settings-row__info">
+                    <h3>Default audio</h3>
+                    <p>Used when an anime server starts playing. You can switch per-stream in the player.</p>
+                  </div>
+                  <select
+                    className="settings-select"
+                    value={settings.animeDefaultAudio}
+                    onChange={(e) =>
+                      updateSettings((prev) => ({
+                        ...prev,
+                        animeDefaultAudio: e.target.value === 'dub' ? 'dub' : 'sub',
+                      }))
+                    }
+                    aria-label="Default anime audio"
+                  >
+                    <option value="sub">Sub (Japanese)</option>
+                    <option value="dub">Dub (English)</option>
+                  </select>
+                </div>
+                <div className="settings-row">
+                  <div className="settings-row__info">
+                    <h3>Open catalogue</h3>
+                    <p>Browse anime on Moovie.</p>
+                  </div>
+                  <Button variant="outline" size="sm" to="/anime">Anime</Button>
                 </div>
               </div>
             </div>
