@@ -24,25 +24,6 @@ import type { Actor, Movie, TVShowType } from '@/types/tmdb';
 
 const IMAGE_BASE = process.env.NEXT_PUBLIC_IMAGE_BASE_URL || 'https://image.tmdb.org/t/p/';
 
-// Regional rails walk the vote-count floor down until the rail fills:
-// small national catalogues (e.g. Pakistan: 1 movie at >=100 votes,
-// 42 at >=5) would otherwise render nearly empty with global floors.
-async function fetchRegionalRail<T>(
-  buildUrl: (floor: number) => string,
-  floors: number[],
-  fetchPage: (url: string) => Promise<{ results?: T[] }>,
-  minResults = 6,
-): Promise<T[]> {
-  let best: T[] = [];
-  for (const floor of floors) {
-    const result = await fetchPage(buildUrl(floor)).catch(() => null);
-    const items = result?.results ?? [];
-    if (items.length > best.length) best = items;
-    if (items.length >= minResults) break;
-  }
-  return best;
-}
-
 export function HomeView({ initialFeatured }: { initialFeatured: Movie[] }) {
   const { settings } = useSettings();
   const region = settings.region;
@@ -68,11 +49,9 @@ export function HomeView({ initialFeatured }: { initialFeatured: Movie[] }) {
     const featuredRequest = initialFeatured.length > 0 && !region
       ? Promise.resolve()
       : (region
-          ? fetchRegionalRail<Movie>(
-              (floor) => `https://api.themoviedb.org/3/discover/movie?with_origin_country=${region}&sort_by=popularity.desc&vote_count.gte=${floor}&page=1`,
-              [100, 50, 20, 5],
-              fetchDiscoverMovies,
-            )
+          ? fetchDiscoverMovies(
+              `https://api.themoviedb.org/3/discover/movie?with_origin_country=${region}&sort_by=popularity.desc&page=1`,
+            ).then((result) => result.results ?? [])
           : fetchHighlightMovies('featured'))
           .then((items) => {
             setFeatured(items);
@@ -84,26 +63,20 @@ export function HomeView({ initialFeatured }: { initialFeatured: Movie[] }) {
           });
 
     if (region) {
-      void fetchRegionalRail<Movie>(
-        (floor) => `https://api.themoviedb.org/3/discover/movie?with_origin_country=${region}&sort_by=popularity.desc&vote_count.gte=${floor}&page=1`,
-        [50, 20, 5],
-        fetchDiscoverMovies,
-      ).then(setPopular).catch(() => undefined);
-      void fetchRegionalRail<Movie>(
-        (floor) => `https://api.themoviedb.org/3/discover/movie?with_origin_country=${region}&primary_release_date.lte=${todayIso}&sort_by=primary_release_date.desc&vote_count.gte=${floor}&page=1`,
-        [20, 5, 0],
-        fetchDiscoverMovies,
-      ).then(setNowPlaying).catch(() => undefined);
-      void fetchRegionalRail<TVShowType>(
-        (floor) => `https://api.themoviedb.org/3/discover/tv?with_origin_country=${region}&sort_by=popularity.desc&vote_count.gte=${floor}&page=1`,
-        [30, 10, 3],
-        fetchDiscoverShows,
-      ).then(setShows).catch(() => undefined);
-      void fetchRegionalRail<TVShowType>(
-        (floor) => `https://api.themoviedb.org/3/discover/tv?with_origin_country=${region}&with_status=0&sort_by=first_air_date.desc&vote_count.gte=${floor}&page=1`,
-        [30, 10, 3],
-        fetchDiscoverShows,
-      ).then(setOnTheAir).catch(() => undefined);
+      // No vote-count floor in regional mode: show the country's whole
+      // catalogue (sorting still surfaces the popular/rated titles first).
+      void fetchDiscoverMovies(
+        `https://api.themoviedb.org/3/discover/movie?with_origin_country=${region}&sort_by=popularity.desc&page=1`,
+      ).then((result) => setPopular(result.results ?? [])).catch(() => undefined);
+      void fetchDiscoverMovies(
+        `https://api.themoviedb.org/3/discover/movie?with_origin_country=${region}&primary_release_date.lte=${todayIso}&sort_by=primary_release_date.desc&page=1`,
+      ).then((result) => setNowPlaying(result.results ?? [])).catch(() => undefined);
+      void fetchDiscoverShows(
+        `https://api.themoviedb.org/3/discover/tv?with_origin_country=${region}&sort_by=popularity.desc&page=1`,
+      ).then((result) => setShows(result.results ?? [])).catch(() => undefined);
+      void fetchDiscoverShows(
+        `https://api.themoviedb.org/3/discover/tv?with_origin_country=${region}&with_status=0&sort_by=first_air_date.desc&page=1`,
+      ).then((result) => setOnTheAir(result.results ?? [])).catch(() => undefined);
     } else {
       void fetchHighlightMovies('popular').then(setPopular).catch(() => undefined);
       void fetchHighlightMovies('new').then(setNowPlaying).catch(() => undefined);
@@ -112,11 +85,9 @@ export function HomeView({ initialFeatured }: { initialFeatured: Movie[] }) {
     }
     void fetchTopActors().then((result) => setActors(result.results ?? [])).catch(() => undefined);
     if (region) {
-      void fetchRegionalRail<Movie>(
-        (floor) => `https://api.themoviedb.org/3/discover/movie?sort_by=vote_average.desc&vote_count.gte=${floor}&page=1&with_origin_country=${region}`,
-        [1500, 300, 50, 5],
-        fetchDiscoverMovies,
-      ).then(setTopRated).catch(() => undefined);
+      void fetchDiscoverMovies(
+        `https://api.themoviedb.org/3/discover/movie?sort_by=vote_average.desc&page=1&with_origin_country=${region}`
+      ).then((result) => setTopRated(result.results ?? [])).catch(() => undefined);
     } else {
       void fetchDiscoverMovies(
         `https://api.themoviedb.org/3/discover/movie?sort_by=vote_average.desc&vote_count.gte=1500&page=1`

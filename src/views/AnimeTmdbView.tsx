@@ -82,7 +82,7 @@ export function AnimeTmdbView() {
       if (filters.minRating > 0) base.set('vote_average.gte', String(filters.minRating));
 
       if (tab === 'series') {
-        base.set('vote_count.gte', '300');
+        if (!region) base.set('vote_count.gte', '300');
         base.set('first_air_date.gte', `${filters.yearRange[0]}-01-01`);
         base.set('first_air_date.lte', `${filters.yearRange[1]}-12-31`);
         if (filters.runtimeBand === 'short') base.set('with_runtime.lte', '29');
@@ -92,7 +92,7 @@ export function AnimeTmdbView() {
         setItems(res.results ?? []);
         setTotalPages(Math.min(res.total_pages ?? 1, 500));
       } else {
-        base.set('vote_count.gte', '300');
+        if (!region) base.set('vote_count.gte', '300');
         base.set('primary_release_date.gte', `${filters.yearRange[0]}-01-01`);
         base.set('primary_release_date.lte', `${filters.yearRange[1]}-12-31`);
         if (filters.runtimeBand === 'short') base.set('with_runtime.lte', '89');
