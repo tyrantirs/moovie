@@ -376,9 +376,12 @@ function parseRoomSettings(raw) {
       driveTitle: typeof parsed?.driveTitle === 'string' ? parsed.driveTitle : null,
       fileUrl: typeof parsed?.fileUrl === 'string' ? parsed.fileUrl : null,
       fileTitle: typeof parsed?.fileTitle === 'string' ? parsed.fileTitle : null,
+      torbox: parsed?.torbox === true,
+      torboxUrl: typeof parsed?.torboxUrl === 'string' ? parsed.torboxUrl : null,
+      torboxTitle: typeof parsed?.torboxTitle === 'string' ? parsed.torboxTitle : null,
     };
   } catch {
-    return { sync: true, bot: true, youtube: false, shorts: false, youtubeVideoId: null, youtubeTitle: null, custom: false, customUrl: null, customTitle: null, customHls: false, customDrive: false, customFile: false, hlsUrl: null, hlsTitle: null, driveUrl: null, driveTitle: null, fileUrl: null, fileTitle: null };
+    return { sync: true, bot: true, youtube: false, shorts: false, youtubeVideoId: null, youtubeTitle: null, custom: false, customUrl: null, customTitle: null, customHls: false, customDrive: false, customFile: false, hlsUrl: null, hlsTitle: null, driveUrl: null, driveTitle: null, fileUrl: null, fileTitle: null, torbox: false, torboxUrl: null, torboxTitle: null };
   }
 }
 
@@ -1836,6 +1839,151 @@ app.get('/api/custom-proxy', rateLimit({ windowMs: 60_000, max: 240 }), async (r
   }
 });
 
+
+// ── TorBox resolve (custom-link mode) ────────────────────────────────
+// The member's own TorBox API key arrives with the request, is used
+// only to resolve the magnet/link to a CDN stream URL, and is never
+// stored. The resolved URL (valid ~3h from issuance) becomes the
+// room's torboxUrl and plays back through /api/custom-proxy like
+// other custom links.
+const TORBOX_API_BASE = 'https://api.torbox.app/v1/api';
+
+function torboxError(status, message) {
+  const err = new Error(message);
+  err.status = status;
+  return err;
+}
+
+async function torboxFetch(apiKey, path, init = {}) {
+  const response = await fetch(`${TORBOX_API_BASE}${path}`, {
+    ...init,
+    headers: { Authorization: `Bearer ${apiKey}`, ...(init.headers || {}) },
+    signal: AbortSignal.timeout(15000),
+  });
+  const payload = await response.json().catch(() => null);
+  if (!response.ok || payload?.success === false) {
+    if (response.status === 401) throw torboxError(401, 'That TorBox API key was rejected — check the key and try again.');
+    if (response.status === 403) throw torboxError(403, 'TorBox says this key is not allowed to do that (plan limits?).');
+    const detail = payload?.detail || payload?.error?.message || payload?.error || 'TorBox request failed.';
+    throw torboxError(response.status >= 400 && response.status < 500 ? response.status : 502, String(detail).slice(0, 200));
+  }
+  return payload;
+}
+
+function pickTorboxFile(files) {
+  const list = (files || []).filter((file) => file && typeof file.name === 'string');
+  if (!list.length) return null;
+  const playable = list.filter((file) => /\.(mp4|webm|mov|m4v)$/i.test(file.name));
+  const pool = playable.length ? playable : list;
+  return pool.slice().sort((a, b) => (b.size || 0) - (a.size || 0))[0];
+}
+
+async function torboxResolve(apiKey, input) {
+  const isMagnet = input.startsWith('magnet:');
+  const prefix = isMagnet ? 'torrents' : 'webdl';
+  const idParam = isMagnet ? 'torrent_id' : 'web_id';
+  const form = new FormData();
+  if (isMagnet) {
+    form.set('magnet', input);
+    form.set('details', 'true');
+  } else {
+    form.set('link', input);
+  }
+  const created = await torboxFetch(apiKey, `/${prefix}/${isMagnet ? 'createtorrent' : 'createwebdownload'}`, { method: 'POST', body: form });
+  const data = created?.data || {};
+  const itemId = data?.torrent_id ?? data?.webdownload_id ?? data?.details?.id ?? data?.id ?? (typeof data === 'number' ? data : null);
+  if (itemId == null) throw torboxError(502, 'TorBox did not return a download id.');
+
+  let item = data?.details && typeof data.details === 'object' && !Array.isArray(data.details) ? data.details : null;
+  const isReady = (candidate) => {
+    if (!candidate) return false;
+    const files = Array.isArray(candidate.files) ? candidate.files : [];
+    if (!files.length) return false;
+    const state = String(candidate.download_state || '').toLowerCase();
+    return state === 'cached' || state === 'completed' || state === 'uploading' || candidate.complete === true || Number(candidate.progress || 0) >= 1;
+  };
+
+  const deadline = Date.now() + 30000;
+  while (!isReady(item) && Date.now() < deadline) {
+    await new Promise((resolveSleep) => setTimeout(resolveSleep, 2500));
+    try {
+      const itemRes = await torboxFetch(apiKey, `/${prefix}/myitem?id=${encodeURIComponent(String(itemId))}&bypass_cache=true`);
+      if (itemRes?.data && typeof itemRes.data === 'object') item = itemRes.data;
+    } catch {
+      // keep polling with the last known item
+    }
+    if (isReady(item)) break;
+    try {
+      const listRes = await torboxFetch(apiKey, `/${prefix}/mylist?limit=20&offset=0&bypass_cache=true`);
+      const list = Array.isArray(listRes?.data) ? listRes.data : [];
+      const found = list.find((entry) => entry?.id === itemId);
+      if (found) item = found;
+    } catch {
+      // keep polling
+    }
+  }
+
+  const file = pickTorboxFile(item?.files);
+  if (!file) return { ready: false };
+  const dlParams = new URLSearchParams({
+    token: apiKey,
+    [idParam]: String(itemId),
+    append_name: 'true',
+  });
+  if (file.id != null) dlParams.set('file_id', String(file.id));
+  const dlRes = await fetch(`${TORBOX_API_BASE}/${prefix}/requestdl?${dlParams.toString()}`, { signal: AbortSignal.timeout(15000) });
+  const dlPayload = await dlRes.json().catch(() => null);
+  const url = typeof dlPayload?.data === 'string' ? dlPayload.data : dlPayload?.data?.url;
+  if (!dlRes.ok || dlPayload?.success === false || !url) {
+    const detail = dlPayload?.detail || dlPayload?.error?.message || dlPayload?.error || 'TorBox did not return a stream link.';
+    throw torboxError(dlRes.status === 401 ? 401 : 502, String(detail).slice(0, 200));
+  }
+  return { ready: true, url, title: file.name || item?.name || 'TorBox video', fileName: file.name, fileSize: file.size || 0 };
+}
+
+app.post('/api/rooms/:id/torbox-resolve', requireAuth, rateLimit({ windowMs: 60_000, max: 6 }), async (req, res) => {
+  const room = db.prepare('SELECT * FROM wt_rooms WHERE UPPER(id) = UPPER(?)').get(req.params.id);
+  if (!room || !canAccessRoom(room, req)) return res.status(404).json({ error: 'Room not found.' });
+  const apiKey = String(req.body?.apiKey || '').trim();
+  if (!apiKey || /\\s/.test(apiKey) || apiKey.length > 200) {
+    return res.status(400).json({ error: 'Paste your TorBox API key in the panel first.' });
+  }
+  const input = String(req.body?.magnet || req.body?.link || '').trim().slice(0, 2048);
+  if (!input) return res.status(400).json({ error: 'Paste a magnet link or a direct http(s) link.' });
+  if (!input.startsWith('magnet:')) {
+    let parsed = null;
+    try {
+      parsed = new URL(input);
+    } catch {
+      parsed = null;
+    }
+    if (!parsed || (parsed.protocol !== 'http:' && parsed.protocol !== 'https:')) {
+      return res.status(400).json({ error: 'Paste a magnet link or a direct http(s) link.' });
+    }
+  }
+  let resolved;
+  try {
+    resolved = await torboxResolve(apiKey, input);
+  } catch (err) {
+    return res.status(err.status && err.status >= 400 && err.status < 500 ? err.status : 502).json({ error: err.message || 'TorBox resolve failed.' });
+  }
+  if (!resolved.ready) {
+    return res.status(409).json({ error: 'TorBox is still downloading that torrent — wait a bit and press Resolve again.' });
+  }
+  const merged = { ...parseRoomSettings(room.settings) };
+  merged.torbox = true;
+  merged.customHls = false;
+  merged.customDrive = false;
+  merged.customFile = false;
+  merged.torboxUrl = resolved.url;
+  merged.torboxTitle = resolved.title.slice(0, 200);
+  db.prepare('UPDATE wt_rooms SET settings = ?, updated_at = ? WHERE id = ?')
+    .run(JSON.stringify(merged), new Date().toISOString(), room.id);
+  const updated = mapRoom(db.prepare('SELECT * FROM wt_rooms WHERE id = ?').get(room.id));
+  broadcastRoomEvent(room.id, { type: 'room_updated', room: updated });
+  res.json({ room: updated, file: { name: resolved.fileName, size: resolved.fileSize } });
+});
+
 const ytSuggestCache = new Map();
 
 app.get('/api/youtube/suggest', requireAuth, rateLimit({ windowMs: 60_000, max: 120 }), async (req, res) => {
@@ -1996,7 +2144,7 @@ app.patch('/api/rooms/:id', requireAuth, rateLimit({ windowMs: 60_000, max: 30 }
   if (req.body?.settings !== undefined) {
     const settingsPatch = req.body.settings || {};
     const isHostUser = isHostOfRoom(existing, req.user.id);
-    const hostOnlyPresent = ['sync', 'bot', 'youtube', 'shorts', 'custom', 'customHls', 'customDrive', 'customFile'].some((key) => settingsPatch[key] !== undefined);
+    const hostOnlyPresent = ['sync', 'bot', 'youtube', 'shorts', 'custom', 'customHls', 'customDrive', 'customFile', 'torbox'].some((key) => settingsPatch[key] !== undefined);
     if (!isHostUser && hostOnlyPresent) {
       return res.status(403).json({ error: 'Only the host can change group settings.' });
     }
@@ -2009,10 +2157,26 @@ app.patch('/api/rooms/:id', requireAuth, rateLimit({ windowMs: 60_000, max: 30 }
     if (typeof settingsPatch.customHls === 'boolean') merged.customHls = settingsPatch.customHls;
     if (typeof settingsPatch.customDrive === 'boolean') merged.customDrive = settingsPatch.customDrive;
     if (typeof settingsPatch.customFile === 'boolean') merged.customFile = settingsPatch.customFile;
+    if (typeof settingsPatch.torbox === 'boolean') merged.torbox = settingsPatch.torbox;
     // At most one custom panel is active at a time.
-    if (settingsPatch.customHls === true) { merged.customDrive = false; merged.customFile = false; }
-    if (settingsPatch.customDrive === true) { merged.customHls = false; merged.customFile = false; }
-    if (settingsPatch.customFile === true) { merged.customHls = false; merged.customDrive = false; }
+    if (settingsPatch.customHls === true) { merged.customDrive = false; merged.customFile = false; merged.torbox = false; }
+    if (settingsPatch.customDrive === true) { merged.customHls = false; merged.customFile = false; merged.torbox = false; }
+    if (settingsPatch.customFile === true) { merged.customHls = false; merged.customDrive = false; merged.torbox = false; }
+    if (settingsPatch.torbox === true) { merged.customHls = false; merged.customDrive = false; merged.customFile = false; }
+    if (typeof settingsPatch.torboxUrl === 'string') {
+      const rawTorbox = settingsPatch.torboxUrl.trim();
+      if (!rawTorbox) {
+        merged.torboxUrl = null;
+        merged.torboxTitle = null;
+      } else {
+        const normalizedTorbox = normalizeCustomUrl(rawTorbox);
+        if (!normalizedTorbox) return res.status(400).json({ error: 'Paste a valid http(s) TorBox link.' });
+        merged.torboxUrl = normalizedTorbox;
+        merged.torboxTitle = typeof settingsPatch.torboxTitle === 'string' && settingsPatch.torboxTitle.trim()
+          ? settingsPatch.torboxTitle.trim().slice(0, 200)
+          : titleFromCustomUrl(normalizedTorbox);
+      }
+    }
     if (typeof settingsPatch.hlsUrl === 'string') {
       const rawHls = settingsPatch.hlsUrl.trim();
       if (!rawHls) {

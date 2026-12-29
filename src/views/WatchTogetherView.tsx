@@ -401,6 +401,9 @@ export function WatchTogetherView() {
   const [customInputs, setCustomInputs] = useState<Record<'hls' | 'drive' | 'file', string>>({ hls: '', drive: '', file: '' });
   const [customError, setCustomError] = useState('');
   const [customBusy, setCustomBusy] = useState(false);
+  const [torboxMagnet, setTorboxMagnet] = useState('');
+  const [torboxBusy, setTorboxBusy] = useState(false);
+  const [torboxKey, setTorboxKey] = useState(() => (typeof window !== 'undefined' ? window.localStorage.getItem('lm:torbox:key') || '' : ''));
   const [ytSuggestions, setYtSuggestions] = useState<string[]>([]);
   const [ytSuggestOpen, setYtSuggestOpen] = useState(false);
   const [ytSuggestIndex, setYtSuggestIndex] = useState(-1);
@@ -466,28 +469,36 @@ export function WatchTogetherView() {
   const botEnabled = activeRoom?.settings?.bot !== false;
   const youtubeMode = activeRoom?.settings?.youtube === true;
   const shortsMode = activeRoom?.settings?.shorts === true;
-  const customKind: 'hls' | 'drive' | 'file' | null = activeRoom?.settings?.customHls
+  const customKind: 'hls' | 'drive' | 'file' | 'torbox' | null = activeRoom?.settings?.customHls
     ? 'hls'
     : activeRoom?.settings?.customDrive
       ? 'drive'
-      : activeRoom?.settings?.customFile || activeRoom?.settings?.custom
+      : activeRoom?.settings?.customFile
         ? 'file'
-        : null;
+        : activeRoom?.settings?.torbox
+          ? 'torbox'
+          : activeRoom?.settings?.custom
+            ? 'file'
+            : null;
   const customMode = customKind !== null;
   const activeCustomUrl = customKind === 'hls'
     ? activeRoom?.settings?.hlsUrl
     : customKind === 'drive'
       ? activeRoom?.settings?.driveUrl
-      : customKind === 'file'
-        ? (activeRoom?.settings?.fileUrl || activeRoom?.settings?.customUrl)
-        : null;
+      : customKind === 'torbox'
+        ? activeRoom?.settings?.torboxUrl
+        : customKind === 'file'
+          ? (activeRoom?.settings?.fileUrl || activeRoom?.settings?.customUrl)
+          : null;
   const activeCustomTitle = customKind === 'hls'
     ? activeRoom?.settings?.hlsTitle
     : customKind === 'drive'
       ? activeRoom?.settings?.driveTitle
-      : customKind === 'file'
-        ? (activeRoom?.settings?.fileTitle || activeRoom?.settings?.customTitle)
-        : null;
+      : customKind === 'torbox'
+        ? activeRoom?.settings?.torboxTitle
+        : customKind === 'file'
+          ? (activeRoom?.settings?.fileTitle || activeRoom?.settings?.customTitle)
+          : null;
 
   // Buffer-free sync: small drift is corrected with a temporary rate
   // nudge (no seek); hard seeks only for discrete host seeks and large
@@ -614,7 +625,7 @@ export function WatchTogetherView() {
     }
   };
 
-  const toggleGroupCustomKind = async (kind: 'hls' | 'drive' | 'file', enabled: boolean) => {
+  const toggleGroupCustomKind = async (kind: 'hls' | 'drive' | 'file' | 'torbox', enabled: boolean) => {
     if (!activeRoom) return;
     try {
       const res = await apiRequest<{ room: WatchTogetherRoom }>(`/api/rooms/${activeRoom.id}`, {
@@ -624,6 +635,7 @@ export function WatchTogetherView() {
             customHls: kind === 'hls' && enabled,
             customDrive: kind === 'drive' && enabled,
             customFile: kind === 'file' && enabled,
+            torbox: kind === 'torbox' && enabled,
             custom: false,
           },
         }),
@@ -663,6 +675,44 @@ export function WatchTogetherView() {
       setCustomError(err instanceof Error ? err.message : 'Could not use that link.');
     } finally {
       setCustomBusy(false);
+    }
+  };
+
+  const handleTorboxKeyChange = (value: string) => {
+    setTorboxKey(value);
+    try {
+      if (value.trim()) window.localStorage.setItem('lm:torbox:key', value.trim());
+      else window.localStorage.removeItem('lm:torbox:key');
+    } catch {
+      // storage unavailable — key stays in memory only
+    }
+  };
+
+  const handleTorBoxResolve = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!activeRoom || torboxBusy) return;
+    const apiKey = torboxKey.trim();
+    const magnet = torboxMagnet.trim();
+    if (!apiKey) {
+      setCustomError('Paste your TorBox API key first (it stays in this browser).');
+      return;
+    }
+    if (!magnet) return;
+    setTorboxBusy(true);
+    setCustomError('');
+    try {
+      const res = await apiRequest<{ room: WatchTogetherRoom }>(`/api/rooms/${activeRoom.id}/torbox-resolve`, {
+        method: 'POST',
+        body: JSON.stringify({ apiKey, magnet }),
+      });
+      setActiveRoom(res.room);
+      setRooms((prev) => prev.map((r) => (r.id === res.room.id ? res.room : r)));
+      setTorboxMagnet('');
+      addToast('TorBox link set for the room.', 'success');
+    } catch (err) {
+      setCustomError(err instanceof Error ? err.message : 'TorBox resolve failed.');
+    } finally {
+      setTorboxBusy(false);
     }
   };
 
@@ -1570,7 +1620,7 @@ export function WatchTogetherView() {
                       activeCustomUrl ? (
                         <CustomVideoPlayer key={activeCustomUrl} url={activeCustomUrl} roomId={activeRoom.id} />
                       ) : (
-                        <div className="wt-youtube__empty">{customKind === 'hls' ? 'Paste an HLS link below to play it in the room.' : customKind === 'drive' ? 'Paste a Google Drive link below to play it in the room.' : 'Paste a direct file link below to play it in the room.'}</div>
+                        <div className="wt-youtube__empty">{customKind === 'hls' ? 'Paste an HLS link below to play it in the room.' : customKind === 'drive' ? 'Paste a Google Drive link below to play it in the room.' : customKind === 'torbox' ? 'Paste a magnet link below and resolve it with TorBox.' : 'Paste a direct file link below to play it in the room.'}</div>
                       )
                     ) : youtubeMode && shortsMode ? (
                       <div className="wt-shorts">
@@ -1713,8 +1763,38 @@ export function WatchTogetherView() {
                 )}
 
                 {customMode && customKind && (
-                  <section className="wt-custom" aria-label={customKind === 'hls' ? 'HLS link' : customKind === 'drive' ? 'Google Drive link' : 'Direct file link'}>
-                    <p className="wt-custom__label">{customKind === 'hls' ? 'HLS link' : customKind === 'drive' ? 'Google Drive link' : 'Direct file link'}</p>
+                  <section className="wt-custom" aria-label={customKind === 'hls' ? 'HLS link' : customKind === 'drive' ? 'Google Drive link' : customKind === 'torbox' ? 'TorBox link' : 'Direct file link'}>
+                    <p className="wt-custom__label">{customKind === 'hls' ? 'HLS link' : customKind === 'drive' ? 'Google Drive link' : customKind === 'torbox' ? 'TorBox link' : 'Direct file link'}</p>
+                    {customKind === 'torbox' ? (
+                      <>
+                        <form className="wt-custom__form" onSubmit={handleTorBoxResolve}>
+                          <input
+                            type="password"
+                            className="wt-input"
+                            placeholder="Your TorBox API key (stored only in this browser)"
+                            value={torboxKey}
+                            onChange={(e) => handleTorboxKeyChange(e.target.value)}
+                            aria-label="TorBox API key"
+                            autoComplete="off"
+                            spellCheck={false}
+                          />
+                        </form>
+                        <form className="wt-custom__form wt-custom__form--torbox-link" onSubmit={handleTorBoxResolve}>
+                          <input
+                            type="text"
+                            className="wt-input"
+                            placeholder="Paste a magnet link or torrent page link…"
+                            value={torboxMagnet}
+                            onChange={(e) => setTorboxMagnet(e.target.value)}
+                            aria-label="TorBox magnet or torrent link"
+                            autoComplete="off"
+                            spellCheck={false}
+                            maxLength={2048}
+                          />
+                          <Button type="submit" size="sm" variant="primary" disabled={torboxBusy || !torboxMagnet.trim() || !torboxKey.trim()}>{torboxBusy ? 'Resolving…' : 'Resolve & play'}</Button>
+                        </form>
+                      </>
+                    ) : (
                     <form className="wt-custom__form" onSubmit={(e) => void handleCustomLinkSubmit(e, customKind)}>
                       <input
                         type="text"
@@ -1728,11 +1808,12 @@ export function WatchTogetherView() {
                       />
                       <Button type="submit" size="sm" variant="primary" disabled={customBusy || !customInputs[customKind].trim()}>{customBusy ? 'Setting…' : 'Play link'}</Button>
                     </form>
+                    )}
                     {customError && <p className="wt-custom__error" role="alert">{customError}</p>}
                     {activeCustomUrl && (
                       <p className="wt-custom__now">Now: {activeCustomTitle || 'Custom video'}</p>
                     )}
-                    <p className="wt-custom__hint">{customKind === 'hls' ? 'HLS streams play for everyone through our proxy — chat while you watch.' : customKind === 'drive' ? 'The file must be shared “anyone with the link”. Plays for everyone, each on their own screen.' : 'Direct files play for everyone through our proxy — chat while you watch.'}</p>
+                    <p className="wt-custom__hint">{customKind === 'hls' ? 'HLS streams play for everyone through our proxy — chat while you watch.' : customKind === 'drive' ? 'The file must be shared “anyone with the link”. Plays for everyone, each on their own screen.' : customKind === 'torbox' ? 'Uses your own TorBox key — it stays in this browser and is only sent to resolve the link. Stream links last ~3 hours; resolve again to refresh.' : 'Direct files play for everyone through our proxy — chat while you watch.'}</p>
                   </section>
                 )}
 
@@ -2105,6 +2186,20 @@ export function WatchTogetherView() {
                         disabled={!isHost}
                         className={`wt-group-switch ${customKind === 'file' ? 'is-on' : ''}`}
                         onClick={() => void toggleGroupCustomKind('file', customKind !== 'file')}
+                      >
+                        <span />
+                      </button>
+                    </div>
+                    <div className="wt-group-setting wt-group-setting--row">
+                      <p>TorBox mode</p>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={customKind === 'torbox'}
+                        aria-label="TorBox mode"
+                        disabled={!isHost}
+                        className={`wt-group-switch ${customKind === 'torbox' ? 'is-on' : ''}`}
+                        onClick={() => void toggleGroupCustomKind('torbox', customKind !== 'torbox')}
                       >
                         <span />
                       </button>
