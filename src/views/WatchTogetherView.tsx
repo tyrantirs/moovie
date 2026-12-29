@@ -283,6 +283,7 @@ export function WatchTogetherView() {
   const roomSyncEnabled = activeRoom?.settings?.sync !== false;
   const botEnabled = activeRoom?.settings?.bot !== false;
   const youtubeMode = activeRoom?.settings?.youtube === true;
+  const shortsMode = activeRoom?.settings?.shorts === true;
 
   // Buffer-free sync: small drift is corrected with a temporary rate
   // nudge (no seek); hard seeks only for discrete host seeks and large
@@ -386,7 +387,21 @@ export function WatchTogetherView() {
     try {
       const res = await apiRequest<{ room: WatchTogetherRoom }>(`/api/rooms/${activeRoom.id}`, {
         method: 'PATCH',
-        body: JSON.stringify({ settings: { youtube: enabled } }),
+        body: JSON.stringify({ settings: enabled ? { youtube: true } : { youtube: false, shorts: false } }),
+      });
+      setActiveRoom(res.room);
+      setRooms((prev) => prev.map((r) => (r.id === res.room.id ? res.room : r)));
+    } catch (err) {
+      addToast(err instanceof Error ? err.message : 'Could not update group settings.', 'error');
+    }
+  };
+
+  const toggleGroupShorts = async (enabled: boolean) => {
+    if (!activeRoom) return;
+    try {
+      const res = await apiRequest<{ room: WatchTogetherRoom }>(`/api/rooms/${activeRoom.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ settings: { youtube: true, shorts: enabled } }),
       });
       setActiveRoom(res.room);
       setRooms((prev) => prev.map((r) => (r.id === res.room.id ? res.room : r)));
@@ -402,7 +417,7 @@ export function WatchTogetherView() {
     setYtError('');
     setYtSuggestOpen(false);
     try {
-      const res = await apiRequest<{ results: YoutubeSearchResult[] }>(`/api/youtube/search?q=${encodeURIComponent(q)}`);
+      const res = await apiRequest<{ results: YoutubeSearchResult[] }>(`/api/youtube/search?q=${encodeURIComponent(q)}${shortsMode ? '&kind=shorts' : ''}`);
       setYtResults(res.results || []);
     } catch (err) {
       setYtError(err instanceof Error ? err.message : 'YouTube search failed.');
@@ -472,6 +487,34 @@ export function WatchTogetherView() {
 
   const selectYoutubeVideo = (video: YoutubeSearchResult) => {
     void updateActiveRoom({ settings: { youtubeVideoId: video.videoId, youtubeTitle: video.title } });
+  };
+
+  const stepShorts = (direction: 1 | -1) => {
+    const currentId = activeRoom?.settings?.youtubeVideoId;
+    if (ytResults.length) {
+      const currentIndex = ytResults.findIndex((video) => video.videoId === currentId);
+      const nextIndex = currentIndex === -1
+        ? (direction === 1 ? 0 : ytResults.length - 1)
+        : (currentIndex + direction + ytResults.length) % ytResults.length;
+      const target = ytResults[nextIndex];
+      if (target && target.videoId !== currentId) {
+        selectYoutubeVideo(target);
+        return;
+      }
+      if (target) return;
+    }
+    void (async () => {
+      const q = ytQuery.trim() || 'shorts';
+      try {
+        const res = await apiRequest<{ results: YoutubeSearchResult[] }>(`/api/youtube/search?q=${encodeURIComponent(q)}&kind=shorts`);
+        const list = res.results || [];
+        setYtResults(list);
+        const pick = list.find((video) => video.videoId !== currentId) || list[0];
+        if (pick) selectYoutubeVideo(pick);
+      } catch {
+        addToast('Could not load the next Short.', 'error');
+      }
+    })();
   };
 
   const saveGroupTitle = async () => {
@@ -1215,8 +1258,25 @@ export function WatchTogetherView() {
                       aria-hidden="true"
                     />
                   )}
-                  <div className="wt-player-frame">
-                    {youtubeMode ? (
+                  <div className={`wt-player-frame ${youtubeMode && shortsMode ? 'wt-player-frame--shorts' : ''}`}>
+                    {youtubeMode && shortsMode ? (
+                      <div className="wt-shorts">
+                        <div className="wt-shorts__frame">
+                          {activeRoom.settings?.youtubeVideoId ? (
+                            <iframe
+                              key={activeRoom.settings.youtubeVideoId}
+                              src={`https://www.youtube-nocookie.com/embed/${encodeURIComponent(activeRoom.settings.youtubeVideoId)}?rel=0&playsinline=1`}
+                              title={activeRoom.settings.youtubeTitle || 'YouTube Short'}
+                              allow="accelerometer; autoplay; encrypted-media; picture-in-picture; fullscreen"
+                              allowFullScreen
+                              referrerPolicy="strict-origin-when-cross-origin"
+                            />
+                          ) : (
+                            <div className="wt-youtube__empty wt-youtube__empty--shorts">Search Shorts below and pick one to watch together.</div>
+                          )}
+                        </div>
+                      </div>
+                    ) : youtubeMode ? (
                       activeRoom.settings?.youtubeVideoId ? (
                         <iframe
                           key={activeRoom.settings.youtubeVideoId}
@@ -1265,6 +1325,14 @@ export function WatchTogetherView() {
                   </div>
                 </div>
 
+                {youtubeMode && shortsMode && (
+                  <div className="wt-shorts__controls">
+                    <Button size="sm" variant="outline" onClick={() => stepShorts(-1)}>← Prev</Button>
+                    <span className="wt-shorts__title">{activeRoom.settings?.youtubeTitle || 'No Short selected'}</span>
+                    <Button size="sm" variant="primary" onClick={() => stepShorts(1)}>Next →</Button>
+                  </div>
+                )}
+
                 {!youtubeMode && (
                   <div className="wt-source-controls-desktop">
                     <PlayerSourceControls
@@ -1285,7 +1353,7 @@ export function WatchTogetherView() {
                         <input
                           type="text"
                           className="wt-input"
-                          placeholder="Search YouTube videos…"
+                          placeholder={shortsMode ? 'Search Shorts…' : 'Search YouTube videos…'}
                           value={ytQuery}
                           onChange={(e) => setYtQuery(e.target.value)}
                           onFocus={() => { if (ytSuggestions.length) setYtSuggestOpen(true); }}
@@ -1331,7 +1399,7 @@ export function WatchTogetherView() {
                         ))}
                       </div>
                     )}
-                    <p className="wt-youtube__hint">YouTube plays independently on each screen — chat while you watch.</p>
+                    <p className="wt-youtube__hint">{shortsMode ? 'Shorts play independently on each screen — Next changes it for everyone.' : 'YouTube plays independently on each screen — chat while you watch.'}</p>
                   </section>
                 )}
 
@@ -1641,6 +1709,20 @@ export function WatchTogetherView() {
                         disabled={!isHost}
                         className={`wt-group-switch ${youtubeMode ? 'is-on' : ''}`}
                         onClick={() => void toggleGroupYoutube(!youtubeMode)}
+                      >
+                        <span />
+                      </button>
+                    </div>
+                    <div className="wt-group-setting wt-group-setting--row">
+                      <p>Shorts mode</p>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={shortsMode}
+                        aria-label="Shorts mode"
+                        disabled={!isHost}
+                        className={`wt-group-switch ${shortsMode ? 'is-on' : ''}`}
+                        onClick={() => void toggleGroupShorts(!shortsMode)}
                       >
                         <span />
                       </button>

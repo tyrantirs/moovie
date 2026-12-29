@@ -349,11 +349,12 @@ function parseRoomSettings(raw) {
       sync: parsed?.sync !== false,
       bot: parsed?.bot !== false,
       youtube: parsed?.youtube === true,
+      shorts: parsed?.shorts === true,
       youtubeVideoId: typeof parsed?.youtubeVideoId === 'string' ? parsed.youtubeVideoId : null,
       youtubeTitle: typeof parsed?.youtubeTitle === 'string' ? parsed.youtubeTitle : null,
     };
   } catch {
-    return { sync: true, bot: true, youtube: false, youtubeVideoId: null, youtubeTitle: null };
+    return { sync: true, bot: true, youtube: false, shorts: false, youtubeVideoId: null, youtubeTitle: null };
   }
 }
 
@@ -1570,11 +1571,12 @@ function publicYoutubeSlot(row) {
   };
 }
 
-function fetchYouTubeSearch(apiKey, q, maxResults = 12) {
+function fetchYouTubeSearch(apiKey, q, maxResults = 12, kind = 'video') {
   const url = new URL('https://www.googleapis.com/youtube/v3/search');
   url.searchParams.set('part', 'snippet');
   url.searchParams.set('type', 'video');
   url.searchParams.set('videoEmbeddable', 'true');
+  if (kind === 'shorts') url.searchParams.set('videoDuration', 'short');
   url.searchParams.set('maxResults', String(maxResults));
   url.searchParams.set('q', q);
   url.searchParams.set('key', apiKey);
@@ -1596,7 +1598,7 @@ function mapYouTubeResults(payload) {
 // Try keys in rotation order. Quota exhaustion (403 quotaExceeded)
 // parks the slot until the Pacific-midnight reset; rejected keys are
 // marked invalid; either way the next slot answers the search.
-async function callYouTubeWithPool(q) {
+async function callYouTubeWithPool(q, kind = 'video') {
   const rows = candidateYoutubeKeys();
   if (!rows.length) {
     return hasAnyYoutubeKey() ? { exhausted: true } : { notConfigured: true };
@@ -1605,7 +1607,7 @@ async function callYouTubeWithPool(q) {
   for (const row of rows) {
     let response;
     try {
-      response = await fetchYouTubeSearch(row.api_key, q);
+      response = await fetchYouTubeSearch(row.api_key, q, 12, kind);
     } catch {
       continue;
     }
@@ -1668,7 +1670,8 @@ app.get('/api/youtube/suggest', requireAuth, rateLimit({ windowMs: 60_000, max: 
 app.get('/api/youtube/search', requireAuth, rateLimit({ windowMs: 60_000, max: 30 }), async (req, res) => {
   const q = String(req.query.q || '').trim().slice(0, 120);
   if (!q) return res.status(400).json({ error: 'Search query required.' });
-  const outcome = await callYouTubeWithPool(q);
+  const kind = req.query.kind === 'shorts' ? 'shorts' : 'video';
+  const outcome = await callYouTubeWithPool(q, kind);
   if (outcome.results) return res.json({ results: outcome.results });
   if (outcome.notConfigured) {
     return res.status(503).json({ error: 'YouTube search is not configured yet — add a YouTube key in the admin panel.' });
@@ -1797,7 +1800,7 @@ app.patch('/api/rooms/:id', requireAuth, rateLimit({ windowMs: 60_000, max: 30 }
   if (req.body?.settings !== undefined) {
     const settingsPatch = req.body.settings || {};
     const isHostUser = existing.host_user_id === req.user.id;
-    const hostOnlyPresent = ['sync', 'bot', 'youtube'].some((key) => settingsPatch[key] !== undefined);
+    const hostOnlyPresent = ['sync', 'bot', 'youtube', 'shorts'].some((key) => settingsPatch[key] !== undefined);
     if (!isHostUser && hostOnlyPresent) {
       return res.status(403).json({ error: 'Only the host can change group settings.' });
     }
@@ -1805,6 +1808,7 @@ app.patch('/api/rooms/:id', requireAuth, rateLimit({ windowMs: 60_000, max: 30 }
     if (typeof settingsPatch.sync === 'boolean') merged.sync = settingsPatch.sync;
     if (typeof settingsPatch.bot === 'boolean') merged.bot = settingsPatch.bot;
     if (typeof settingsPatch.youtube === 'boolean') merged.youtube = settingsPatch.youtube;
+    if (typeof settingsPatch.shorts === 'boolean') merged.shorts = settingsPatch.shorts;
     if (typeof settingsPatch.youtubeVideoId === 'string') merged.youtubeVideoId = settingsPatch.youtubeVideoId.slice(0, 32);
     if (typeof settingsPatch.youtubeTitle === 'string') merged.youtubeTitle = settingsPatch.youtubeTitle.slice(0, 200);
     nextSettingsRaw = JSON.stringify(merged);

@@ -1586,3 +1586,58 @@
     font-size: 0.65rem;
   }
 }
+
+.wt-player-frame--shorts {
+  aspect-ratio: auto;
+  overflow: visible;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  border-radius: 0;
+}
+
+.wt-shorts {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+
+  &__frame {
+    aspect-ratio: 9 / 16;
+    height: min(640px, 72vh);
+    max-width: 100%;
+    border: 1px solid var(--rule-strong);
+    border-radius: var(--r-lg);
+    overflow: hidden;
+    background: #000;
+    box-shadow: var(--shadow-lg);
+
+    iframe {
+      display: block;
+      width: 100%;
+      height: 100%;
+      border: 0;
+    }
+  }
+
+  &__controls {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--s-3);
+    margin-top: var(--s-3);
+  }
+
+  &__title {
+    max-width: 46%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--bone-300);
+    font-size: var(--fs-xs);
+  }
+}
+
+.wt-youtube__empty--shorts {
+  height: 100%;
+  min-height: 0;
+}
