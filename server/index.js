@@ -367,9 +367,18 @@ function parseRoomSettings(raw) {
       custom: parsed?.custom === true,
       customUrl: typeof parsed?.customUrl === 'string' ? parsed.customUrl : null,
       customTitle: typeof parsed?.customTitle === 'string' ? parsed.customTitle : null,
+      customHls: parsed?.customHls === true,
+      customDrive: parsed?.customDrive === true,
+      customFile: parsed?.customFile === true,
+      hlsUrl: typeof parsed?.hlsUrl === 'string' ? parsed.hlsUrl : null,
+      hlsTitle: typeof parsed?.hlsTitle === 'string' ? parsed.hlsTitle : null,
+      driveUrl: typeof parsed?.driveUrl === 'string' ? parsed.driveUrl : null,
+      driveTitle: typeof parsed?.driveTitle === 'string' ? parsed.driveTitle : null,
+      fileUrl: typeof parsed?.fileUrl === 'string' ? parsed.fileUrl : null,
+      fileTitle: typeof parsed?.fileTitle === 'string' ? parsed.fileTitle : null,
     };
   } catch {
-    return { sync: true, bot: true, youtube: false, shorts: false, youtubeVideoId: null, youtubeTitle: null, custom: false, customUrl: null, customTitle: null };
+    return { sync: true, bot: true, youtube: false, shorts: false, youtubeVideoId: null, youtubeTitle: null, custom: false, customUrl: null, customTitle: null, customHls: false, customDrive: false, customFile: false, hlsUrl: null, hlsTitle: null, driveUrl: null, driveTitle: null, fileUrl: null, fileTitle: null };
   }
 }
 
@@ -1987,7 +1996,7 @@ app.patch('/api/rooms/:id', requireAuth, rateLimit({ windowMs: 60_000, max: 30 }
   if (req.body?.settings !== undefined) {
     const settingsPatch = req.body.settings || {};
     const isHostUser = isHostOfRoom(existing, req.user.id);
-    const hostOnlyPresent = ['sync', 'bot', 'youtube', 'shorts', 'custom'].some((key) => settingsPatch[key] !== undefined);
+    const hostOnlyPresent = ['sync', 'bot', 'youtube', 'shorts', 'custom', 'customHls', 'customDrive', 'customFile'].some((key) => settingsPatch[key] !== undefined);
     if (!isHostUser && hostOnlyPresent) {
       return res.status(403).json({ error: 'Only the host can change group settings.' });
     }
@@ -1997,6 +2006,59 @@ app.patch('/api/rooms/:id', requireAuth, rateLimit({ windowMs: 60_000, max: 30 }
     if (typeof settingsPatch.youtube === 'boolean') merged.youtube = settingsPatch.youtube;
     if (typeof settingsPatch.shorts === 'boolean') merged.shorts = settingsPatch.shorts;
     if (typeof settingsPatch.custom === 'boolean') merged.custom = settingsPatch.custom;
+    if (typeof settingsPatch.customHls === 'boolean') merged.customHls = settingsPatch.customHls;
+    if (typeof settingsPatch.customDrive === 'boolean') merged.customDrive = settingsPatch.customDrive;
+    if (typeof settingsPatch.customFile === 'boolean') merged.customFile = settingsPatch.customFile;
+    // At most one custom panel is active at a time.
+    if (settingsPatch.customHls === true) { merged.customDrive = false; merged.customFile = false; }
+    if (settingsPatch.customDrive === true) { merged.customHls = false; merged.customFile = false; }
+    if (settingsPatch.customFile === true) { merged.customHls = false; merged.customDrive = false; }
+    if (typeof settingsPatch.hlsUrl === 'string') {
+      const rawHls = settingsPatch.hlsUrl.trim();
+      if (!rawHls) {
+        merged.hlsUrl = null;
+        merged.hlsTitle = null;
+      } else {
+        const normalizedHls = normalizeCustomUrl(rawHls);
+        if (!normalizedHls || !/\.m3u8(?:\?|#|$)/i.test(normalizedHls)) {
+          return res.status(400).json({ error: 'Paste an .m3u8 HLS link.' });
+        }
+        merged.hlsUrl = normalizedHls;
+        merged.hlsTitle = typeof settingsPatch.hlsTitle === 'string' && settingsPatch.hlsTitle.trim()
+          ? settingsPatch.hlsTitle.trim().slice(0, 200)
+          : titleFromCustomUrl(normalizedHls);
+      }
+    }
+    if (typeof settingsPatch.driveUrl === 'string') {
+      const rawDrive = settingsPatch.driveUrl.trim();
+      if (!rawDrive) {
+        merged.driveUrl = null;
+        merged.driveTitle = null;
+      } else {
+        const normalizedDrive = normalizeCustomUrl(rawDrive);
+        if (!normalizedDrive || !normalizedDrive.includes('drive.usercontent.google.com')) {
+          return res.status(400).json({ error: 'Paste a Google Drive share link.' });
+        }
+        merged.driveUrl = normalizedDrive;
+        merged.driveTitle = typeof settingsPatch.driveTitle === 'string' && settingsPatch.driveTitle.trim()
+          ? settingsPatch.driveTitle.trim().slice(0, 200)
+          : 'Google Drive video';
+      }
+    }
+    if (typeof settingsPatch.fileUrl === 'string') {
+      const rawFile = settingsPatch.fileUrl.trim();
+      if (!rawFile) {
+        merged.fileUrl = null;
+        merged.fileTitle = null;
+      } else {
+        const normalizedFile = normalizeCustomUrl(rawFile);
+        if (!normalizedFile) return res.status(400).json({ error: 'Paste a valid http(s) file link.' });
+        merged.fileUrl = normalizedFile;
+        merged.fileTitle = typeof settingsPatch.fileTitle === 'string' && settingsPatch.fileTitle.trim()
+          ? settingsPatch.fileTitle.trim().slice(0, 200)
+          : titleFromCustomUrl(normalizedFile);
+      }
+    }
     if (typeof settingsPatch.customUrl === 'string') {
       const rawUrl = settingsPatch.customUrl.trim();
       if (!rawUrl) {

@@ -398,7 +398,7 @@ export function WatchTogetherView() {
   const [ytResults, setYtResults] = useState<YoutubeSearchResult[]>([]);
   const [ytSearching, setYtSearching] = useState(false);
   const [ytError, setYtError] = useState('');
-  const [customUrlInput, setCustomUrlInput] = useState('');
+  const [customInputs, setCustomInputs] = useState<Record<'hls' | 'drive' | 'file', string>>({ hls: '', drive: '', file: '' });
   const [customError, setCustomError] = useState('');
   const [customBusy, setCustomBusy] = useState(false);
   const [ytSuggestions, setYtSuggestions] = useState<string[]>([]);
@@ -466,7 +466,28 @@ export function WatchTogetherView() {
   const botEnabled = activeRoom?.settings?.bot !== false;
   const youtubeMode = activeRoom?.settings?.youtube === true;
   const shortsMode = activeRoom?.settings?.shorts === true;
-  const customMode = activeRoom?.settings?.custom === true;
+  const customKind: 'hls' | 'drive' | 'file' | null = activeRoom?.settings?.customHls
+    ? 'hls'
+    : activeRoom?.settings?.customDrive
+      ? 'drive'
+      : activeRoom?.settings?.customFile || activeRoom?.settings?.custom
+        ? 'file'
+        : null;
+  const customMode = customKind !== null;
+  const activeCustomUrl = customKind === 'hls'
+    ? activeRoom?.settings?.hlsUrl
+    : customKind === 'drive'
+      ? activeRoom?.settings?.driveUrl
+      : customKind === 'file'
+        ? (activeRoom?.settings?.fileUrl || activeRoom?.settings?.customUrl)
+        : null;
+  const activeCustomTitle = customKind === 'hls'
+    ? activeRoom?.settings?.hlsTitle
+    : customKind === 'drive'
+      ? activeRoom?.settings?.driveTitle
+      : customKind === 'file'
+        ? (activeRoom?.settings?.fileTitle || activeRoom?.settings?.customTitle)
+        : null;
 
   // Buffer-free sync: small drift is corrected with a temporary rate
   // nudge (no seek); hard seeks only for discrete host seeks and large
@@ -593,12 +614,19 @@ export function WatchTogetherView() {
     }
   };
 
-  const toggleGroupCustom = async (enabled: boolean) => {
+  const toggleGroupCustomKind = async (kind: 'hls' | 'drive' | 'file', enabled: boolean) => {
     if (!activeRoom) return;
     try {
       const res = await apiRequest<{ room: WatchTogetherRoom }>(`/api/rooms/${activeRoom.id}`, {
         method: 'PATCH',
-        body: JSON.stringify({ settings: { custom: enabled } }),
+        body: JSON.stringify({
+          settings: {
+            customHls: kind === 'hls' && enabled,
+            customDrive: kind === 'drive' && enabled,
+            customFile: kind === 'file' && enabled,
+            custom: false,
+          },
+        }),
       });
       setActiveRoom(res.room);
       setRooms((prev) => prev.map((r) => (r.id === res.room.id ? res.room : r)));
@@ -607,10 +635,10 @@ export function WatchTogetherView() {
     }
   };
 
-  const handleCustomLinkSubmit = async (event: React.FormEvent) => {
+  const handleCustomLinkSubmit = async (event: React.FormEvent, kind: 'hls' | 'drive' | 'file') => {
     event.preventDefault();
     if (!activeRoom || customBusy) return;
-    const value = customUrlInput.trim();
+    const value = customInputs[kind].trim();
     if (!value) return;
     try {
       const parsed = new URL(value);
@@ -622,13 +650,14 @@ export function WatchTogetherView() {
     setCustomBusy(true);
     setCustomError('');
     try {
+      const field = kind === 'hls' ? 'hlsUrl' : kind === 'drive' ? 'driveUrl' : 'fileUrl';
       const res = await apiRequest<{ room: WatchTogetherRoom }>(`/api/rooms/${activeRoom.id}`, {
         method: 'PATCH',
-        body: JSON.stringify({ settings: { customUrl: value } }),
+        body: JSON.stringify({ settings: { [field]: value } }),
       });
       setActiveRoom(res.room);
       setRooms((prev) => prev.map((r) => (r.id === res.room.id ? res.room : r)));
-      setCustomUrlInput('');
+      setCustomInputs((prev) => ({ ...prev, [kind]: '' }));
       addToast('Link set for the room.', 'success');
     } catch (err) {
       setCustomError(err instanceof Error ? err.message : 'Could not use that link.');
@@ -1538,10 +1567,10 @@ export function WatchTogetherView() {
                   )}
                   <div className={`wt-player-frame ${youtubeMode && shortsMode && !customMode ? 'wt-player-frame--shorts' : ''}`}>
                     {customMode ? (
-                      activeRoom.settings?.customUrl ? (
-                        <CustomVideoPlayer key={activeRoom.settings.customUrl} url={activeRoom.settings.customUrl} roomId={activeRoom.id} />
+                      activeCustomUrl ? (
+                        <CustomVideoPlayer key={activeCustomUrl} url={activeCustomUrl} roomId={activeRoom.id} />
                       ) : (
-                        <div className="wt-youtube__empty">Paste a video link below to play it in the room.</div>
+                        <div className="wt-youtube__empty">{customKind === 'hls' ? 'Paste an HLS link below to play it in the room.' : customKind === 'drive' ? 'Paste a Google Drive link below to play it in the room.' : 'Paste a direct file link below to play it in the room.'}</div>
                       )
                     ) : youtubeMode && shortsMode ? (
                       <div className="wt-shorts">
@@ -1683,26 +1712,27 @@ export function WatchTogetherView() {
                   </section>
                 )}
 
-                {customMode && (
-                  <section className="wt-custom" aria-label="Custom link">
-                    <form className="wt-custom__form" onSubmit={handleCustomLinkSubmit}>
+                {customMode && customKind && (
+                  <section className="wt-custom" aria-label={customKind === 'hls' ? 'HLS link' : customKind === 'drive' ? 'Google Drive link' : 'Direct file link'}>
+                    <p className="wt-custom__label">{customKind === 'hls' ? 'HLS link' : customKind === 'drive' ? 'Google Drive link' : 'Direct file link'}</p>
+                    <form className="wt-custom__form" onSubmit={(e) => void handleCustomLinkSubmit(e, customKind)}>
                       <input
                         type="text"
                         className="wt-input"
-                        placeholder="Paste a video link — direct file, HLS, Google Drive…"
-                        value={customUrlInput}
-                        onChange={(e) => setCustomUrlInput(e.target.value)}
-                        aria-label="Custom video link"
+                        placeholder={customKind === 'hls' ? 'Paste an .m3u8 HLS link…' : customKind === 'drive' ? 'Paste a Google Drive share link…' : 'Paste a direct video file link (mp4, webm…)'}
+                        value={customInputs[customKind]}
+                        onChange={(e) => setCustomInputs((prev) => ({ ...prev, [customKind]: e.target.value }))}
+                        aria-label={customKind === 'hls' ? 'HLS stream link' : customKind === 'drive' ? 'Google Drive link' : 'Direct file link'}
                         autoComplete="off"
                         maxLength={2048}
                       />
-                      <Button type="submit" size="sm" variant="primary" disabled={customBusy || !customUrlInput.trim()}>{customBusy ? 'Setting…' : 'Play link'}</Button>
+                      <Button type="submit" size="sm" variant="primary" disabled={customBusy || !customInputs[customKind].trim()}>{customBusy ? 'Setting…' : 'Play link'}</Button>
                     </form>
                     {customError && <p className="wt-custom__error" role="alert">{customError}</p>}
-                    {activeRoom.settings?.customUrl && (
-                      <p className="wt-custom__now">Now: {activeRoom.settings?.customTitle || 'Custom video'}</p>
+                    {activeCustomUrl && (
+                      <p className="wt-custom__now">Now: {activeCustomTitle || 'Custom video'}</p>
                     )}
-                    <p className="wt-custom__hint">Direct video/HLS links and Google Drive / Dropbox share links play for everyone, each on their own screen — chat while you watch.</p>
+                    <p className="wt-custom__hint">{customKind === 'hls' ? 'HLS streams play for everyone through our proxy — chat while you watch.' : customKind === 'drive' ? 'The file must be shared “anyone with the link”. Plays for everyone, each on their own screen.' : 'Direct files play for everyone through our proxy — chat while you watch.'}</p>
                   </section>
                 )}
 
@@ -2038,15 +2068,43 @@ export function WatchTogetherView() {
                       </button>
                     </div>
                     <div className="wt-group-setting wt-group-setting--row">
-                      <p>Custom link mode</p>
+                      <p>HLS link mode</p>
                       <button
                         type="button"
                         role="switch"
-                        aria-checked={customMode}
-                        aria-label="Custom link mode"
+                        aria-checked={customKind === 'hls'}
+                        aria-label="HLS link mode"
                         disabled={!isHost}
-                        className={`wt-group-switch ${customMode ? 'is-on' : ''}`}
-                        onClick={() => void toggleGroupCustom(!customMode)}
+                        className={`wt-group-switch ${customKind === 'hls' ? 'is-on' : ''}`}
+                        onClick={() => void toggleGroupCustomKind('hls', customKind !== 'hls')}
+                      >
+                        <span />
+                      </button>
+                    </div>
+                    <div className="wt-group-setting wt-group-setting--row">
+                      <p>Drive link mode</p>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={customKind === 'drive'}
+                        aria-label="Drive link mode"
+                        disabled={!isHost}
+                        className={`wt-group-switch ${customKind === 'drive' ? 'is-on' : ''}`}
+                        onClick={() => void toggleGroupCustomKind('drive', customKind !== 'drive')}
+                      >
+                        <span />
+                      </button>
+                    </div>
+                    <div className="wt-group-setting wt-group-setting--row">
+                      <p>Direct file mode</p>
+                      <button
+                        type="button"
+                        role="switch"
+                        aria-checked={customKind === 'file'}
+                        aria-label="Direct file mode"
+                        disabled={!isHost}
+                        className={`wt-group-switch ${customKind === 'file' ? 'is-on' : ''}`}
+                        onClick={() => void toggleGroupCustomKind('file', customKind !== 'file')}
                       >
                         <span />
                       </button>

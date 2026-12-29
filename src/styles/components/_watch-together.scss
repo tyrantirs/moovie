@@ -1666,6 +1666,12 @@
 .wt-custom {
   margin-top: var(--s-3);
 
+  &__label {
+    color: var(--bone-100);
+    font: 600 var(--fs-sm) var(--font-ui);
+    margin-bottom: var(--s-2);
+  }
+
   &__form {
     display: flex;
     gap: var(--s-2);
