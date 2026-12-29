@@ -241,6 +241,14 @@ export type AnimeSource = 'tmdb' | 'anilist';
 export interface WatchTogetherSettings {
   syncEnabled: boolean;
   toleranceSec: number;
+  /** New rooms you host start private instead of public. */
+  defaultPrivate: boolean;
+  /** New rooms you host start with sync playback on. */
+  defaultSync: boolean;
+  /** New rooms you host start with the @bot assistant enabled. */
+  defaultBot: boolean;
+  /** New rooms you host start in YouTube mode. */
+  defaultYoutube: boolean;
 }
 
 export interface AppSettings {
@@ -265,6 +273,10 @@ export const DEFAULT_SETTINGS: AppSettings = {
   watchTogether: {
     syncEnabled: true,
     toleranceSec: 1.5,
+    defaultPrivate: false,
+    defaultSync: true,
+    defaultBot: true,
+    defaultYoutube: false,
   },
   playback: {
     lowDataMode: false,
@@ -338,6 +350,10 @@ export function loadSettings(): AppSettings {
       toleranceSec: [0.5, 1.5, 3].includes(saved.watchTogether?.toleranceSec ?? 1.5)
         ? (saved.watchTogether!.toleranceSec as number)
         : 1.5,
+      defaultPrivate: saved.watchTogether?.defaultPrivate === true,
+      defaultSync: saved.watchTogether?.defaultSync !== false,
+      defaultBot: saved.watchTogether?.defaultBot !== false,
+      defaultYoutube: saved.watchTogether?.defaultYoutube === true,
     },
   };
 }

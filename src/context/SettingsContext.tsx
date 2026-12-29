@@ -54,6 +54,10 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
           watchTogether: {
             syncEnabled: res.settings.watchTogether?.syncEnabled !== false,
             toleranceSec: [0.5, 1.5, 3].includes(res.settings.watchTogether?.toleranceSec ?? 1.5) ? (res.settings.watchTogether!.toleranceSec as number) : 1.5,
+            defaultPrivate: res.settings.watchTogether?.defaultPrivate === true,
+            defaultSync: res.settings.watchTogether?.defaultSync !== false,
+            defaultBot: res.settings.watchTogether?.defaultBot !== false,
+            defaultYoutube: res.settings.watchTogether?.defaultYoutube === true,
           },
         };
         setSettings(merged);

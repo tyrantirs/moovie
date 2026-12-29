@@ -450,7 +450,15 @@ export function WatchTogetherView() {
 
   const displayName = user?.name || 'Guest';
 
-  const { settings, updateSettings } = useSettings();
+  const { settings, ready: settingsReady, updateSettings } = useSettings();
+  const defaultVisibilityAppliedRef = useRef(false);
+  useEffect(() => {
+    if (settingsReady && !defaultVisibilityAppliedRef.current) {
+      defaultVisibilityAppliedRef.current = true;
+      setIsPartyPublic(!settings.watchTogether.defaultPrivate);
+    }
+  }, [settingsReady, settings.watchTogether.defaultPrivate]);
+
   useEffect(() => { activeRoomRef.current = activeRoom; }, [activeRoom]);
   useEffect(() => { userIdRef.current = user?.id; userNameRef.current = user?.name || 'Guest'; }, [user?.id, user?.name]);
   useEffect(() => {
@@ -1336,6 +1344,11 @@ export function WatchTogetherView() {
           title: `${item.title} screening`,
           hostName: displayName,
           isPublic: isPartyPublic,
+          settings: {
+            sync: settings.watchTogether.defaultSync,
+            bot: settings.watchTogether.defaultBot,
+            youtube: settings.watchTogether.defaultYoutube,
+          },
           mediaType: item.type,
           mediaId: String(item.id),
           mediaTitle: item.title,

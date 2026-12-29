@@ -2155,13 +2155,18 @@ app.post('/api/rooms', requireAuth, rateLimit({ windowMs: 60_000, max: 10 }), (r
   const backdropPath = req.body?.backdropPath ? String(req.body.backdropPath) : null;
   const season = Math.max(1, Number(req.body?.season || 1));
   const episode = Math.max(1, Number(req.body?.episode || 1));
+  const initialSettings = JSON.stringify({
+    sync: req.body?.settings?.sync !== false,
+    bot: req.body?.settings?.bot !== false,
+    youtube: req.body?.settings?.youtube === true,
+  });
 
   db.prepare(`
     INSERT INTO wt_rooms (
       id, title, host_name, is_public, media_type, media_id, media_title,
       poster_path, backdrop_path, season, episode, server_index, playback_state,
-      updated_at, created_at, host_user_id
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'playing', ?, ?, ?)
+      settings, updated_at, created_at, host_user_id
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'playing', ?, ?, ?, ?)
   `).run(
     id,
     title,
@@ -2174,6 +2179,7 @@ app.post('/api/rooms', requireAuth, rateLimit({ windowMs: 60_000, max: 10 }), (r
     backdropPath,
     season,
     episode,
+    initialSettings,
     now,
     now,
     user?.id || null

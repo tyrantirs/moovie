@@ -14,12 +14,13 @@ import {
   type PlayerControlId,
 } from '@/lib/settings';
 
-type SettingsTab = 'account' | 'appearance' | 'playback' | 'subtitles' | 'experimental' | 'about';
+type SettingsTab = 'account' | 'appearance' | 'playback' | 'watchtogether' | 'subtitles' | 'experimental' | 'about';
 
 const TAB_ITEMS: Array<{ id: SettingsTab; label: string }> = [
   { id: 'account', label: 'Account' },
   { id: 'appearance', label: 'Appearance' },
   { id: 'playback', label: 'Playback' },
+  { id: 'watchtogether', label: 'Watch Together' },
   { id: 'subtitles', label: 'Subtitles' },
   { id: 'experimental', label: 'Experimental' },
   { id: 'about', label: 'About' },
@@ -119,6 +120,7 @@ export function SettingsView() {
   const { addToast } = useToast();
 
   const [activeTab, setActiveTab] = useState<SettingsTab>('appearance');
+  const [torboxKeyInput, setTorboxKeyInput] = useState(() => (typeof window !== 'undefined' ? window.localStorage.getItem('lm:torbox:key') || '' : ''));
 
   // Account login state
   const [loginUsername, setLoginUsername] = useState('');
@@ -587,6 +589,38 @@ export function SettingsView() {
 
             <div className="settings-section">
               <div className="settings-section__head">
+                <h2>Anime catalogue</h2>
+                <p>Choose the data source for the Anime section.</p>
+              </div>
+              <div className="settings-list">
+                <div className="settings-row">
+                  <div className="settings-row__info">
+                    <h3>Anime source</h3>
+                  </div>
+                  <select
+                    className="settings-select"
+                    value={settings.animeSource}
+                    onChange={(e) =>
+                      updateSettings((prev) => ({
+                        ...prev,
+                        animeSource: e.target.value as typeof prev.animeSource,
+                      }))
+                    }
+                    aria-label="Anime catalogue source"
+                  >
+                    <option value="tmdb">TMDB</option>
+                    <option value="anilist">AniList (default)</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+            </>
+          )}
+
+          {activeTab === 'watchtogether' && (
+            <>
+            <div className="settings-section">
+              <div className="settings-section__head">
                 <h2>Watch Together</h2>
                 <p>Room playback sync and drift tolerance, applied in watch parties.</p>
               </div>
@@ -628,28 +662,104 @@ export function SettingsView() {
 
             <div className="settings-section">
               <div className="settings-section__head">
-                <h2>Anime catalogue</h2>
-                <p>Choose the data source for the Anime section.</p>
+                <h2>Hosting defaults</h2>
+                <p>Applied when you start a new room. Existing rooms keep their own settings.</p>
               </div>
               <div className="settings-list">
                 <div className="settings-row">
                   <div className="settings-row__info">
-                    <h3>Anime source</h3>
+                    <h3>Default visibility</h3>
+                    <p>Public rooms show in the lobby; private rooms are invite-only.</p>
                   </div>
                   <select
                     className="settings-select"
-                    value={settings.animeSource}
+                    value={settings.watchTogether.defaultPrivate ? 'private' : 'public'}
                     onChange={(e) =>
                       updateSettings((prev) => ({
                         ...prev,
-                        animeSource: e.target.value as typeof prev.animeSource,
+                        watchTogether: { ...prev.watchTogether, defaultPrivate: e.target.value === 'private' },
                       }))
                     }
-                    aria-label="Anime catalogue source"
+                    aria-label="Default room visibility"
                   >
-                    <option value="tmdb">TMDB</option>
-                    <option value="anilist">AniList (default)</option>
+                    <option value="public">Public</option>
+                    <option value="private">Private</option>
                   </select>
+                </div>
+                <ToggleRow
+                  title="Sync playback by default"
+                  description="Host play, pause and seek apply to everyone in rooms you start."
+                  checked={settings.watchTogether.defaultSync}
+                  onChange={(v) =>
+                    updateSettings((prev) => ({
+                      ...prev,
+                      watchTogether: { ...prev.watchTogether, defaultSync: v },
+                    }))
+                  }
+                />
+                <ToggleRow
+                  title="Bot (@bot) by default"
+                  description="The assistant answers @bot questions in rooms you start."
+                  checked={settings.watchTogether.defaultBot}
+                  onChange={(v) =>
+                    updateSettings((prev) => ({
+                      ...prev,
+                      watchTogether: { ...prev.watchTogether, defaultBot: v },
+                    }))
+                  }
+                />
+                <ToggleRow
+                  title="YouTube mode by default"
+                  description="Rooms you start open in YouTube mode (search + shared video)."
+                  checked={settings.watchTogether.defaultYoutube}
+                  onChange={(v) =>
+                    updateSettings((prev) => ({
+                      ...prev,
+                      watchTogether: { ...prev.watchTogether, defaultYoutube: v },
+                    }))
+                  }
+                />
+              </div>
+            </div>
+
+            <div className="settings-section">
+              <div className="settings-section__head">
+                <h2>TorBox</h2>
+                <p>Your key stays in this browser and is only sent when you resolve a TorBox link in a room.</p>
+              </div>
+              <div className="settings-list">
+                <div className="settings-row">
+                  <div className="settings-row__info">
+                    <h3>TorBox API key</h3>
+                    <p>Used by the TorBox panel in Watch Together rooms.</p>
+                  </div>
+                  <input
+                    type="password"
+                    className="settings-select"
+                    style={{ minWidth: 280 }}
+                    value={torboxKeyInput}
+                    onChange={(e) => {
+                      setTorboxKeyInput(e.target.value);
+                      try {
+                        const value = e.target.value.trim();
+                        if (value) window.localStorage.setItem('lm:torbox:key', value);
+                        else window.localStorage.removeItem('lm:torbox:key');
+                      } catch {
+                        // storage unavailable — key stays in memory only
+                      }
+                    }}
+                    placeholder="Paste TorBox API key"
+                    aria-label="TorBox API key"
+                    autoComplete="off"
+                    spellCheck={false}
+                  />
+                </div>
+                <div className="settings-row">
+                  <div className="settings-row__info">
+                    <h3>Open rooms</h3>
+                    <p>Start or join a Watch Together room.</p>
+                  </div>
+                  <Button variant="outline" size="sm" to="/watch-together">Watch Together</Button>
                 </div>
               </div>
             </div>
