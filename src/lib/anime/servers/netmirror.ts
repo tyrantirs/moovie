@@ -195,7 +195,14 @@ export async function resolveNetMirror(
       }
     }
   }
-  const audioOptions = audioByLabel.size > 1 ? [...audioByLabel.values()] : undefined;
+  // Canonical order (Original first, then alphabetical) so the pill
+  // list never reshuffles when the selected variant changes.
+  const orderedOptions = [...audioByLabel.values()].sort((a, b) => {
+    const aOriginal = a.label.toLowerCase() === 'original' ? 0 : 1;
+    const bOriginal = b.label.toLowerCase() === 'original' ? 0 : 1;
+    return aOriginal - bOriginal || a.label.localeCompare(b.label);
+  });
+  const audioOptions = orderedOptions.length > 1 ? orderedOptions : undefined;
   if (!freshCachedOptions && optionsCacheKey !== ':movie' && optionsCacheKey !== ':tv') {
     if (audioOptionsCache.size > 200) audioOptionsCache.clear();
     audioOptionsCache.set(optionsCacheKey, { at: Date.now(), options: audioOptions || [] });
