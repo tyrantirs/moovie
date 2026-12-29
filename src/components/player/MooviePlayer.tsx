@@ -2218,7 +2218,7 @@ export function MooviePlayer({
                       void loadAnimeServer('zekrom', animeAudio, option.variantId);
                     }}
                   >
-                    {`${index + 1}. `}{option.label}
+                    {`${index + 1}. `}{option.label}(Z)
                   </button>
                 ))}
                 {kyuremPillOptions.map((option, index) => (
@@ -2233,7 +2233,7 @@ export function MooviePlayer({
                       void loadAnimeServer('kyurem', animeAudio, option.variantId);
                     }}
                   >
-                    {`${zekromPillOptions.length + index + 1}. `}{option.label}
+                    {`${zekromPillOptions.length + index + 1}. `}{option.label}(K)
                   </button>
                 ))}
                 {showReshiramPill && (
@@ -2244,7 +2244,7 @@ export function MooviePlayer({
                     title="Russian audio via Reshiram"
                     onClick={() => void loadAnimeServer('reshiram')}
                   >
-                    {`${audioVersionCount}. `}Russian
+                    {`${audioVersionCount}. `}Russian(R)
                   </button>
                 )}
               </div>
