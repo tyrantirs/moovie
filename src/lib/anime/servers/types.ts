@@ -8,7 +8,7 @@ export interface AnimeResolveInput {
   episode: number;
   absoluteEpisode: number;
   audio: 'sub' | 'dub';
-  /** Explicit catalogue variant id (NetMirror language editions). */
+  /** Explicit catalogue variant id (language editions). */
   variantId?: string;
 }
 
@@ -31,7 +31,7 @@ export interface AnimeResolveResult {
   audioType: 'sub' | 'dub';
   /** Base64 32-byte repeating XOR key for obfuscated playlists (Palkia). */
   xorPlaylistKey?: string;
-  /** Selectable audio-language variants (NetMirror multi-audio catalogue). */
+  /** Selectable audio-language variants (multi-audio catalogue). */
   audioOptions?: Array<{ label: string; variantId: string }>;
   audioVariantId?: string;
   audioLanguage?: string;

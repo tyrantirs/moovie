@@ -43,7 +43,7 @@ const PAGE_SIZE = 20;
 
 // Room serverIndex map: 0 Arceus, 1 Giratina, 2 Vidgold, 3 Vidrift,
 // 4 VidMario (embeds), 5 Rayquaza, 6 Dialga, 7 Palkia (anime direct),
-// 8 Zekrom (NetMirror direct).
+// 8 Zekrom (direct).
 const DIRECT_SERVER_INDEX: Record<DirectPlayerServer, number> = {
   arceus: 0,
   giratina: 1,

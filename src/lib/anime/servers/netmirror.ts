@@ -3,7 +3,7 @@ import type { AnimeResolveInput, AnimeResolveResult } from './types';
 import { ANIME_UA } from './types';
 import type { AnimeMapping } from '@/lib/anime/mapping';
 
-// Zekrom (NetMirror): catalogue/search via their public JSON APIs
+// Zekrom: catalogue/search via public JSON APIs
 // (api2.imdb4.shop search, api2.imdb3.shop detail), playback via the
 // signed .php resolver pages. The page signing is HMAC-SHA256 over
 // `${tmId}:${ts}` with the secret embedded in their public bundle and
@@ -125,7 +125,7 @@ export async function resolveNetMirror(
     .filter((item): item is AnyRecord => Boolean(item && String(item.id || '').trim()));
   const typed = results.filter((item) => String(item.media_type || wantedType) === wantedType);
   const pool = typed.length ? typed : results;
-  if (!pool.length) throw new Error('NetMirror has no match for this title.');
+  if (!pool.length) throw new Error('No match for this title on this server.');
 
   // 2) Pick the entry: verify by TMDB id via detail when possible.
   const tmdbId = /^\d+$/.test(input.tmdbId) ? input.tmdbId : '';
@@ -159,7 +159,7 @@ export async function resolveNetMirror(
     const first = exactFirst[0] || pool[0];
     detail = await fetchDetail(wantedType, String(first.id), signal);
   }
-  if (!detail) throw new Error('NetMirror title not found.');
+  if (!detail) throw new Error('Title not found on this server.');
 
   // Multi-audio catalogue: other entries for the same TMDB title are
   // language editions ([Hindi], [Telugu], … or the untagged original).
@@ -250,5 +250,5 @@ export async function resolveNetMirror(
       // try next resolver host
     }
   }
-  throw new Error('NetMirror stream not found for this title.');
+  throw new Error('No stream found for this title on this server.');
 }

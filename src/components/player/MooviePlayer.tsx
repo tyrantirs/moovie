@@ -412,6 +412,8 @@ export function MooviePlayer({
   const [activeServer, setActiveServer] = useState<'arceus' | 'giratina' | 'rayquaza' | 'dialga' | 'palkia' | 'zekrom'>('arceus');
   const [animeAudio, setAnimeAudio] = useState<'sub' | 'dub'>('sub');
   const [zekromVariantId, setZekromVariantId] = useState<string | null>(null);
+  const [zekromAudioOptions, setZekromAudioOptions] = useState<Array<{ label: string; variantId: string }> | null>(null);
+  const zekromOptionsFetchRef = useRef<string | null>(null);
   const explicitPickRef = useRef(false);
   const animeAudioInitRef = useRef(false);
   useEffect(() => {
@@ -420,6 +422,39 @@ export function MooviePlayer({
       setAnimeAudio(settings.animeDefaultAudio === 'dub' ? 'dub' : 'sub');
     }
   }, [settingsReady, settings.animeDefaultAudio]);
+
+  // Zekrom audio variants reset per title.
+  useEffect(() => {
+    setZekromAudioOptions(null);
+    zekromOptionsFetchRef.current = null;
+  }, [mediaId, mediaType, season, episode]);
+
+  // Populate Zekrom audio variants whenever the Audio menu opens,
+  // whatever direct server is currently playing.
+  useEffect(() => {
+    if (settingsView !== 'audio' || activeServer === 'zekrom') return;
+    const cacheKey = `${mediaId}:${mediaType}:${season}:${episode}`;
+    if (zekromOptionsFetchRef.current === cacheKey) return;
+    zekromOptionsFetchRef.current = cacheKey;
+    let cancelled = false;
+    const absoluteEpisode =
+      seasons.filter((s) => s.season_number > 0 && s.season_number < season).reduce((sum, s) => sum + (s.episode_count || 0), 0) + episode;
+    void fetchAnimeStream('zekrom', {
+      tmdbId: mediaId,
+      title,
+      type: mediaType,
+      season,
+      episode,
+      absoluteEpisode,
+      audio: animeAudio,
+      ...(zekromVariantId ? { variantId: zekromVariantId } : {}),
+    }).then(({ data }) => {
+      if (!cancelled && data?.audioOptions?.length) setZekromAudioOptions(data.audioOptions);
+    }).catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [settingsView, activeServer, mediaId, mediaType, season, episode, title, seasons, animeAudio, zekromVariantId]);
   const applyingRemoteRef = useRef(false);
   const lastSyncReportRef = useRef(0);
 
@@ -1790,6 +1825,8 @@ export function MooviePlayer({
     : castSessionActive
       ? 'Stop casting'
       : 'Cast / AirPlay';
+  const zekromDisplayOptions = activeServer === 'zekrom' ? streamInfo?.audioOptions : zekromAudioOptions;
+  const zekromActiveVariantId = activeServer === 'zekrom' ? (streamInfo?.audioVariantId || zekromVariantId) : null;
 
   return (
     <div
@@ -2101,16 +2138,16 @@ export function MooviePlayer({
 
           {settingsView === 'audio' && <div className="moovie-player__popover-group">
             <span className="moovie-player__popover-label">Audio track</span>
-            {streamInfo?.audioOptions && streamInfo.audioOptions.length > 1 && (
+            {zekromDisplayOptions && zekromDisplayOptions.length > 1 && (
               <>
-                <span className="moovie-player__popover-label">Audio version (NetMirror)</span>
-                <div className="moovie-player__popover-pills" aria-label="NetMirror audio versions">
-                  {streamInfo.audioOptions.map((option) => (
+                <span className="moovie-player__popover-label">Audio version</span>
+                <div className="moovie-player__popover-pills" aria-label="Zekrom audio versions">
+                  {zekromDisplayOptions.map((option) => (
                     <button
                       key={option.variantId}
                       type="button"
-                      className={`moovie-player__pill ${(streamInfo.audioVariantId || zekromVariantId) === option.variantId ? 'is-active' : ''}`}
-                      aria-pressed={(streamInfo.audioVariantId || zekromVariantId) === option.variantId}
+                      className={`moovie-player__pill ${zekromActiveVariantId === option.variantId ? 'is-active' : ''}`}
+                      aria-pressed={zekromActiveVariantId === option.variantId}
                       onClick={() => {
                         setZekromVariantId(option.variantId);
                         void loadAnimeServer('zekrom', animeAudio, option.variantId);
