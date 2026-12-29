@@ -312,10 +312,10 @@ export async function fetchRayquazaStream(
   }
 }
 
-export type AnimeServerId = 'rayquaza' | 'dialga' | 'palkia';
+export type AnimeServerId = 'rayquaza' | 'dialga' | 'palkia' | 'zekrom';
 
 /**
- * Anime direct servers (Rayquaza=MegaPlay, Dialga=KAA, Palkia=ReAnime).
+ * Direct servers (Rayquaza=MegaPlay, Dialga=KAA, Palkia=ReAnime, Zekrom=NetMirror).
  * Resolved server-side via /api/anime/resolve; the returned streamUrl is
  * already proxied through /api/stream/proxy with provider headers attached.
  */

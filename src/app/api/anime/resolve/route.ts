@@ -6,9 +6,10 @@ import type { AnimeResolveInput, AnimeResolver } from '@/lib/anime/servers/types
 import { resolveMegaPlay } from '@/lib/anime/servers/megaplay';
 import { resolveKaa } from '@/lib/anime/servers/kaa';
 import { resolveReAnime } from '@/lib/anime/servers/reanime';
+import { resolveNetMirror } from '@/lib/anime/servers/netmirror';
 import { signProxyUrl } from '@/lib/anime/proxySign';
 
-// Anime direct servers (Pokemon-god names):
+// Direct servers (Pokemon-god names):
 //   rayquaza = MegaPlay (MAL page -> AES-decrypted sources)
 //   dialga   = KickAssAnime (krussdomi dual-audio master)
 //   palkia   = ReAnime/FlixCloud (WASM-unwrapped, XOR-obfuscated playlists)
@@ -21,6 +22,7 @@ const SERVERS: Record<string, { label: string; resolve: AnimeResolver; needsMapp
   rayquaza: { label: 'Rayquaza', resolve: (input, mapping, signal) => resolveMegaPlay(input, mapping, signal), needsMapping: true },
   dialga: { label: 'Dialga', resolve: (input, mapping, signal) => resolveKaa(input, mapping, signal), needsMapping: false },
   palkia: { label: 'Palkia', resolve: (input, mapping, signal) => resolveReAnime(input, mapping, signal), needsMapping: true },
+  zekrom: { label: 'Zekrom', resolve: (input, mapping, signal) => resolveNetMirror(input, mapping, signal), needsMapping: false },
 };
 
 export async function GET(request: NextRequest) {

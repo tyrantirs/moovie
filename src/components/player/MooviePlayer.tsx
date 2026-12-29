@@ -64,7 +64,7 @@ export interface MooviePlayerProps {
   mediaId: string | number;
   imdbId?: string;
   mediaType?: 'movie' | 'tv';
-  preferredServer?: 'arceus' | 'giratina' | 'rayquaza' | 'dialga' | 'palkia';
+  preferredServer?: 'arceus' | 'giratina' | 'rayquaza' | 'dialga' | 'palkia' | 'zekrom';
   isAnime?: boolean;
   season?: number;
   episode?: number;
@@ -409,7 +409,7 @@ export function MooviePlayer({
   const [controlsVisible, setControlsVisible] = useState(true);
   const [seekFeedback, setSeekFeedback] = useState<string | null>(null);
   const [videoError, setVideoError] = useState(false);
-  const [activeServer, setActiveServer] = useState<'arceus' | 'giratina' | 'rayquaza' | 'dialga' | 'palkia'>('arceus');
+  const [activeServer, setActiveServer] = useState<'arceus' | 'giratina' | 'rayquaza' | 'dialga' | 'palkia' | 'zekrom'>('arceus');
   const [animeAudio, setAnimeAudio] = useState<'sub' | 'dub'>('sub');
   const explicitPickRef = useRef(false);
   const animeAudioInitRef = useRef(false);
@@ -702,7 +702,7 @@ export function MooviePlayer({
     const resumeAt = getResumeTimestamp(mediaId, mediaType, season, episode);
 
     async function loadStream() {
-      if (preferredServer === 'rayquaza' || preferredServer === 'dialga' || preferredServer === 'palkia') {
+      if (preferredServer === 'rayquaza' || preferredServer === 'dialga' || preferredServer === 'palkia' || preferredServer === 'zekrom') {
         await loadAnimeServer(preferredServer);
         return;
       }
@@ -799,6 +799,11 @@ export function MooviePlayer({
         setSubtitleTracks(giratina.data.subtitles || []);
         setAssetBaseUrls(getStreamAssetBaseUrls(giratina.data.streamUrl, []));
         return;
+      }
+      {
+        const zekromOk = await tryLoadAnimeServer('zekrom', animeAudio);
+        if (cancelled) return;
+        if (zekromOk) return;
       }
       if (isAnime) {
         for (const server of ['rayquaza', 'dialga', 'palkia'] as const) {
@@ -2065,7 +2070,7 @@ export function MooviePlayer({
 
           {settingsView === 'main' && <>
             <nav className="moovie-player__settings-menu" aria-label="Player settings sections">
-              <button type="button" onClick={() => setSettingsView('server')}><span>Server</span><span>{({ arceus: 'Arceus', giratina: 'Giratina', rayquaza: 'Rayquaza', dialga: 'Dialga', palkia: 'Palkia' } as const)[activeServer]} <b>›</b></span></button>
+              <button type="button" onClick={() => setSettingsView('server')}><span>Server</span><span>{({ arceus: 'Arceus', giratina: 'Giratina', rayquaza: 'Rayquaza', dialga: 'Dialga', palkia: 'Palkia', zekrom: 'Zekrom' } as const)[activeServer]} <b>›</b></span></button>
               {qualityOptions.length > 0 && <button type="button" onClick={() => setSettingsView('quality')}><span>Quality</span><span>{activeQualityLabel || 'Auto'} <b>›</b></span></button>}
               <button type="button" onClick={() => setSettingsView('subtitles')}><span>Subtitles</span><span>{subtitlesOn ? (allSubtitleTracks.find((sub) => sub.url === activeSubUrl)?.label || 'On') : 'Off'} <b>›</b></span></button>
               <button type="button" onClick={() => setSettingsView('audio')}><span>Audio</span><span>{audioTrackOptions.find((track) => track.id === activeAudioTrack)?.label || streamInfo?.audioLanguage || 'Unknown'} <b>›</b></span></button>
@@ -2196,6 +2201,13 @@ export function MooviePlayer({
                   onClick={() => void loadAnimeServer('palkia')}
                 >
                   Palkia
+                </button>
+                <button
+                  type="button"
+                  className={`moovie-player__pill ${activeServer === 'zekrom' ? 'is-active' : ''}`}
+                  onClick={() => void loadAnimeServer('zekrom')}
+                >
+                  Zekrom
                 </button>
             </div>
             {(isAnime || activeServer === 'rayquaza' || activeServer === 'dialga' || activeServer === 'palkia') && (
