@@ -17,7 +17,7 @@ interface StreamFrameProps {
   mediaId: string | number;
   imdbId?: string;
   mediaType?: 'movie' | 'tv';
-  preferredServer?: 'arceus' | 'giratina' | 'rayquaza' | 'dialga' | 'palkia' | 'zekrom' | 'reshiram';
+  preferredServer?: 'arceus' | 'giratina' | 'rayquaza' | 'dialga' | 'palkia' | 'zekrom' | 'reshiram' | 'kyurem';
   isAnime?: boolean;
   season?: number;
   episode?: number;

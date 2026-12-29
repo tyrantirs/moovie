@@ -43,7 +43,7 @@ const PAGE_SIZE = 20;
 
 // Room serverIndex map: 0 Arceus, 1 Giratina, 2 Vidgold, 3 Vidrift,
 // 4 VidMario (embeds), 5 Rayquaza, 6 Dialga, 7 Palkia (anime direct),
-// 8 Zekrom, 9 Reshiram (direct).
+// 8 Zekrom, 9 Reshiram, 10 Kyurem (direct).
 const DIRECT_SERVER_INDEX: Record<DirectPlayerServer, number> = {
   arceus: 0,
   giratina: 1,
@@ -52,10 +52,11 @@ const DIRECT_SERVER_INDEX: Record<DirectPlayerServer, number> = {
   palkia: 7,
   zekrom: 8,
   reshiram: 9,
+  kyurem: 10,
 };
 const isEmbedServerIndex = (index: number) => index === 2 || index === 3 || index === 4;
 const directServerForIndex = (index: number): DirectPlayerServer =>
-  index === 1 ? 'giratina' : index === 5 ? 'rayquaza' : index === 6 ? 'dialga' : index === 7 ? 'palkia' : index === 8 ? 'zekrom' : index === 9 ? 'reshiram' : 'arceus';
+  index === 1 ? 'giratina' : index === 5 ? 'rayquaza' : index === 6 ? 'dialga' : index === 7 ? 'palkia' : index === 8 ? 'zekrom' : index === 9 ? 'reshiram' : index === 10 ? 'kyurem' : 'arceus';
 const embedProviderForIndex = (index: number): EmbedPlayerProvider =>
   index === 3 ? 'vidrift' : index === 4 ? 'vidmario' : 'vidgold';
 

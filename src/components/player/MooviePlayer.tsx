@@ -64,7 +64,7 @@ export interface MooviePlayerProps {
   mediaId: string | number;
   imdbId?: string;
   mediaType?: 'movie' | 'tv';
-  preferredServer?: 'arceus' | 'giratina' | 'rayquaza' | 'dialga' | 'palkia' | 'zekrom' | 'reshiram';
+  preferredServer?: 'arceus' | 'giratina' | 'rayquaza' | 'dialga' | 'palkia' | 'zekrom' | 'reshiram' | 'kyurem';
   isAnime?: boolean;
   season?: number;
   episode?: number;
@@ -409,9 +409,12 @@ export function MooviePlayer({
   const [controlsVisible, setControlsVisible] = useState(true);
   const [seekFeedback, setSeekFeedback] = useState<string | null>(null);
   const [videoError, setVideoError] = useState(false);
-  const [activeServer, setActiveServer] = useState<'arceus' | 'giratina' | 'rayquaza' | 'dialga' | 'palkia' | 'zekrom' | 'reshiram'>('arceus');
+  const [activeServer, setActiveServer] = useState<'arceus' | 'giratina' | 'rayquaza' | 'dialga' | 'palkia' | 'zekrom' | 'reshiram' | 'kyurem'>('arceus');
   const [animeAudio, setAnimeAudio] = useState<'sub' | 'dub'>('sub');
   const [zekromVariantId, setZekromVariantId] = useState<string | null>(null);
+  const [kyuremVariantId, setKyuremVariantId] = useState<string | null>(null);
+  const [kyuremAudioOptions, setKyuremAudioOptions] = useState<Array<{ label: string; variantId: string }> | null>(null);
+  const kyuremOptionsFetchRef = useRef<string | null>(null);
   const [zekromAudioOptions, setZekromAudioOptions] = useState<Array<{ label: string; variantId: string }> | null>(null);
   const zekromOptionsFetchRef = useRef<string | null>(null);
   const [reshiramAvailable, setReshiramAvailable] = useState(false);
@@ -431,6 +434,8 @@ export function MooviePlayer({
     zekromOptionsFetchRef.current = null;
     setReshiramAvailable(false);
     reshiramOptionsFetchRef.current = null;
+    setKyuremAudioOptions(null);
+    kyuremOptionsFetchRef.current = null;
   }, [mediaId, mediaType, season, episode]);
 
   // Populate Zekrom audio variants whenever the Audio menu opens,
@@ -452,6 +457,24 @@ export function MooviePlayer({
         audio: animeAudio,
       }).then(({ data }) => {
         if (data?.success && data.streamUrl) setReshiramAvailable(true);
+      }).catch(() => {});
+    }
+    if (activeServer !== 'kyurem' && kyuremOptionsFetchRef.current !== cacheKey) {
+      kyuremOptionsFetchRef.current = cacheKey;
+      const absoluteEpisodeForKyurem =
+        seasons.filter((s) => s.season_number > 0 && s.season_number < season).reduce((sum, s) => sum + (s.episode_count || 0), 0) + episode;
+      void fetchAnimeStream('kyurem', {
+        tmdbId: mediaId,
+        title,
+        type: mediaType,
+        season,
+        episode,
+        absoluteEpisode: absoluteEpisodeForKyurem,
+        audio: animeAudio,
+        ...(kyuremVariantId ? { variantId: kyuremVariantId } : {}),
+      }).then(({ data }) => {
+        if (data?.audioOptions?.length) setKyuremAudioOptions(data.audioOptions);
+        else if (data?.success) setKyuremAudioOptions(null);
       }).catch(() => {});
     }
     if (activeServer === 'zekrom') return;
@@ -759,7 +782,7 @@ export function MooviePlayer({
     const resumeAt = getResumeTimestamp(mediaId, mediaType, season, episode);
 
     async function loadStream() {
-      if (preferredServer === 'rayquaza' || preferredServer === 'dialga' || preferredServer === 'palkia' || preferredServer === 'zekrom' || preferredServer === 'reshiram') {
+      if (preferredServer === 'rayquaza' || preferredServer === 'dialga' || preferredServer === 'palkia' || preferredServer === 'zekrom' || preferredServer === 'reshiram' || preferredServer === 'kyurem') {
         await loadAnimeServer(preferredServer);
         return;
       }
@@ -864,6 +887,9 @@ export function MooviePlayer({
         const reshiramOk = await tryLoadAnimeServer('reshiram', animeAudio);
         if (cancelled) return;
         if (reshiramOk) return;
+        const kyuremOk = await tryLoadAnimeServer('kyurem', animeAudio, kyuremVariantId || undefined);
+        if (cancelled) return;
+        if (kyuremOk) return;
       }
       if (isAnime) {
         for (const server of ['rayquaza', 'dialga', 'palkia'] as const) {
@@ -1034,6 +1060,7 @@ export function MooviePlayer({
       if (data?.success && data.streamUrl) {
         setActiveServer(server);
         if (server === 'zekrom') setZekromVariantId(data.audioVariantId || variantId || null);
+        if (server === 'kyurem') setKyuremVariantId(data.audioVariantId || variantId || null);
         setStreamUrl(data.streamUrl);
         setIsBuffering(true);
         setQualityOptions([]);
@@ -1851,6 +1878,8 @@ export function MooviePlayer({
       : 'Cast / AirPlay';
   const zekromDisplayOptions = activeServer === 'zekrom' ? streamInfo?.audioOptions : zekromAudioOptions;
   const zekromActiveVariantId = activeServer === 'zekrom' ? (streamInfo?.audioVariantId || zekromVariantId) : null;
+  const kyuremDisplayOptions = activeServer === 'kyurem' ? streamInfo?.audioOptions : kyuremAudioOptions;
+  const kyuremActiveVariantId = activeServer === 'kyurem' ? (streamInfo?.audioVariantId || kyuremVariantId) : null;
 
   return (
     <div
@@ -2134,7 +2163,7 @@ export function MooviePlayer({
 
           {settingsView === 'main' && <>
             <nav className="moovie-player__settings-menu" aria-label="Player settings sections">
-              <button type="button" onClick={() => setSettingsView('server')}><span>Server</span><span>{({ arceus: 'Arceus', giratina: 'Giratina', rayquaza: 'Rayquaza', dialga: 'Dialga', palkia: 'Palkia', zekrom: 'Zekrom', reshiram: 'Reshiram' } as const)[activeServer]} <b>›</b></span></button>
+              <button type="button" onClick={() => setSettingsView('server')}><span>Server</span><span>{({ arceus: 'Arceus', giratina: 'Giratina', rayquaza: 'Rayquaza', dialga: 'Dialga', palkia: 'Palkia', zekrom: 'Zekrom', reshiram: 'Reshiram', kyurem: 'Kyurem' } as const)[activeServer]} <b>›</b></span></button>
               {qualityOptions.length > 0 && <button type="button" onClick={() => setSettingsView('quality')}><span>Quality</span><span>{activeQualityLabel || 'Auto'} <b>›</b></span></button>}
               <button type="button" onClick={() => setSettingsView('subtitles')}><span>Subtitles</span><span>{subtitlesOn ? (allSubtitleTracks.find((sub) => sub.url === activeSubUrl)?.label || 'On') : 'Off'} <b>›</b></span></button>
               <button type="button" onClick={() => setSettingsView('audio')}><span>Audio</span><span>{audioTrackOptions.find((track) => track.id === activeAudioTrack)?.label || streamInfo?.audioLanguage || 'Unknown'} <b>›</b></span></button>
@@ -2162,7 +2191,7 @@ export function MooviePlayer({
 
           {settingsView === 'audio' && <div className="moovie-player__popover-group">
             <span className="moovie-player__popover-label">Audio track</span>
-            {((zekromDisplayOptions && zekromDisplayOptions.length > 1) || (reshiramAvailable && activeServer !== 'reshiram')) && (
+            {((zekromDisplayOptions && zekromDisplayOptions.length > 1) || (kyuremDisplayOptions && (kyuremDisplayOptions.length > 1 || activeServer !== 'kyurem')) || (reshiramAvailable && activeServer !== 'reshiram')) && (
               <>
                 <span className="moovie-player__popover-label">Audio version</span>
                 <div className="moovie-player__popover-pills" aria-label="Audio versions">
@@ -2175,6 +2204,21 @@ export function MooviePlayer({
                       onClick={() => {
                         setZekromVariantId(option.variantId);
                         void loadAnimeServer('zekrom', animeAudio, option.variantId);
+                      }}
+                    >
+                      {option.label}
+                    </button>
+                  ))}
+                  {kyuremDisplayOptions && kyuremDisplayOptions.map((option) => (
+                    <button
+                      key={`kyurem-${option.variantId}`}
+                      type="button"
+                      className={`moovie-player__pill ${kyuremActiveVariantId === option.variantId ? 'is-active' : ''}`}
+                      aria-pressed={kyuremActiveVariantId === option.variantId}
+                      title={`${option.label} via Kyurem`}
+                      onClick={() => {
+                        setKyuremVariantId(option.variantId);
+                        void loadAnimeServer('kyurem', animeAudio, option.variantId);
                       }}
                     >
                       {option.label}
@@ -2311,6 +2355,13 @@ export function MooviePlayer({
                   onClick={() => void loadAnimeServer('reshiram')}
                 >
                   Reshiram
+                </button>
+                <button
+                  type="button"
+                  className={`moovie-player__pill ${activeServer === 'kyurem' ? 'is-active' : ''}`}
+                  onClick={() => void loadAnimeServer('kyurem', undefined, kyuremVariantId || undefined)}
+                >
+                  Kyurem
                 </button>
             </div>
             {(isAnime || activeServer === 'rayquaza' || activeServer === 'dialga' || activeServer === 'palkia') && (
