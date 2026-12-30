@@ -354,6 +354,17 @@ function requireAdmin(req, res, next) {
   }
 }
 
+function parseAudioVariant(value) {
+  if (!value || typeof value !== 'object') return null;
+  const server = String(value.server || '');
+  if (!['zekrom', 'kyurem', 'reshiram'].includes(server)) return null;
+  return {
+    server,
+    ...(typeof value.variantId === 'string' && value.variantId ? { variantId: value.variantId.slice(0, 64) } : {}),
+    ...(typeof value.label === 'string' && value.label ? { label: value.label.slice(0, 60) } : {}),
+  };
+}
+
 function parseRoomSettings(raw) {
   try {
     const parsed = raw ? JSON.parse(raw) : null;
@@ -379,9 +390,10 @@ function parseRoomSettings(raw) {
       torbox: parsed?.torbox === true,
       torboxUrl: typeof parsed?.torboxUrl === 'string' ? parsed.torboxUrl : null,
       torboxTitle: typeof parsed?.torboxTitle === 'string' ? parsed.torboxTitle : null,
+      audioVariant: parseAudioVariant(parsed?.audioVariant),
     };
   } catch {
-    return { sync: true, bot: true, youtube: false, shorts: false, youtubeVideoId: null, youtubeTitle: null, custom: false, customUrl: null, customTitle: null, customHls: false, customDrive: false, customFile: false, hlsUrl: null, hlsTitle: null, driveUrl: null, driveTitle: null, fileUrl: null, fileTitle: null, torbox: false, torboxUrl: null, torboxTitle: null };
+    return { sync: true, bot: true, youtube: false, shorts: false, youtubeVideoId: null, youtubeTitle: null, custom: false, customUrl: null, customTitle: null, customHls: false, customDrive: false, customFile: false, hlsUrl: null, hlsTitle: null, driveUrl: null, driveTitle: null, fileUrl: null, fileTitle: null, torbox: false, torboxUrl: null, torboxTitle: null, audioVariant: null };
   }
 }
 
@@ -2199,7 +2211,7 @@ app.patch('/api/rooms/:id', requireAuth, rateLimit({ windowMs: 60_000, max: 30 }
   if (req.body?.settings !== undefined) {
     const settingsPatch = req.body.settings || {};
     const isHostUser = isHostOfRoom(existing, req.user.id);
-    const hostOnlyPresent = ['sync', 'bot', 'youtube', 'shorts', 'custom', 'customHls', 'customDrive', 'customFile', 'torbox'].some((key) => settingsPatch[key] !== undefined);
+    const hostOnlyPresent = ['sync', 'bot', 'youtube', 'shorts', 'custom', 'customHls', 'customDrive', 'customFile', 'torbox', 'audioVariant'].some((key) => settingsPatch[key] !== undefined);
     if (!isHostUser && hostOnlyPresent) {
       return res.status(403).json({ error: 'Only the host can change group settings.' });
     }
@@ -2213,6 +2225,7 @@ app.patch('/api/rooms/:id', requireAuth, rateLimit({ windowMs: 60_000, max: 30 }
     if (typeof settingsPatch.customDrive === 'boolean') merged.customDrive = settingsPatch.customDrive;
     if (typeof settingsPatch.customFile === 'boolean') merged.customFile = settingsPatch.customFile;
     if (typeof settingsPatch.torbox === 'boolean') merged.torbox = settingsPatch.torbox;
+    if (settingsPatch.audioVariant !== undefined) merged.audioVariant = parseAudioVariant(settingsPatch.audioVariant);
     // At most one custom panel is active at a time.
     if (settingsPatch.customHls === true) { merged.customDrive = false; merged.customFile = false; merged.torbox = false; }
     if (settingsPatch.customDrive === true) { merged.customHls = false; merged.customFile = false; merged.torbox = false; }

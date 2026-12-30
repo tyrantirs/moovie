@@ -79,6 +79,8 @@ export interface MooviePlayerProps {
   onSelectEpisode?: (episode: number) => void;
   onReady?: () => void;
   explicitServer?: boolean;
+  audioVariantCommand?: { server: 'zekrom' | 'kyurem' | 'reshiram'; variantId?: string; at: number } | null;
+  onAudioVariantChange?: (cmd: { server: 'zekrom' | 'kyurem' | 'reshiram'; variantId?: string }) => void;
   onUnavailable?: () => void;
   onActiveServerChange?: (server: DirectPlayerServer) => void;
   playbackCommand?: PlaybackCommand | null;
@@ -317,6 +319,8 @@ export function MooviePlayer({
   preferredServer = 'arceus',
   isAnime = false,
   explicitServer = false,
+  audioVariantCommand = null,
+  onAudioVariantChange,
   season = 1,
   episode = 1,
   releaseYear,
@@ -413,6 +417,19 @@ export function MooviePlayer({
   const [animeAudio, setAnimeAudio] = useState<'sub' | 'dub'>('sub');
   const [zekromVariantId, setZekromVariantId] = useState<string | null>(null);
   const [kyuremVariantId, setKyuremVariantId] = useState<string | null>(null);
+  const lastAudioCmdAtRef = useRef(0);
+  useEffect(() => {
+    if (!audioVariantCommand || audioVariantCommand.at === lastAudioCmdAtRef.current) return;
+    lastAudioCmdAtRef.current = audioVariantCommand.at;
+    const { server, variantId } = audioVariantCommand;
+    if (server === 'zekrom' && activeServer === 'zekrom' && variantId && zekromVariantId === variantId) return;
+    if (server === 'kyurem' && activeServer === 'kyurem' && variantId && kyuremVariantId === variantId) return;
+    if (server === 'reshiram' && activeServer === 'reshiram') return;
+    if (server === 'zekrom') setZekromVariantId(variantId || null);
+    if (server === 'kyurem') setKyuremVariantId(variantId || null);
+    void loadAnimeServer(server, animeAudio, variantId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [audioVariantCommand]);
   const [kyuremAudioOptions, setKyuremAudioOptions] = useState<Array<{ label: string; variantId: string }> | null>(null);
   const kyuremOptionsFetchRef = useRef<string | null>(null);
   const [zekromAudioOptions, setZekromAudioOptions] = useState<Array<{ label: string; variantId: string }> | null>(null);
@@ -2215,6 +2232,7 @@ export function MooviePlayer({
                     aria-pressed={zekromActiveVariantId === option.variantId}
                     onClick={() => {
                       setZekromVariantId(option.variantId);
+                      onAudioVariantChange?.({ server: 'zekrom', variantId: option.variantId });
                       void loadAnimeServer('zekrom', animeAudio, option.variantId);
                     }}
                   >
@@ -2230,6 +2248,7 @@ export function MooviePlayer({
                     title={`${option.label} via Kyurem`}
                     onClick={() => {
                       setKyuremVariantId(option.variantId);
+                      onAudioVariantChange?.({ server: 'kyurem', variantId: option.variantId });
                       void loadAnimeServer('kyurem', animeAudio, option.variantId);
                     }}
                   >
@@ -2242,7 +2261,10 @@ export function MooviePlayer({
                     className="moovie-player__pill"
                     aria-pressed={false}
                     title="Russian audio via Reshiram"
-                    onClick={() => void loadAnimeServer('reshiram')}
+                    onClick={() => {
+                      onAudioVariantChange?.({ server: 'reshiram' });
+                      void loadAnimeServer('reshiram');
+                    }}
                   >
                     {`${audioVersionCount}. `}Russian(R)
                   </button>

@@ -423,6 +423,8 @@ export function WatchTogetherView() {
   const [panelTab, setPanelTab] = useState<'chat' | 'people' | 'settings'>('chat');
   const [members, setMembers] = useState<WatchTogetherMember[]>([]);
   const [kickingId, setKickingId] = useState('');
+  const [audioVariantCommand, setAudioVariantCommand] = useState<{ server: 'zekrom' | 'kyurem' | 'reshiram'; variantId?: string; at: number } | null>(null);
+  const lastAudioVariantJsonRef = useRef<string | null>(null);
   const [hostBusyId, setHostBusyId] = useState('');
   const wtExplicitServerRef = useRef(false);
   const [playbackCommand, setPlaybackCommand] = useState<PlaybackCommand | null>(null);
@@ -1386,6 +1388,35 @@ export function WatchTogetherView() {
     setSearchResults([]);
   };
 
+  // Host audio choices propagate: when the host picks a Zekrom/
+  // Kyurem/Reshiram audio variant, it is stored in room settings
+  // and every member's player follows (see effect below).
+  const handleAudioVariantChange = (cmd: { server: 'zekrom' | 'kyurem' | 'reshiram'; variantId?: string }) => {
+    if (!isHost || !activeRoom) return;
+    void apiRequest(`/api/rooms/${activeRoom.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ settings: { audioVariant: cmd } }),
+    }).catch(() => {});
+  };
+
+  const audioVariantJson = JSON.stringify(activeRoom?.settings?.audioVariant || null);
+  useEffect(() => {
+    if (audioVariantJson === 'null') {
+      lastAudioVariantJsonRef.current = null;
+      return;
+    }
+    if (lastAudioVariantJsonRef.current === audioVariantJson) return;
+    lastAudioVariantJsonRef.current = audioVariantJson;
+    try {
+      const parsed = JSON.parse(audioVariantJson) as { server: 'zekrom' | 'kyurem' | 'reshiram'; variantId?: string };
+      if (parsed?.server === 'zekrom' || parsed?.server === 'kyurem' || parsed?.server === 'reshiram') {
+        setAudioVariantCommand({ server: parsed.server, variantId: parsed.variantId, at: Date.now() });
+      }
+    } catch {
+      // ignore malformed audioVariant
+    }
+  }, [audioVariantJson]);
+
   const handleBotSuggestionPick = (item: ResolvedSuggestion) => {
     void updateActiveRoom(
       {
@@ -1711,6 +1742,8 @@ export function WatchTogetherView() {
                         preferredServer={directServerForIndex(activeRoom.serverIndex)}
                         isAnime={activeRoom.serverIndex >= 5}
                         explicitServer={wtExplicitServerRef.current || activeRoom.serverIndex === 1 || activeRoom.serverIndex >= 5}
+                        audioVariantCommand={audioVariantCommand}
+                        onAudioVariantChange={handleAudioVariantChange}
                         season={activeRoom.season}
                         episode={activeRoom.episode}
                         playbackCommand={playbackCommand}
