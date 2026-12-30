@@ -446,6 +446,7 @@ export function MooviePlayer({
   const [reshiramAvailable, setReshiramAvailable] = useState(false);
   const reshiramOptionsFetchRef = useRef<string | null>(null);
   const explicitPickRef = useRef(false);
+  const manualLoadSeqRef = useRef(0);
   const animeAudioInitRef = useRef(false);
   useEffect(() => {
     if (settingsReady && !animeAudioInitRef.current) {
@@ -650,6 +651,9 @@ export function MooviePlayer({
   }, [persistPlaybackProgress]);
 
   const handlePlaybackError = useCallback(() => {
+    // Rapid source switches abort the old stream (MEDIA_ERR_ABORTED);
+    // that is not a failure of the stream just switched to.
+    if (videoRef.current?.error?.code === 1) return;
     setIsBuffering(false);
     setResolving(false);
     if (explicitServer || explicitPickRef.current) {
@@ -1072,7 +1076,7 @@ export function MooviePlayer({
     };
   }, [assetBaseUrls]);
 
-  const tryLoadAnimeServer = async (server: AnimeServerId, audio: 'sub' | 'dub', variantId?: string): Promise<boolean> => {
+  const tryLoadAnimeServer = async (server: AnimeServerId, audio: 'sub' | 'dub', variantId?: string, isCurrent?: () => boolean): Promise<boolean> => {
     const absoluteEpisode =
       seasons
         .filter((s) => s.season_number > 0 && s.season_number < season)
@@ -1088,6 +1092,7 @@ export function MooviePlayer({
         audio,
         ...(variantId ? { variantId } : {}),
       });
+      if (isCurrent && !isCurrent()) return false;
       setStreamInfo(data);
       if (data?.success && data.streamUrl) {
         setActiveServer(server);
@@ -1105,9 +1110,11 @@ export function MooviePlayer({
         }
         return true;
       }
+      if (isCurrent && !isCurrent()) return false;
       setVaultMessage(data?.error || 'This server has no stream for this title.');
       return false;
     } catch {
+      if (isCurrent && !isCurrent()) return false;
       setVaultMessage('This server could not load this title.');
       return false;
     }
@@ -1116,6 +1123,7 @@ export function MooviePlayer({
   const loadAnimeServer = async (server: AnimeServerId, audioOverride?: 'sub' | 'dub', variantId?: string) => {
     const audio = audioOverride ?? animeAudio;
     explicitPickRef.current = true;
+    const seq = ++manualLoadSeqRef.current;
     captureResumePoint();
     // NOTE: activeServer only switches on success (inside
     // tryLoadAnimeServer). Flipping it here made the Audio menu read
@@ -1124,7 +1132,8 @@ export function MooviePlayer({
     setVideoError(false);
     setResolving(true);
     setVaultMessage(null);
-    const ok = await tryLoadAnimeServer(server, audio, variantId);
+    const ok = await tryLoadAnimeServer(server, audio, variantId, () => manualLoadSeqRef.current === seq);
+    if (manualLoadSeqRef.current !== seq) return;
     if (!ok) setVideoError(true);
     setResolving(false);
     // Clear any parent loading overlay (e.g. StreamFrame) after
@@ -1134,6 +1143,7 @@ export function MooviePlayer({
 
   const reloadArceus = async () => {
     explicitPickRef.current = true;
+    const seq = ++manualLoadSeqRef.current;
     setActiveServer('arceus');
     giratinaTriedRef.current = false;
     if (streamUrl && !videoError) return;
@@ -1143,6 +1153,7 @@ export function MooviePlayer({
     captureResumePoint();
     try {
       const partner = await fetchPartnerStream(mediaId, mediaType, season, episode);
+      if (manualLoadSeqRef.current !== seq) return;
       setStreamInfo(partner.data);
       if (partner.data?.success && partner.data.streamUrl) {
         const primaryStreamUrl = partner.data.streamUrl;
@@ -2243,6 +2254,7 @@ export function MooviePlayer({
                     type="button"
                     className={`moovie-player__pill ${zekromActiveVariantId === option.variantId ? 'is-active' : ''}`}
                     aria-pressed={zekromActiveVariantId === option.variantId}
+                      disabled={resolving}
                     onClick={() => {
                       setZekromVariantId(option.variantId);
                       onAudioVariantChange?.({ server: 'zekrom', variantId: option.variantId });
@@ -2258,6 +2270,7 @@ export function MooviePlayer({
                     type="button"
                     className={`moovie-player__pill ${kyuremActiveVariantId === option.variantId ? 'is-active' : ''}`}
                     aria-pressed={kyuremActiveVariantId === option.variantId}
+                      disabled={resolving}
                     title={`${option.label} via Kyurem`}
                     onClick={() => {
                       setKyuremVariantId(option.variantId);
@@ -2274,6 +2287,7 @@ export function MooviePlayer({
                     className="moovie-player__pill"
                     aria-pressed={false}
                     title="Russian audio via Reshiram"
+                      disabled={resolving}
                     onClick={() => {
                       onAudioVariantChange?.({ server: 'reshiram' });
                       void loadAnimeServer('reshiram');
@@ -2346,7 +2360,7 @@ export function MooviePlayer({
               >
                 Arceus
               </button>
-              <button type="button" className={`moovie-player__pill ${activeServer === 'giratina' ? 'is-active' : ''}`} onClick={() => { explicitPickRef.current = true; captureResumePoint(); setVideoError(false); setResolving(true); void fetchRayquazaStream(mediaId, mediaType, season, episode).then(({ data }) => { setStreamInfo(data); if (data?.success && data.streamUrl) { setActiveServer('giratina'); setStreamUrl(data.streamUrl); setIsBuffering(true); setSubtitleTracks(data.subtitles || []); setStreamKey((key) => key + 1); } else setVideoError(true); }).finally(() => setResolving(false)); }}>Giratina</button>
+              <button type="button" className={`moovie-player__pill ${activeServer === 'giratina' ? 'is-active' : ''}`} onClick={() => { explicitPickRef.current = true; captureResumePoint(); const seq = ++manualLoadSeqRef.current; setVideoError(false); setResolving(true); void fetchRayquazaStream(mediaId, mediaType, season, episode).then(({ data }) => { if (manualLoadSeqRef.current !== seq) return; setStreamInfo(data); if (data?.success && data.streamUrl) { setActiveServer('giratina'); setStreamUrl(data.streamUrl); setIsBuffering(true); setSubtitleTracks(data.subtitles || []); setStreamKey((key) => key + 1); } else setVideoError(true); }).finally(() => setResolving(false)); }}>Giratina</button>
                 <button
                   type="button"
                   className={`moovie-player__pill ${activeServer === 'rayquaza' ? 'is-active' : ''}`}
