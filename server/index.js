@@ -2559,8 +2559,9 @@ app.get('/api/rooms/:id/messages', requireAuth, (req, res) => {
   const room = db.prepare('SELECT * FROM wt_rooms WHERE UPPER(id) = UPPER(?)').get(req.params.id);
   if (!room || !canAccessRoom(room, req)) return res.status(404).json({ error: 'Room not found.' });
   const rows = db
-    .prepare('SELECT * FROM wt_messages WHERE UPPER(room_id) = UPPER(?) ORDER BY timestamp ASC LIMIT 200')
-    .all(req.params.id);
+    .prepare('SELECT * FROM wt_messages WHERE UPPER(room_id) = UPPER(?) ORDER BY timestamp DESC LIMIT 1000')
+    .all(req.params.id)
+    .reverse();
   res.json({
     messages: rows.map((r) => ({
       id: r.id,
@@ -2870,7 +2871,7 @@ app.get('/api/rooms/:id/messages/export', requireAuth, rateLimit({ windowMs: 60_
   const room = db.prepare('SELECT * FROM wt_rooms WHERE UPPER(id) = UPPER(?)').get(req.params.id);
   if (!room || !canAccessRoom(room, req)) return res.status(404).json({ error: 'Room not found.' });
   const format = req.query.format === 'json' ? 'json' : 'txt';
-  const rows = db.prepare('SELECT * FROM wt_messages WHERE UPPER(room_id) = UPPER(?) ORDER BY timestamp ASC LIMIT 5000').all(req.params.id);
+  const rows = db.prepare('SELECT * FROM wt_messages WHERE UPPER(room_id) = UPPER(?) ORDER BY timestamp DESC LIMIT 5000').all(req.params.id).reverse();
   const messages = rows.map((r) => ({
     id: r.id,
     roomId: r.room_id,
