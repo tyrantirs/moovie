@@ -445,6 +445,10 @@ export function WatchTogetherView() {
   const userNameRef = useRef<string>('Guest');
   const syncPrefsRef = useRef({ enabled: true, tolerance: 1.5 });
   const chatMessagesRef = useRef<HTMLDivElement>(null);
+  const [showScrollUp, setShowScrollUp] = useState(false);
+  const [showScrollDown, setShowScrollDown] = useState(false);
+  const [unseenChatCount, setUnseenChatCount] = useState(0);
+  const chatNearBottomRef = useRef(true);
 
   const [reloadKey, setReloadKey] = useState(0);
   const [showMediaPicker, setShowMediaPicker] = useState(false);
@@ -1174,10 +1178,44 @@ export function WatchTogetherView() {
   }, [activeRoom?.id]);
 
   useEffect(() => {
+    chatNearBottomRef.current = true;
+    setUnseenChatCount(0);
+    setShowScrollUp(false);
+    setShowScrollDown(false);
+  }, [activeRoom?.id]);
+
+  const handleChatScroll = () => {
     const el = chatMessagesRef.current;
     if (!el) return;
-    el.scrollTop = el.scrollHeight;
-  }, [messages.length, activeRoom?.id]);
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    const nearBottom = distanceFromBottom < 80;
+    chatNearBottomRef.current = nearBottom;
+    setShowScrollDown(!nearBottom);
+    setShowScrollUp(el.scrollTop > 320);
+    if (nearBottom) setUnseenChatCount(0);
+  };
+
+  const jumpToChatTop = () => {
+    chatMessagesRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const jumpToChatBottom = () => {
+    const el = chatMessagesRef.current;
+    if (el) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
+  };
+
+  useEffect(() => {
+    const el = chatMessagesRef.current;
+    if (!el) return;
+    const lastMessage = messages[messages.length - 1];
+    const isOwnMessage = lastMessage?.sender?.trim().toLowerCase() === displayName.trim().toLowerCase();
+    if (chatNearBottomRef.current || isOwnMessage || !activeRoom?.id) {
+      el.scrollTop = el.scrollHeight;
+      setUnseenChatCount(0);
+    } else {
+      setUnseenChatCount((count) => count + 1);
+    }
+  }, [messages.length, activeRoom?.id, displayName]);
 
   useEffect(() => {
     const q = searchQuery.trim();
@@ -2075,7 +2113,8 @@ export function WatchTogetherView() {
                 </div>
                 {panelTab === 'chat' && (<>
 
-                <div className="wt-chat__messages" ref={chatMessagesRef}>
+                <div className="wt-chat__messages-wrap">
+                <div className="wt-chat__messages" ref={chatMessagesRef} onScroll={handleChatScroll}>
                   {messages.length === 0 ? (
                     <div className="wt-chat__empty">
                       <p>No messages yet.</p>
@@ -2114,6 +2153,22 @@ export function WatchTogetherView() {
                       );
                     })
                   )}
+                </div>
+                {(showScrollUp || showScrollDown) && (
+                  <div className="wt-chat__scroll-btns">
+                    {showScrollUp && (
+                      <button type="button" className="wt-chat__scroll-btn" onClick={jumpToChatTop} aria-label="Scroll to top of chat">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 15l6-6 6 6" /></svg>
+                      </button>
+                    )}
+                    {showScrollDown && (
+                      <button type="button" className="wt-chat__scroll-btn" onClick={jumpToChatBottom} aria-label="Scroll to latest messages">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
+                        {unseenChatCount > 0 && <span className="wt-chat__scroll-badge">{unseenChatCount > 99 ? '99+' : unseenChatCount}</span>}
+                      </button>
+                    )}
+                  </div>
+                )}
                 </div>
 
                 {syncOff && (
