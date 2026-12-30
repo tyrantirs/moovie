@@ -376,6 +376,8 @@ export function MooviePlayer({
   const [qualityOptions, setQualityOptions] = useState<StreamQualityOption[]>([]);
   const [activeQualityLabel, setActiveQualityLabel] = useState<string | null>(null);
   const [audioTrackOptions, setAudioTrackOptions] = useState<Array<{ id: number; label: string; language: string }>>([]);
+  const [rememberedAudioTracks, setRememberedAudioTracks] = useState<Array<{ label: string; language: string; server: string; variantId?: string }>>([]);
+  const pendingAudioTrackRef = useRef<{ language: string; label: string } | null>(null);
   const [activeAudioTrack, setActiveAudioTrack] = useState(-1);
   const [subtitleTracks, setSubtitleTracks] = useState<StreamSubtitleTrack[]>([]);
   const [customSubtitleTracks, setCustomSubtitleTracks] = useState<StreamSubtitleTrack[]>([]);
@@ -463,6 +465,8 @@ export function MooviePlayer({
     reshiramOptionsFetchRef.current = null;
     setKyuremAudioOptions(null);
     kyuremOptionsFetchRef.current = null;
+    setRememberedAudioTracks([]);
+    pendingAudioTrackRef.current = null;
   }, [mediaId, mediaType, season, episode]);
 
   // Populate Zekrom/Kyurem/Reshiram audio variants as soon as the
@@ -1146,12 +1150,12 @@ export function MooviePlayer({
     onReadyRef.current?.();
   };
 
-  const reloadArceus = async () => {
+  const reloadArceus = async (force = false) => {
     explicitPickRef.current = true;
     const seq = ++manualLoadSeqRef.current;
     setActiveServer('arceus');
     giratinaTriedRef.current = false;
-    if (streamUrl && !videoError) return;
+    if (!force && streamUrl && !videoError) return;
     setResolving(true);
     setVideoError(false);
     setVaultMessage(null);
@@ -1219,6 +1223,35 @@ export function MooviePlayer({
     }
   };
 
+  const switchToRememberedAudioTrack = (track: { label: string; language: string; server: string; variantId?: string }) => {
+    pendingAudioTrackRef.current = { language: track.language, label: track.label };
+    if (track.server === 'zekrom' || track.server === 'kyurem') {
+      onAudioVariantChange?.({ server: track.server, variantId: track.variantId });
+      void loadAnimeServer(track.server, animeAudio, track.variantId);
+    } else if (track.server === 'reshiram' || track.server === 'rayquaza' || track.server === 'dialga' || track.server === 'palkia') {
+      void loadAnimeServer(track.server, animeAudio, track.variantId);
+    } else if (track.server === 'arceus') {
+      void reloadArceus(true);
+    } else if (track.server === 'giratina') {
+      explicitPickRef.current = true;
+      captureResumePoint();
+      const seq = ++manualLoadSeqRef.current;
+      setVideoError(false);
+      setResolving(true);
+      void fetchRayquazaStream(mediaId, mediaType, season, episode).then(({ data }) => {
+        if (manualLoadSeqRef.current !== seq) return;
+        setStreamInfo(data);
+        if (data?.success && data.streamUrl) {
+          setActiveServer('giratina');
+          setStreamUrl(data.streamUrl);
+          setIsBuffering(true);
+          setSubtitleTracks(data.subtitles || []);
+          setStreamKey((key) => key + 1);
+        } else setVideoError(true);
+      }).finally(() => setResolving(false));
+    }
+  };
+
   useEffect(() => {
     const video = videoRef.current;
     if (video && !video.paused) video.pause();
@@ -1270,12 +1303,35 @@ export function MooviePlayer({
           };
         });
         setAudioTrackOptions(options);
+        if (options.length) {
+          const originServer = activeServer;
+          const originVariant = streamInfo?.audioVariantId || undefined;
+          setRememberedAudioTracks((prev) => {
+            const kept = prev.filter((t) => `${t.server}|${t.variantId || ''}` !== `${originServer}|${originVariant || ''}`);
+            return [...kept, ...options.map((o) => ({ label: o.label, language: o.language, server: originServer, variantId: originVariant }))];
+          });
+        }
+        const pendingTrack = pendingAudioTrackRef.current;
+        let pendingApplied = false;
+        if (pendingTrack) {
+          const pendingMatch = options.find((o) => o.label.toLowerCase() === pendingTrack.label.toLowerCase() || languageMatches(pendingTrack.language, o.language, o.label) || languageMatches(pendingTrack.label, o.language, o.label));
+          if (pendingMatch) {
+            pendingApplied = true;
+            instance.audioTrack = pendingMatch.id;
+            setActiveAudioTrack(pendingMatch.id);
+            pendingAudioTrackRef.current = null;
+            updateSettings((prev) => ({
+              ...prev,
+              playback: { ...prev.playback, preferredAudioLanguage: pendingMatch.language || pendingMatch.label },
+            }));
+          }
+        }
         const preferredIndex = options.find((track) => languageMatches(
           settings.playback.preferredAudioLanguage,
           track.language,
           track.label
         ))?.id;
-        if (preferredIndex !== undefined) instance.audioTrack = preferredIndex;
+        if (preferredIndex !== undefined && !pendingApplied) instance.audioTrack = preferredIndex;
         setActiveAudioTrack(instance.audioTrack);
       };
       instance.on(Hls.Events.AUDIO_TRACKS_UPDATED, syncAudioTracks);
@@ -1945,7 +2001,8 @@ export function MooviePlayer({
   const kyuremPillOptions = kyuremDisplayOptions && kyuremDisplayOptions.length ? kyuremDisplayOptions : [];
   const showReshiramPill = reshiramAvailable && activeServer !== 'reshiram';
   const audioVersionCount = zekromPillOptions.length + kyuremPillOptions.length + (showReshiramPill ? 1 : 0);
-  const totalAudioCount = audioVersionCount + audioTrackOptions.length;
+  const rememberedOtherTracks = rememberedAudioTracks.filter((t) => `${t.server}|${t.variantId || ''}` !== `${activeServer}|${streamInfo?.audioVariantId || ''}`);
+  const totalAudioCount = audioVersionCount + audioTrackOptions.length + rememberedOtherTracks.length;
 
   return (
     <div
@@ -2332,8 +2389,25 @@ export function MooviePlayer({
                   </button>
                 ))}
               </div>
-            ) : audioVersionCount > 0 ? null : (
+            ) : audioVersionCount > 0 || rememberedOtherTracks.length > 0 ? null : (
               <p className="moovie-player__subtitle-status">Audio language is not available for this stream.</p>
+            )}
+            {rememberedOtherTracks.length > 0 && (
+              <div className="moovie-player__popover-pills moovie-player__audio-list" aria-label="Audio from other servers">
+                {rememberedOtherTracks.map((track, trackIndex) => (
+                  <button
+                    key={`${track.server}-${track.variantId || ''}-${track.label}`}
+                    type="button"
+                    className="moovie-player__pill"
+                    aria-pressed={false}
+                    disabled={resolving}
+                    title={`${track.label} via ${track.server.charAt(0).toUpperCase()}${track.server.slice(1)}`}
+                    onClick={() => switchToRememberedAudioTrack(track)}
+                  >
+                    {`${audioVersionCount + audioTrackOptions.length + trackIndex + 1}. `}{track.label}{track.language && track.label !== track.language ? ` (${track.language})` : ''}
+                  </button>
+                ))}
+              </div>
             )}
           </div>}
 
