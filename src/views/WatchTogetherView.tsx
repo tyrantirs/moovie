@@ -424,6 +424,7 @@ export function WatchTogetherView() {
   const [members, setMembers] = useState<WatchTogetherMember[]>([]);
   const [kickingId, setKickingId] = useState('');
   const [deletingRoom, setDeletingRoom] = useState(false);
+  const [exportingChat, setExportingChat] = useState<'txt' | 'json' | null>(null);
   const [confirmDeleteArm, setConfirmDeleteArm] = useState(false);
   const confirmDeleteTimerRef = useRef<number | null>(null);
   const [audioVariantCommand, setAudioVariantCommand] = useState<{ server: 'zekrom' | 'kyurem' | 'reshiram'; variantId?: string; at: number } | null>(null);
@@ -1294,6 +1295,35 @@ export function WatchTogetherView() {
     } catch (err) {
       setDeletingRoom(false);
       addToast(err instanceof Error ? err.message : 'Could not delete the room.', 'error');
+    }
+  };
+
+  const handleExportChat = async (format: 'txt' | 'json') => {
+    if (!activeRoom || exportingChat) return;
+    setExportingChat(format);
+    try {
+      const token = getAuthToken() || '';
+      const response = await fetch(`${getApiBase()}/api/rooms/${activeRoom.id}/messages/export?format=${format}`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!response.ok) {
+        const errBody = await response.json().catch(() => null) as { error?: string } | null;
+        throw new Error(errBody?.error || 'Could not export chat.');
+      }
+      const blob = await response.blob();
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `${activeRoom.id}-chat.${format}`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+      addToast(`Chat exported as ${format.toUpperCase()}.`, 'success');
+    } catch (err) {
+      addToast(err instanceof Error ? err.message : 'Could not export chat.', 'error');
+    } finally {
+      setExportingChat(null);
     }
   };
 
@@ -2378,6 +2408,13 @@ export function WatchTogetherView() {
                       >
                         {deletingRoom ? 'Deleting…' : confirmDeleteArm ? 'Tap again to confirm' : 'Delete now'}
                       </button>
+                    </div>
+                    <div className="wt-group-setting wt-group-setting--row">
+                      <p>Export chat</p>
+                      <div className="wt-group-setting__inline-actions">
+                        <Button size="sm" variant="outline" disabled={exportingChat !== null} onClick={() => void handleExportChat('txt')}>{exportingChat === 'txt' ? 'Exporting…' : 'TXT'}</Button>
+                        <Button size="sm" variant="outline" disabled={exportingChat !== null} onClick={() => void handleExportChat('json')}>{exportingChat === 'json' ? 'Exporting…' : 'JSON'}</Button>
+                      </div>
                     </div>
                   </div>
                 )}

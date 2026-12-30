@@ -2866,6 +2866,45 @@ function maybeReplyAsBot(room, userMessage, userId) {
   replyAsBot(room, userMessage, userId).catch(() => {});
 }
 
+app.get('/api/rooms/:id/messages/export', requireAuth, rateLimit({ windowMs: 60_000, max: 10 }), (req, res) => {
+  const room = db.prepare('SELECT * FROM wt_rooms WHERE UPPER(id) = UPPER(?)').get(req.params.id);
+  if (!room || !canAccessRoom(room, req)) return res.status(404).json({ error: 'Room not found.' });
+  const format = req.query.format === 'json' ? 'json' : 'txt';
+  const rows = db.prepare('SELECT * FROM wt_messages WHERE UPPER(room_id) = UPPER(?) ORDER BY timestamp ASC LIMIT 5000').all(req.params.id);
+  const messages = rows.map((r) => ({
+    id: r.id,
+    roomId: r.room_id,
+    sender: r.sender,
+    senderRole: r.sender_role,
+    text: r.text,
+    ...(parseMessageSuggestions(r.meta).length ? { suggestions: parseMessageSuggestions(r.meta) } : {}),
+    timestamp: r.timestamp,
+  }));
+  const roomId = String(room.id).toUpperCase();
+  if (format === 'json') {
+    res.set('Content-Type', 'application/json; charset=utf-8');
+    res.set('Content-Disposition', `attachment; filename="${roomId}-chat.json"`);
+    return res.send(JSON.stringify({
+      room: { id: roomId, title: room.title, mediaTitle: room.media_title, mediaType: room.media_type, hostName: room.host_name },
+      exportedAt: new Date().toISOString(),
+      messageCount: messages.length,
+      messages,
+    }, null, 2));
+  }
+  const lines = [
+    'Watch Together chat export',
+    `Room: ${room.title} (${roomId})`,
+    `Watching: ${room.media_title}`,
+    `Exported: ${new Date().toISOString()}`,
+    `Messages: ${messages.length}`,
+    '',
+    ...messages.map((m) => `[${m.timestamp}] ${m.sender}: ${m.text}`),
+  ];
+  res.set('Content-Type', 'text/plain; charset=utf-8');
+  res.set('Content-Disposition', `attachment; filename="${roomId}-chat.txt"`);
+  return res.send(lines.join('\n'));
+});
+
 app.post('/api/rooms/:id/messages', requireAuth, rateLimit({ windowMs: 60_000, max: 20 }), (req, res) => {
   const roomId = req.params.id.toUpperCase();
   const room = db.prepare('SELECT * FROM wt_rooms WHERE UPPER(id) = UPPER(?)').get(roomId);

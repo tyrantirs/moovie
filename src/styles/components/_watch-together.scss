@@ -1797,3 +1797,8 @@
   min-width: 118px;
   max-width: 140px;
 }
+
+.wt-group-setting__inline-actions {
+  display: flex;
+  gap: var(--s-2);
+}
