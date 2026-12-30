@@ -145,18 +145,27 @@ export async function GET(request: NextRequest) {
       }
       if (playlistBody.trimStart().startsWith('#EXTM3U')) {
         const body = rewritePlaylist(playlistBody, target.toString(), signed.referer, signed.origin, signed.xorKey || undefined);
+        // Rewritten body has a new length — drop range headers/status of
+        // the upstream partial response or browsers log
+        // ERR_CONTENT_LENGTH_MISMATCH on 206 responses.
         headers.delete('content-length');
+        headers.delete('content-range');
+        headers.delete('accept-ranges');
         headers.set('Content-Type', 'application/vnd.apple.mpegurl; charset=utf-8');
-        return new NextResponse(body, { status: upstream.status, headers });
+        return new NextResponse(body, { status: 200, headers });
       }
       headers.delete('content-length');
-      return new NextResponse(playlistBody, { status: upstream.status, headers });
+      headers.delete('content-range');
+      headers.delete('accept-ranges');
+      return new NextResponse(playlistBody, { status: 200, headers });
     }
     if (upstream.ok && looksLikeVtt) {
       const body = rewriteVtt(await upstream.text(), target.toString(), signed.referer, signed.origin);
       headers.delete('content-length');
+      headers.delete('content-range');
+      headers.delete('accept-ranges');
       headers.set('Content-Type', 'text/vtt; charset=utf-8');
-      return new NextResponse(body, { status: upstream.status, headers });
+      return new NextResponse(body, { status: 200, headers });
     }
     return new NextResponse(upstream.body, { status: upstream.status, headers });
   } catch {

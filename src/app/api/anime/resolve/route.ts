@@ -47,7 +47,7 @@ export async function GET(request: NextRequest) {
     type,
   });
   if (blocked) return blocked;
-  if (isRateLimited(request, 'anime-resolve', 12, 60_000)) {
+  if (isRateLimited(request, 'anime-resolve', 30, 60_000)) {
     void reportShield(request, 'anime-resolve', { tmdbId: /^\d+$/.test(tmdbId) ? tmdbId : undefined, type, rateLimited: true });
     return NextResponse.json({ success: false, error: 'Too many resolver requests. Try again shortly.' }, { status: 429 });
   }

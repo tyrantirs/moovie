@@ -321,7 +321,10 @@ export type AnimeServerId = 'rayquaza' | 'dialga' | 'palkia' | 'zekrom' | 'reshi
  * Resolved server-side via /api/anime/resolve; the returned streamUrl is
  * already proxied through /api/stream/proxy with provider headers attached.
  */
-export async function fetchAnimeStream(
+const ANIME_STREAM_CACHE_MS = 30_000;
+const animeStreamCache = new Map<string, { expiresAt: number; promise: Promise<{ data: PartnerStreamResponse | null; status: number }> }>();
+
+export function fetchAnimeStream(
   server: AnimeServerId,
   params: {
     tmdbId: string | number;
@@ -334,8 +337,12 @@ export async function fetchAnimeStream(
     variantId?: string;
   },
 ): Promise<{ data: PartnerStreamResponse | null; status: number }> {
+  const cleanTitle = params.title.replace(/\s+S\d+E\d+$/i, '').trim();
+  const cacheKey = [server, params.tmdbId, cleanTitle, params.type, params.season, params.episode, params.absoluteEpisode ?? params.episode, params.audio, params.variantId || ''].join('|');
+  const cached = animeStreamCache.get(cacheKey);
+  if (cached && cached.expiresAt > Date.now()) return cached.promise;
+  const promise = (async (): Promise<{ data: PartnerStreamResponse | null; status: number }> => {
   try {
-    const cleanTitle = params.title.replace(/\s+S\d+E\d+$/i, '').trim();
     const qs = new URLSearchParams({
       server,
       tmdbId: String(params.tmdbId),
@@ -357,6 +364,14 @@ export async function fetchAnimeStream(
   } catch {
     return { data: null, status: 0 };
   }
+  })();
+  if (animeStreamCache.size > 100) animeStreamCache.clear();
+  const entry = { expiresAt: Date.now() + ANIME_STREAM_CACHE_MS, promise };
+  animeStreamCache.set(cacheKey, entry);
+  void promise.then((result) => {
+    if (!result.data?.success && animeStreamCache.get(cacheKey) === entry) animeStreamCache.delete(cacheKey);
+  });
+  return promise;
 }
 
 export function buildStreamUrl(
