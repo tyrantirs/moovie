@@ -452,6 +452,13 @@ export function WatchTogetherView() {
   const programmaticScrollUntilRef = useRef(0);
   const [unseenChatCount, setUnseenChatCount] = useState(0);
   const chatNearBottomRef = useRef(true);
+  const [loadingOlderChat, setLoadingOlderChat] = useState(false);
+  const loadingOlderChatRef = useRef(false);
+  const hasOlderChatRef = useRef(true);
+  const messagesRef = useRef<WatchTogetherMessage[]>([]);
+  useEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
 
   const [reloadKey, setReloadKey] = useState(0);
   const [showMediaPicker, setShowMediaPicker] = useState(false);
@@ -1008,6 +1015,7 @@ export function WatchTogetherView() {
             `/api/rooms/${res.room.id}/messages`
           );
           setMessages(msgRes.messages);
+          hasOlderChatRef.current = msgRes.messages.length >= 1000;
         } catch {
           const found = getRoomById(roomParam);
           if (found) {
@@ -1182,15 +1190,53 @@ export function WatchTogetherView() {
 
   useEffect(() => {
     chatNearBottomRef.current = true;
+    hasOlderChatRef.current = true;
+    loadingOlderChatRef.current = false;
     setUnseenChatCount(0);
     setShowScrollUp(false);
     setShowScrollDown(false);
     setChatScrollActive(false);
   }, [activeRoom?.id]);
 
+  const loadOlderChatMessages = async () => {
+    const el = chatMessagesRef.current;
+    const first = messagesRef.current[0];
+    if (!el || !first?.timestamp || loadingOlderChatRef.current || !hasOlderChatRef.current || !activeRoomRef.current) return;
+    loadingOlderChatRef.current = true;
+    setLoadingOlderChat(true);
+    const prevScrollHeight = el.scrollHeight;
+    const prevScrollTop = el.scrollTop;
+    const roomId = activeRoomRef.current.id;
+    try {
+      const res = await apiRequest<{ messages: WatchTogetherMessage[] }>(
+        `/api/rooms/${roomId}/messages?before=${encodeURIComponent(first.timestamp)}&beforeId=${encodeURIComponent(first.id)}&limit=200`,
+      );
+      const older = res.messages || [];
+      if (older.length) {
+        setMessages((prev) => {
+          const seen = new Set(prev.map((m) => m.id));
+          return [...older.filter((m) => !seen.has(m.id)), ...prev];
+        });
+        if (older.length < 200) hasOlderChatRef.current = false;
+        requestAnimationFrame(() => {
+          const el2 = chatMessagesRef.current;
+          if (el2) el2.scrollTop = prevScrollTop + (el2.scrollHeight - prevScrollHeight);
+        });
+      } else {
+        hasOlderChatRef.current = false;
+      }
+    } catch {
+      // leave hasOlderChatRef set so the next scroll near the top retries
+    } finally {
+      loadingOlderChatRef.current = false;
+      setLoadingOlderChat(false);
+    }
+  };
+
   const handleChatScroll = () => {
     const el = chatMessagesRef.current;
     if (!el) return;
+    if (el.scrollTop < 120) void loadOlderChatMessages();
     const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
     const nearBottom = distanceFromBottom < 80;
     chatNearBottomRef.current = nearBottom;
@@ -1284,6 +1330,7 @@ export function WatchTogetherView() {
           `/api/rooms/${room.id}/messages`
         );
         setMessages(res.messages);
+        hasOlderChatRef.current = res.messages.length >= 1000;
       } catch {
         setMessages(getRoomMessages(room.id));
       }
@@ -2128,6 +2175,7 @@ export function WatchTogetherView() {
 
                 <div className="wt-chat__messages-wrap">
                 <div className="wt-chat__messages" ref={chatMessagesRef} onScroll={handleChatScroll}>
+                  {loadingOlderChat && <p className="wt-chat__loading-older">Loading older messages…</p>}
                   {messages.length === 0 ? (
                     <div className="wt-chat__empty">
                       <p>No messages yet.</p>
