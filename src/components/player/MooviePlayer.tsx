@@ -1912,9 +1912,9 @@ export function MooviePlayer({
     : castSessionActive
       ? 'Stop casting'
       : 'Cast / AirPlay';
-  const zekromDisplayOptions = activeServer === 'zekrom' ? streamInfo?.audioOptions : zekromAudioOptions;
+  const zekromDisplayOptions = activeServer === 'zekrom' ? (streamInfo?.audioOptions || zekromAudioOptions) : zekromAudioOptions;
   const zekromActiveVariantId = activeServer === 'zekrom' ? (streamInfo?.audioVariantId || zekromVariantId) : null;
-  const kyuremDisplayOptions = activeServer === 'kyurem' ? streamInfo?.audioOptions : kyuremAudioOptions;
+  const kyuremDisplayOptions = activeServer === 'kyurem' ? (streamInfo?.audioOptions || kyuremAudioOptions) : kyuremAudioOptions;
   const kyuremActiveVariantId = activeServer === 'kyurem' ? (streamInfo?.audioVariantId || kyuremVariantId) : null;
   const zekromPillOptions = zekromDisplayOptions && zekromDisplayOptions.length > 1 ? zekromDisplayOptions : [];
   const kyuremPillOptions = kyuremDisplayOptions && (kyuremDisplayOptions.length > 1 || activeServer !== 'kyurem') ? kyuremDisplayOptions : [];
