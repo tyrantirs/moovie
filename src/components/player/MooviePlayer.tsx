@@ -354,6 +354,15 @@ export function MooviePlayer({
   const qualitySourcesRef = useRef<StreamQualityOption[]>([]);
   const manualQualitySelectionRef = useRef(false);
   const pendingResumeRef = useRef<{ time: number; shouldPlay: boolean } | null>(null);
+  // Preserve the current position/play-state across manual server or
+  // audio switches so the new stream resumes where the old one was.
+  const captureResumePoint = useCallback(() => {
+    const video = videoRef.current;
+    const time = video?.currentTime || lastTimeRef.current || 0;
+    if (time > 1) {
+      pendingResumeRef.current = { time, shouldPlay: video ? !video.paused : false };
+    }
+  }, []);
   const lastTimeRef = useRef(0);
   const lastProgressSaveAtRef = useRef(0);
   const previewImageRef = useRef<HTMLImageElement>(null);
@@ -1107,6 +1116,7 @@ export function MooviePlayer({
   const loadAnimeServer = async (server: AnimeServerId, audioOverride?: 'sub' | 'dub', variantId?: string) => {
     const audio = audioOverride ?? animeAudio;
     explicitPickRef.current = true;
+    captureResumePoint();
     setActiveServer(server);
     setVideoError(false);
     setResolving(true);
@@ -1127,7 +1137,7 @@ export function MooviePlayer({
     setResolving(true);
     setVideoError(false);
     setVaultMessage(null);
-    pendingResumeRef.current = null;
+    captureResumePoint();
     try {
       const partner = await fetchPartnerStream(mediaId, mediaType, season, episode);
       setStreamInfo(partner.data);
@@ -2333,7 +2343,7 @@ export function MooviePlayer({
               >
                 Arceus
               </button>
-              <button type="button" className={`moovie-player__pill ${activeServer === 'giratina' ? 'is-active' : ''}`} onClick={() => { explicitPickRef.current = true; setVideoError(false); setResolving(true); void fetchRayquazaStream(mediaId, mediaType, season, episode).then(({ data }) => { setStreamInfo(data); if (data?.success && data.streamUrl) { setActiveServer('giratina'); setStreamUrl(data.streamUrl); setIsBuffering(true); setSubtitleTracks(data.subtitles || []); setStreamKey((key) => key + 1); } else setVideoError(true); }).finally(() => setResolving(false)); }}>Giratina</button>
+              <button type="button" className={`moovie-player__pill ${activeServer === 'giratina' ? 'is-active' : ''}`} onClick={() => { explicitPickRef.current = true; captureResumePoint(); setVideoError(false); setResolving(true); void fetchRayquazaStream(mediaId, mediaType, season, episode).then(({ data }) => { setStreamInfo(data); if (data?.success && data.streamUrl) { setActiveServer('giratina'); setStreamUrl(data.streamUrl); setIsBuffering(true); setSubtitleTracks(data.subtitles || []); setStreamKey((key) => key + 1); } else setVideoError(true); }).finally(() => setResolving(false)); }}>Giratina</button>
                 <button
                   type="button"
                   className={`moovie-player__pill ${activeServer === 'rayquaza' ? 'is-active' : ''}`}
