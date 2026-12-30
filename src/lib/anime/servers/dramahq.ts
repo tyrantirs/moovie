@@ -218,7 +218,7 @@ export async function resolveDramaHq(
   const optionsCacheKey = `${input.tmdbId || watchPath}:${type}:${season}`;
   const cachedEntry = dhAudioOptionsCache.get(optionsCacheKey);
   let audioOptions: Array<{ label: string; variantId: string }>;
-  if (cachedEntry && Date.now() - cachedEntry.at < 600_000) {
+  if (cachedEntry && Date.now() - cachedEntry.at < (cachedEntry.options.length ? 600_000 : 60_000)) {
     audioOptions = cachedEntry.options;
   } else {
     audioOptions = [];

@@ -169,7 +169,7 @@ export async function resolveNetMirror(
   const targetTmId = String(detail.tm_id || '');
   const optionsCacheKey = `${targetTmId || tmdbId}:${wantedType}`;
   const cachedOptions = audioOptionsCache.get(optionsCacheKey);
-  const freshCachedOptions = cachedOptions && Date.now() - cachedOptions.at < 600_000 ? cachedOptions.options : null;
+  const freshCachedOptions = cachedOptions && Date.now() - cachedOptions.at < (cachedOptions.options.length ? 600_000 : 60_000) ? cachedOptions.options : null;
   const audioByLabel = new Map<string, { label: string; variantId: string }>();
   let chosenLabel = labelFromTitle(String(detail.title || ''));
   audioByLabel.set(chosenLabel.toLowerCase(), { label: chosenLabel, variantId: String(detail.id) });

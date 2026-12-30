@@ -486,7 +486,7 @@ export function MooviePlayer({
         if (data?.success && data.streamUrl) setReshiramAvailable(true);
       }).catch(() => {});
     }
-    if (activeServer !== 'kyurem' && kyuremOptionsFetchRef.current !== cacheKey) {
+    if ((activeServer !== 'kyurem' || !streamInfo?.audioOptions?.length) && kyuremOptionsFetchRef.current !== cacheKey) {
       kyuremOptionsFetchRef.current = cacheKey;
       const absoluteEpisodeForKyurem =
         seasons.filter((s) => s.season_number > 0 && s.season_number < season).reduce((sum, s) => sum + (s.episode_count || 0), 0) + episode;
@@ -500,11 +500,16 @@ export function MooviePlayer({
         audio: animeAudio,
         ...(kyuremVariantId ? { variantId: kyuremVariantId } : {}),
       }).then(({ data }) => {
+        if (kyuremOptionsFetchRef.current !== cacheKey) return;
         if (data?.audioOptions?.length) setKyuremAudioOptions(data.audioOptions);
-        else if (data?.success) setKyuremAudioOptions(null);
+        else if (data?.success) {
+          setKyuremAudioOptions(null);
+          // Allow a retry next time the menu opens / stream changes.
+          kyuremOptionsFetchRef.current = null;
+        }
       }).catch(() => {});
     }
-    if (activeServer === 'zekrom') return;
+    if (activeServer === 'zekrom' && streamInfo?.audioOptions?.length) return;
     if (zekromOptionsFetchRef.current === cacheKey) return;
     zekromOptionsFetchRef.current = cacheKey;
     const absoluteEpisode =
@@ -531,7 +536,7 @@ export function MooviePlayer({
     }).catch(() => {
       if (zekromOptionsFetchRef.current === cacheKey) zekromOptionsFetchRef.current = null;
     });
-  }, [activeServer, mediaId, mediaType, season, episode]);
+  }, [activeServer, mediaId, mediaType, season, episode, settingsOpen, settingsView]);
   const applyingRemoteRef = useRef(false);
   const lastSyncReportRef = useRef(0);
 
