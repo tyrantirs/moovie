@@ -2474,7 +2474,7 @@ export function WatchTogetherView() {
                         </p>
                       )}
                       <p className="wt-room-card__host">Hosted by <strong>{room.hostName}</strong></p>
-                      {room.isPublic ? (
+                      {(room.isPublic || room.hostUserId === user?.id || room.creatorUserId === user?.id || (room.coHosts || []).includes(user?.id || '')) ? (
                         <Button
                           variant="primary"
                           size="sm"
