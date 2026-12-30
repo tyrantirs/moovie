@@ -462,8 +462,9 @@ export function WatchTogetherView() {
 
   const { settings, ready: settingsReady, updateSettings } = useSettings();
   const defaultVisibilityAppliedRef = useRef(false);
+  const partyVisibilityTouchedRef = useRef(false);
   useEffect(() => {
-    if (settingsReady && !defaultVisibilityAppliedRef.current) {
+    if (settingsReady && !defaultVisibilityAppliedRef.current && !partyVisibilityTouchedRef.current) {
       defaultVisibilityAppliedRef.current = true;
       setIsPartyPublic(!settings.watchTogether.defaultPrivate);
     }
@@ -2404,7 +2405,7 @@ export function WatchTogetherView() {
                   <p className="wt-lobby-picker__hint">Search for a movie or series to open a room.</p>
                 </div>
                 <label className="wt-party-visibility">
-                  <input type="checkbox" checked={!isPartyPublic} onChange={(event) => setIsPartyPublic(!event.target.checked)} />
+                  <input type="checkbox" checked={!isPartyPublic} onChange={(event) => { partyVisibilityTouchedRef.current = true; setIsPartyPublic(!event.target.checked); }} />
                   <span><strong>Make this party private</strong><small>{user ? 'Only your account can open it; it will not appear for other users.' : 'Sign in is required to host a private party.'}</small></span>
                 </label>
                 <input type="search" className="wt-input" placeholder="Search movies and series…" value={searchQuery} onChange={(e) => setSearchQuery(e.target.value)} autoFocus />
