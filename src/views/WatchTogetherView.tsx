@@ -572,7 +572,9 @@ export function WatchTogetherView() {
     if (event.action === 'pause') guestPlayingRef.current = false;
     const room = activeRoomRef.current;
     if (!room) return;
-    const host = room.hostUserId ? room.hostUserId === userIdRef.current : room.hostName === userNameRef.current;
+    const host = room.hostUserId || room.creatorUserId
+      ? room.hostUserId === userIdRef.current || room.creatorUserId === userIdRef.current || (room.coHosts || []).includes(userIdRef.current || '')
+      : room.hostName === userNameRef.current;
     if (!host) return;
     if (!syncPrefsRef.current.enabled || room.settings?.sync === false) return;
     const ws = wsRef.current;

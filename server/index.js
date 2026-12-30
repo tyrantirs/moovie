@@ -632,6 +632,11 @@ function broadcastRoomEvent(roomId, payload) {
 }
 
 const voicePeersByRoom = new Map();
+// Whoever last issued a discrete playback action (play/pause/seek)
+// leads sync for the room; heartbeats from other hosts are dropped
+// so a co-host's pause isn't instantly undone by the primary's
+// heartbeat stream (and vice versa).
+const playbackLeaderByRoom = new Map();
 function broadcastVoiceEvent(roomId, payload, excludedSocket = null) {
   const room = voicePeersByRoom.get(roomId);
   if (!room) return;
@@ -655,6 +660,7 @@ function hasActiveParticipants(roomId) {
 
 function deleteRoomNow(room) {
   const roomId = String(room.id).toUpperCase();
+  playbackLeaderByRoom.delete(roomId);
   for (const client of wss.clients) {
     if (client.readyState === 1 && client.roomId === roomId) {
       try { client.send(JSON.stringify({ type: 'room_deleted', roomId })); } catch { /* ignore */ }
@@ -800,6 +806,15 @@ wss.on('connection', (ws, req) => {
         const room = db.prepare('SELECT id, host_user_id, settings, playback_state FROM wt_rooms WHERE UPPER(id) = UPPER(?)').get(roomId);
         if (!room || !isHostOfRoom(room, ws.userId)) return;
         if (parseRoomSettings(room.settings).sync === false) return;
+        const isHeartbeat = msg.heartbeat === true;
+        const leader = playbackLeaderByRoom.get(roomId);
+        const leaderConnected = leader && [...wss.clients].some((client) => client.readyState === 1 && client.roomId === roomId && client.userId === leader);
+        if (isHeartbeat) {
+          if (leader && leader !== ws.userId && leaderConnected) return;
+          if (!leader || !leaderConnected) playbackLeaderByRoom.set(roomId, ws.userId);
+        } else {
+          playbackLeaderByRoom.set(roomId, ws.userId);
+        }
         const action = msg.action === 'pause' ? 'pause' : msg.action === 'seek' ? 'seek' : 'play';
         const position = Number.isFinite(Number(msg.position)) ? Math.min(10 * 60 * 60, Math.max(0, Number(msg.position))) : 0;
         const rate = Math.min(4, Math.max(0.25, Number(msg.rate) || 1));
