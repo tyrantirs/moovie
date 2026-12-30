@@ -1215,12 +1215,13 @@ export function WatchTogetherView() {
 
   const enterRoom = useCallback(
     async (room: WatchTogetherRoom) => {
-      if (!room.isPublic) return;
       if (!user) {
         const redirect = `/watch-together?room=${room.id}`;
         router.push(`/sign-in?redirect=${encodeURIComponent(redirect)}`);
         return;
       }
+      const canEnter = room.isPublic || room.hostUserId === user.id || room.creatorUserId === user.id || (room.coHosts || []).includes(user.id);
+      if (!canEnter) return;
       setActiveRoom(room);
       setShowMediaPicker(false);
       router.push(`/watch-together?room=${room.id}`);
