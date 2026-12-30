@@ -1931,12 +1931,18 @@ export function MooviePlayer({
     : castSessionActive
       ? 'Stop casting'
       : 'Cast / AirPlay';
-  const zekromDisplayOptions = activeServer === 'zekrom' ? (streamInfo?.audioOptions || zekromAudioOptions) : zekromAudioOptions;
+  const zekromSyntheticOption = activeServer === 'zekrom' && streamInfo?.audioVariantId && streamInfo.audioLanguage
+    ? [{ label: streamInfo.audioLanguage, variantId: streamInfo.audioVariantId }]
+    : null;
+  const zekromDisplayOptions = activeServer === 'zekrom' ? (streamInfo?.audioOptions || zekromAudioOptions || zekromSyntheticOption) : zekromAudioOptions;
   const zekromActiveVariantId = activeServer === 'zekrom' ? (streamInfo?.audioVariantId || zekromVariantId) : null;
-  const kyuremDisplayOptions = activeServer === 'kyurem' ? (streamInfo?.audioOptions || kyuremAudioOptions) : kyuremAudioOptions;
+  const kyuremSyntheticOption = activeServer === 'kyurem' && streamInfo?.audioVariantId && streamInfo.audioLanguage
+    ? [{ label: streamInfo.audioLanguage, variantId: streamInfo.audioVariantId }]
+    : null;
+  const kyuremDisplayOptions = activeServer === 'kyurem' ? (streamInfo?.audioOptions || kyuremAudioOptions || kyuremSyntheticOption) : kyuremAudioOptions;
   const kyuremActiveVariantId = activeServer === 'kyurem' ? (streamInfo?.audioVariantId || kyuremVariantId) : null;
-  const zekromPillOptions = zekromDisplayOptions && zekromDisplayOptions.length > 1 ? zekromDisplayOptions : [];
-  const kyuremPillOptions = kyuremDisplayOptions && (kyuremDisplayOptions.length > 1 || activeServer !== 'kyurem') ? kyuremDisplayOptions : [];
+  const zekromPillOptions = zekromDisplayOptions && zekromDisplayOptions.length ? zekromDisplayOptions : [];
+  const kyuremPillOptions = kyuremDisplayOptions && kyuremDisplayOptions.length ? kyuremDisplayOptions : [];
   const showReshiramPill = reshiramAvailable && activeServer !== 'reshiram';
   const audioVersionCount = zekromPillOptions.length + kyuremPillOptions.length + (showReshiramPill ? 1 : 0);
   const totalAudioCount = audioVersionCount + audioTrackOptions.length;

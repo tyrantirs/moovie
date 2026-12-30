@@ -233,7 +233,7 @@ export async function resolveNetMirror(
     const bOriginal = b.label.toLowerCase() === 'original' ? 0 : 1;
     return aOriginal - bOriginal || a.label.localeCompare(b.label);
   });
-  const audioOptions = orderedOptions.length > 1 ? orderedOptions : undefined;
+  const audioOptions = orderedOptions.length >= 1 ? orderedOptions : undefined;
   if (!freshCachedOptions && optionsCacheKey !== ':movie' && optionsCacheKey !== ':tv') {
     if (audioOptionsCache.size > 200) audioOptionsCache.clear();
     audioOptionsCache.set(optionsCacheKey, {

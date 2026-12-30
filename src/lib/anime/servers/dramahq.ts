@@ -242,7 +242,7 @@ export async function resolveDramaHq(
     subtitles: chosen.subtitles,
     hasDub: groups.some((g) => g.isOriginal !== true),
     audioType: input.audio,
-    audioOptions: audioOptions.length > 1 ? audioOptions : undefined,
+    audioOptions: audioOptions.length >= 1 ? audioOptions : undefined,
     audioVariantId: String(group.languageCode),
     audioLanguage: String(group.label || group.language || ''),
   };
