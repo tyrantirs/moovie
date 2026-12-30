@@ -1117,7 +1117,10 @@ export function MooviePlayer({
     const audio = audioOverride ?? animeAudio;
     explicitPickRef.current = true;
     captureResumePoint();
-    setActiveServer(server);
+    // NOTE: activeServer only switches on success (inside
+    // tryLoadAnimeServer). Flipping it here made the Audio menu read
+    // options from the previous server's streamInfo while loading,
+    // so the clicked pill briefly vanished.
     setVideoError(false);
     setResolving(true);
     setVaultMessage(null);
