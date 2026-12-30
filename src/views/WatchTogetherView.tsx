@@ -15,6 +15,7 @@ import { fetchMultiSearch } from '@/lib/api/search';
 import { getWebImage } from '@/lib/image';
 import { buildStreamUrl, buildVidgoldEmbedUrl, buildVidmarioEmbedUrl, buildVidriftEmbedUrl } from '@/lib/stream';
 import { MooviePlayer, type PlaybackCommand, type PlaybackStateEvent } from '@/components/player/MooviePlayer';
+import { AnimatedEmoji, isAnimatedEmoji, renderChatText } from '@/components/AnimatedEmoji';
 import { PlayerSourceControls, type DirectPlayerServer, type EmbedPlayerProvider } from '@/components/player/PlayerSourceControls';
 import {
   addRoomMessage,
@@ -2205,7 +2206,7 @@ export function WatchTogetherView() {
                               )}
                               <span className="wt-msg__time">{formatTime(msg.timestamp)}</span>
                             </div>
-                            <p className="wt-msg__text">{msg.text}</p>
+                            <p className="wt-msg__text">{renderChatText(msg.text, 28)}</p>
                             {msg.senderRole === 'bot' && msg.suggestions?.length ? (
                               <BotSuggestions suggestions={msg.suggestions} onPick={handleBotSuggestionPick} />
                             ) : null}
@@ -2251,9 +2252,12 @@ export function WatchTogetherView() {
                         onClick={() => insertEmoji(emoji)}
                         aria-label={`Insert ${emoji}`}
                       >
-                        {emoji}
+                        {isAnimatedEmoji(emoji) ? <AnimatedEmoji emoji={emoji} size={30} hoverOnly /> : emoji}
                       </button>
                     ))}
+                    <span className="wt-chat__emoji-credit">
+                      Animated emojis by <a href="https://googlefonts.github.io/noto-emoji-animation/" target="_blank" rel="noreferrer">Google · Noto Emoji Animation (CC BY 4.0)</a>
+                    </span>
                   </div>
                 )}
 
@@ -2288,7 +2292,7 @@ export function WatchTogetherView() {
                       aria-expanded={emojiOpen}
                       onClick={() => setEmojiOpen((v) => !v)}
                     >
-                      😀
+                      <AnimatedEmoji emoji="😀" size={22} hoverOnly />
                     </button>
                     <input
                       ref={chatInputRef}

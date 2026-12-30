@@ -12,6 +12,7 @@
     "@openpanel/nextjs": "^1.6.0",
     "axios": "^1.7.9",
     "hls.js": "^1.7.5",
+    "lottie-web": "^5.13.0",
     "next": "^15.5.31",
     "peerjs": "^1.5.5",
     "react": "^19.2.3",
