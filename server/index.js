@@ -234,6 +234,12 @@ if (!roomColumns.includes('host_user_id')) {
   if (!cols.includes('playback')) db.exec('ALTER TABLE wt_rooms ADD COLUMN playback TEXT');
   if (!cols.includes('settings')) db.exec('ALTER TABLE wt_rooms ADD COLUMN settings TEXT');
 }
+{ // Permanent room creator: the original host always keeps access,
+  // even after hosting is transferred/promoted to someone else.
+  const cols = db.prepare('PRAGMA table_info(wt_rooms)').all().map((c) => c.name);
+  if (!cols.includes('creator_user_id')) db.exec('ALTER TABLE wt_rooms ADD COLUMN creator_user_id TEXT');
+  db.exec('UPDATE wt_rooms SET creator_user_id = host_user_id WHERE creator_user_id IS NULL AND host_user_id IS NOT NULL');
+}
 { // Bot suggestion metadata on chat messages (added Dec 2026)
   const cols = db.prepare('PRAGMA table_info(wt_messages)').all().map((c) => c.name);
   if (!cols.includes('meta')) db.exec('ALTER TABLE wt_messages ADD COLUMN meta TEXT');
@@ -447,6 +453,7 @@ function mapRoom(row) {
     serverIndex: row.server_index,
     playbackState: row.playback_state,
     hostUserId: row.host_user_id || null,
+    creatorUserId: row.creator_user_id || null,
     settings: parseRoomSettings(row.settings),
     coHosts: loadCoHostIds(row.id),
     updatedAt: row.updated_at,
@@ -473,12 +480,16 @@ function loadCoHostIds(roomId) {
 
 function isHostOfRoom(room, userId) {
   if (!room || !userId) return false;
-  if (room.host_user_id === userId) return true;
+  if (room.host_user_id === userId || room.creator_user_id === userId) return true;
   if (!room.id) return false;
   return Boolean(
     db.prepare('SELECT 1 FROM wt_room_hosts WHERE room_id = ? AND user_id = ?')
       .get(String(room.id).toUpperCase(), userId),
   );
+}
+
+function isPrimaryHostOfRoom(room, userId) {
+  return Boolean(room && userId && (room.host_user_id === userId || room.creator_user_id === userId));
 }
 
 function canAccessRoom(row, req) {
@@ -559,15 +570,15 @@ function roomMembers(roomId) {
       byUser.set(client.userId, { userId: client.userId, connectedAt: client.connectedAt || null });
     }
   }
-  const room = db.prepare('SELECT host_user_id FROM wt_rooms WHERE UPPER(id) = UPPER(?)').get(target);
+  const room = db.prepare('SELECT host_user_id, creator_user_id FROM wt_rooms WHERE UPPER(id) = UPPER(?)').get(target);
   const coHosts = new Set(loadCoHostIds(target));
   const usernameStmt = db.prepare('SELECT username FROM users WHERE id = ?');
   return [...byUser.values()]
     .map((m) => ({
       userId: m.userId,
       username: usernameStmt.get(m.userId)?.username || 'Guest',
-      isHost: room?.host_user_id === m.userId || coHosts.has(m.userId),
-      isPrimaryHost: room?.host_user_id === m.userId,
+      isHost: room?.host_user_id === m.userId || room?.creator_user_id === m.userId || coHosts.has(m.userId),
+      isPrimaryHost: room?.host_user_id === m.userId || room?.creator_user_id === m.userId,
       connectedAt: m.connectedAt,
     }))
     .sort((a, b) => (a.isHost === b.isHost ? a.username.localeCompare(b.username) : a.isHost ? -1 : 1));
@@ -669,7 +680,7 @@ cleanupExpiredWatchParties();
 
 function socketCanAccessRoom(ws, roomId) {
   if (!ws.userId || isUserKicked(roomId, ws.userId)) return false;
-  const room = db.prepare('SELECT id, is_public, host_user_id FROM wt_rooms WHERE UPPER(id) = UPPER(?)').get(roomId);
+  const room = db.prepare('SELECT id, is_public, host_user_id, creator_user_id FROM wt_rooms WHERE UPPER(id) = UPPER(?)').get(roomId);
   return Boolean(room && (room.is_public || isHostOfRoom(room, ws.userId)));
 }
 
@@ -695,7 +706,7 @@ function maybePromoteConnectedHost(roomId) {
   if (!room?.host_user_id) return;
   const clients = [...wss.clients].filter((client) => client.readyState === 1 && client.roomId === target && client.userId);
   if (!clients.length) return;
-  if (clients.some((client) => client.userId === room.host_user_id)) return;
+  if (clients.some((client) => client.userId === room.host_user_id || client.userId === room.creator_user_id)) return;
   const byUser = new Map();
   for (const client of clients) {
     if (!byUser.has(client.userId)) byUser.set(client.userId, client.connectedAt || Date.now());
@@ -2177,8 +2188,8 @@ app.post('/api/rooms', requireAuth, rateLimit({ windowMs: 60_000, max: 10 }), (r
     INSERT INTO wt_rooms (
       id, title, host_name, is_public, media_type, media_id, media_title,
       poster_path, backdrop_path, season, episode, server_index, playback_state,
-      settings, updated_at, created_at, host_user_id
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'playing', ?, ?, ?, ?)
+      settings, updated_at, created_at, host_user_id, creator_user_id
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'playing', ?, ?, ?, ?, ?)
   `).run(
     id,
     title,
@@ -2194,6 +2205,7 @@ app.post('/api/rooms', requireAuth, rateLimit({ windowMs: 60_000, max: 10 }), (r
     initialSettings,
     now,
     now,
+    user?.id || null,
     user?.id || null
   );
 
@@ -2363,7 +2375,7 @@ app.get('/api/rooms/:id/members', requireAuth, (req, res) => {
 app.post('/api/rooms/:id/transfer-host', requireAuth, rateLimit({ windowMs: 60_000, max: 10 }), (req, res) => {
   const room = db.prepare('SELECT * FROM wt_rooms WHERE UPPER(id) = UPPER(?)').get(req.params.id);
   if (!room || !canAccessRoom(room, req)) return res.status(404).json({ error: 'Room not found.' });
-  if (room.host_user_id !== req.user.id) {
+  if (!isPrimaryHostOfRoom(room, req.user.id)) {
     return res.status(403).json({ error: 'Only the current host can transfer hosting.' });
   }
   const targetUserId = String(req.body?.userId || '');
@@ -2393,7 +2405,7 @@ app.post('/api/rooms/:id/kick', requireAuth, rateLimit({ windowMs: 60_000, max: 
   const targetUserId = String(req.body?.userId || '');
   if (!targetUserId) return res.status(400).json({ error: 'No user specified.' });
   if (targetUserId === req.user.id) return res.status(400).json({ error: 'You cannot remove yourself.' });
-  if (targetUserId === room.host_user_id) return res.status(400).json({ error: 'The host cannot be removed.' });
+  if (targetUserId === room.host_user_id || targetUserId === room.creator_user_id) return res.status(400).json({ error: 'The host cannot be removed.' });
   const targetUser = db.prepare('SELECT username FROM users WHERE id = ?').get(targetUserId);
   if (!targetUser) return res.status(400).json({ error: 'User not found.' });
   const roomId = String(room.id).toUpperCase();
@@ -2439,7 +2451,7 @@ function roomSystemMessage(roomId, text) {
 app.post('/api/rooms/:id/hosts', requireAuth, rateLimit({ windowMs: 60_000, max: 10 }), (req, res) => {
   const room = db.prepare('SELECT * FROM wt_rooms WHERE UPPER(id) = UPPER(?)').get(req.params.id);
   if (!room || !canAccessRoom(room, req)) return res.status(404).json({ error: 'Room not found.' });
-  if (room.host_user_id !== req.user.id) {
+  if (!isPrimaryHostOfRoom(room, req.user.id)) {
     return res.status(403).json({ error: 'Only the original host can add hosts.' });
   }
   const targetUserId = String(req.body?.userId || '');
@@ -2460,7 +2472,7 @@ app.post('/api/rooms/:id/hosts', requireAuth, rateLimit({ windowMs: 60_000, max:
 app.post('/api/rooms/:id/hosts/remove', requireAuth, rateLimit({ windowMs: 60_000, max: 10 }), (req, res) => {
   const room = db.prepare('SELECT * FROM wt_rooms WHERE UPPER(id) = UPPER(?)').get(req.params.id);
   if (!room || !canAccessRoom(room, req)) return res.status(404).json({ error: 'Room not found.' });
-  if (room.host_user_id !== req.user.id) {
+  if (!isPrimaryHostOfRoom(room, req.user.id)) {
     return res.status(403).json({ error: 'Only the original host can remove hosts.' });
   }
   const targetUserId = String(req.body?.userId || '');

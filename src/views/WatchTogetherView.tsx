@@ -479,9 +479,9 @@ export function WatchTogetherView() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [activeRoom?.id]);
 
-  const isPrimaryHost = !!activeRoom && !!user && activeRoom.hostUserId === user.id;
-  const isHost = !!activeRoom && (activeRoom.hostUserId
-    ? activeRoom.hostUserId === user?.id || (activeRoom.coHosts || []).includes(user?.id || '')
+  const isPrimaryHost = !!activeRoom && !!user && (activeRoom.hostUserId === user.id || activeRoom.creatorUserId === user.id);
+  const isHost = !!activeRoom && (activeRoom.hostUserId || activeRoom.creatorUserId
+    ? activeRoom.hostUserId === user?.id || activeRoom.creatorUserId === user?.id || (activeRoom.coHosts || []).includes(user?.id || '')
     : activeRoom.hostName === displayName);
   const roomSyncEnabled = activeRoom?.settings?.sync !== false;
   const botEnabled = activeRoom?.settings?.bot !== false;
