@@ -423,6 +423,9 @@ export function WatchTogetherView() {
   const [panelTab, setPanelTab] = useState<'chat' | 'people' | 'settings'>('chat');
   const [members, setMembers] = useState<WatchTogetherMember[]>([]);
   const [kickingId, setKickingId] = useState('');
+  const [deletingRoom, setDeletingRoom] = useState(false);
+  const [confirmDeleteArm, setConfirmDeleteArm] = useState(false);
+  const confirmDeleteTimerRef = useRef<number | null>(null);
   const [audioVariantCommand, setAudioVariantCommand] = useState<{ server: 'zekrom' | 'kyurem' | 'reshiram'; variantId?: string; at: number } | null>(null);
   const lastAudioVariantJsonRef = useRef<string | null>(null);
   const [hostBusyId, setHostBusyId] = useState('');
@@ -1143,6 +1146,13 @@ export function WatchTogetherView() {
             setMembers([]);
             setShowMediaPicker(false);
             setTheatreMode(false);
+          } else if (event.type === 'room_deleted') {
+            addToast('This room was deleted by the host.', 'error');
+            setActiveRoom(null);
+            setMessages([]);
+            setMembers([]);
+            setShowMediaPicker(false);
+            setTheatreMode(false);
           }
         } catch {
           // ignore malformed WS frames
@@ -1245,6 +1255,42 @@ export function WatchTogetherView() {
       })
       .catch(() => setRooms([]));
     router.push('/watch-together');
+  };
+
+  const scheduleRoomDeletion = async (days: number | null) => {
+    if (!activeRoom || !isPrimaryHost) return;
+    try {
+      const res = await apiRequest<{ room: WatchTogetherRoom }>(`/api/rooms/${activeRoom.id}/delete-schedule`, {
+        method: 'POST',
+        body: JSON.stringify({ days }),
+      });
+      setActiveRoom(res.room);
+      setRooms((prev) => prev.map((r) => (r.id === res.room.id ? res.room : r)));
+      addToast(days ? `Room will auto-delete in ${days} day${days > 1 ? 's' : ''}.` : 'Auto-delete turned off.', 'success');
+    } catch (err) {
+      addToast(err instanceof Error ? err.message : 'Could not schedule deletion.', 'error');
+    }
+  };
+
+  const handleDeleteRoomNow = async () => {
+    if (!activeRoom || !isPrimaryHost || deletingRoom) return;
+    if (!confirmDeleteArm) {
+      setConfirmDeleteArm(true);
+      if (confirmDeleteTimerRef.current) window.clearTimeout(confirmDeleteTimerRef.current);
+      confirmDeleteTimerRef.current = window.setTimeout(() => setConfirmDeleteArm(false), 5000);
+      return;
+    }
+    if (confirmDeleteTimerRef.current) window.clearTimeout(confirmDeleteTimerRef.current);
+    setConfirmDeleteArm(false);
+    setDeletingRoom(true);
+    try {
+      await apiRequest(`/api/rooms/${activeRoom.id}`, { method: 'DELETE' });
+      addToast('Room deleted.', 'success');
+      leaveRoom();
+    } catch (err) {
+      setDeletingRoom(false);
+      addToast(err instanceof Error ? err.message : 'Could not delete the room.', 'error');
+    }
   };
 
   const handleLobbySearch = (e: React.FormEvent) => {
@@ -2297,6 +2343,37 @@ export function WatchTogetherView() {
                     <div className="wt-group-setting">
                       <p>Invite</p>
                       <Button size="sm" variant="outline" onClick={() => void handleCopyInvite()}>Copy invite link</Button>
+                    </div>
+                    <div className="wt-group-setting wt-group-setting--row">
+                      <p>Auto-delete room</p>
+                      <select
+                        className="wt-input wt-room-delete-select"
+                        value={String(activeRoom.settings?.deleteAfterDays ?? '')}
+                        disabled={!isPrimaryHost}
+                        onChange={(e) => void scheduleRoomDeletion(e.target.value === '' ? null : Number(e.target.value))}
+                        aria-label="Auto-delete room after"
+                      >
+                        <option value="">Never</option>
+                        {[1, 3, 7, 14, 30].map((days) => (
+                          <option key={days} value={days}>{days} day{days > 1 ? 's' : ''}</option>
+                        ))}
+                      </select>
+                    </div>
+                    {activeRoom.deleteAfter && (
+                      <div className="wt-group-setting">
+                        <p className="meta">Scheduled for deletion on {new Date(activeRoom.deleteAfter).toLocaleString()}.</p>
+                      </div>
+                    )}
+                    <div className="wt-group-setting wt-group-setting--row">
+                      <p>Delete room</p>
+                      <button
+                        type="button"
+                        className="wt-room-delete"
+                        disabled={!isPrimaryHost || deletingRoom}
+                        onClick={() => void handleDeleteRoomNow()}
+                      >
+                        {deletingRoom ? 'Deleting…' : confirmDeleteArm ? 'Tap again to confirm' : 'Delete now'}
+                      </button>
                     </div>
                   </div>
                 )}

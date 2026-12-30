@@ -240,6 +240,10 @@ if (!roomColumns.includes('host_user_id')) {
   if (!cols.includes('creator_user_id')) db.exec('ALTER TABLE wt_rooms ADD COLUMN creator_user_id TEXT');
   db.exec('UPDATE wt_rooms SET creator_user_id = host_user_id WHERE creator_user_id IS NULL AND host_user_id IS NOT NULL');
 }
+{ // Scheduled room deletion (host-set auto-delete) (added Dec 2026)
+  const cols = db.prepare('PRAGMA table_info(wt_rooms)').all().map((c) => c.name);
+  if (!cols.includes('delete_after')) db.exec('ALTER TABLE wt_rooms ADD COLUMN delete_after TEXT');
+}
 { // Bot suggestion metadata on chat messages (added Dec 2026)
   const cols = db.prepare('PRAGMA table_info(wt_messages)').all().map((c) => c.name);
   if (!cols.includes('meta')) db.exec('ALTER TABLE wt_messages ADD COLUMN meta TEXT');
@@ -397,9 +401,10 @@ function parseRoomSettings(raw) {
       torboxUrl: typeof parsed?.torboxUrl === 'string' ? parsed.torboxUrl : null,
       torboxTitle: typeof parsed?.torboxTitle === 'string' ? parsed.torboxTitle : null,
       audioVariant: parseAudioVariant(parsed?.audioVariant),
+      deleteAfterDays: Number.isInteger(Number(parsed?.deleteAfterDays)) && Number(parsed.deleteAfterDays) >= 1 && Number(parsed.deleteAfterDays) <= 365 ? Number(parsed.deleteAfterDays) : null,
     };
   } catch {
-    return { sync: true, bot: true, youtube: false, shorts: false, youtubeVideoId: null, youtubeTitle: null, custom: false, customUrl: null, customTitle: null, customHls: false, customDrive: false, customFile: false, hlsUrl: null, hlsTitle: null, driveUrl: null, driveTitle: null, fileUrl: null, fileTitle: null, torbox: false, torboxUrl: null, torboxTitle: null, audioVariant: null };
+    return { sync: true, bot: true, youtube: false, shorts: false, youtubeVideoId: null, youtubeTitle: null, custom: false, customUrl: null, customTitle: null, customHls: false, customDrive: false, customFile: false, hlsUrl: null, hlsTitle: null, driveUrl: null, driveTitle: null, fileUrl: null, fileTitle: null, torbox: false, torboxUrl: null, torboxTitle: null, audioVariant: null, deleteAfterDays: null };
   }
 }
 
@@ -454,6 +459,7 @@ function mapRoom(row) {
     playbackState: row.playback_state,
     hostUserId: row.host_user_id || null,
     creatorUserId: row.creator_user_id || null,
+    deleteAfter: row.delete_after || null,
     settings: parseRoomSettings(row.settings),
     coHosts: loadCoHostIds(row.id),
     updatedAt: row.updated_at,
@@ -647,7 +653,24 @@ function hasActiveParticipants(roomId) {
   return false;
 }
 
+function deleteRoomNow(room) {
+  const roomId = String(room.id).toUpperCase();
+  for (const client of wss.clients) {
+    if (client.readyState === 1 && client.roomId === roomId) {
+      try { client.send(JSON.stringify({ type: 'room_deleted', roomId })); } catch { /* ignore */ }
+      try { client.close(4003, 'Room deleted'); } catch { /* ignore */ }
+    }
+  }
+  db.prepare('DELETE FROM wt_messages WHERE UPPER(room_id) = ?').run(roomId);
+  db.prepare('DELETE FROM wt_room_kicks WHERE room_id = ?').run(roomId);
+  db.prepare('DELETE FROM wt_room_hosts WHERE room_id = ?').run(roomId);
+  db.prepare('DELETE FROM wt_rooms WHERE id = ?').run(room.id);
+}
+
 function cleanupExpiredWatchParties() {
+  // Scheduled deletions (host-set auto-delete) run regardless of activity.
+  const due = db.prepare('SELECT * FROM wt_rooms WHERE delete_after IS NOT NULL AND delete_after <= ?').all(new Date().toISOString());
+  for (const row of due) deleteRoomNow(row);
   const cutoff = new Date(Date.now() - WATCH_PARTY_TTL_MS).toISOString();
   const candidates = db.prepare(`
     SELECT r.id
@@ -2431,6 +2454,36 @@ app.post('/api/rooms/:id/kick', requireAuth, rateLimit({ windowMs: 60_000, max: 
   }
   broadcastPresence(roomId);
   res.json({ ok: true, userId: targetUserId });
+});
+
+app.post('/api/rooms/:id/delete-schedule', requireAuth, rateLimit({ windowMs: 60_000, max: 10 }), (req, res) => {
+  const room = db.prepare('SELECT * FROM wt_rooms WHERE UPPER(id) = UPPER(?)').get(req.params.id);
+  if (!room || !canAccessRoom(room, req)) return res.status(404).json({ error: 'Room not found.' });
+  if (!isPrimaryHostOfRoom(room, req.user.id)) {
+    return res.status(403).json({ error: 'Only the original host can schedule room deletion.' });
+  }
+  const daysRaw = req.body?.days;
+  const days = daysRaw === null ? null : Number(daysRaw);
+  if (daysRaw !== null && (!Number.isInteger(days) || days < 1 || days > 365)) {
+    return res.status(400).json({ error: 'Choose between 1 and 365 days, or null to cancel.' });
+  }
+  const deleteAfter = days ? new Date(Date.now() + days * 86_400_000).toISOString() : null;
+  const merged = { ...parseRoomSettings(room.settings), deleteAfterDays: days };
+  db.prepare('UPDATE wt_rooms SET delete_after = ?, settings = ?, updated_at = ? WHERE id = ?')
+    .run(deleteAfter, JSON.stringify(merged), new Date().toISOString(), room.id);
+  const updated = mapRoom(db.prepare('SELECT * FROM wt_rooms WHERE id = ?').get(room.id));
+  broadcastRoomEvent(room.id, { type: 'room_updated', room: updated });
+  res.json({ room: updated });
+});
+
+app.delete('/api/rooms/:id', requireAuth, rateLimit({ windowMs: 60_000, max: 10 }), (req, res) => {
+  const room = db.prepare('SELECT * FROM wt_rooms WHERE UPPER(id) = UPPER(?)').get(req.params.id);
+  if (!room || !canAccessRoom(room, req)) return res.status(404).json({ error: 'Room not found.' });
+  if (!isPrimaryHostOfRoom(room, req.user.id)) {
+    return res.status(403).json({ error: 'Only the original host can delete this room.' });
+  }
+  deleteRoomNow(room);
+  res.json({ ok: true });
 });
 
 function roomSystemMessage(roomId, text) {
