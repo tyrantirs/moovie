@@ -447,6 +447,9 @@ export function WatchTogetherView() {
   const chatMessagesRef = useRef<HTMLDivElement>(null);
   const [showScrollUp, setShowScrollUp] = useState(false);
   const [showScrollDown, setShowScrollDown] = useState(false);
+  const [chatScrollActive, setChatScrollActive] = useState(false);
+  const chatScrollTimerRef = useRef<number | null>(null);
+  const programmaticScrollUntilRef = useRef(0);
   const [unseenChatCount, setUnseenChatCount] = useState(0);
   const chatNearBottomRef = useRef(true);
 
@@ -1182,6 +1185,7 @@ export function WatchTogetherView() {
     setUnseenChatCount(0);
     setShowScrollUp(false);
     setShowScrollDown(false);
+    setChatScrollActive(false);
   }, [activeRoom?.id]);
 
   const handleChatScroll = () => {
@@ -1193,13 +1197,21 @@ export function WatchTogetherView() {
     setShowScrollDown(!nearBottom);
     setShowScrollUp(el.scrollTop > 320);
     if (nearBottom) setUnseenChatCount(0);
+    // Arrows only appear while the user is actively scrolling manually;
+    // programmatic jumps (buttons/auto-follow) don't flash them.
+    if (Date.now() < programmaticScrollUntilRef.current) return;
+    setChatScrollActive(true);
+    if (chatScrollTimerRef.current) window.clearTimeout(chatScrollTimerRef.current);
+    chatScrollTimerRef.current = window.setTimeout(() => setChatScrollActive(false), 1200);
   };
 
   const jumpToChatTop = () => {
+    programmaticScrollUntilRef.current = Date.now() + 600;
     chatMessagesRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const jumpToChatBottom = () => {
+    programmaticScrollUntilRef.current = Date.now() + 600;
     const el = chatMessagesRef.current;
     if (el) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
   };
@@ -1210,6 +1222,7 @@ export function WatchTogetherView() {
     const lastMessage = messages[messages.length - 1];
     const isOwnMessage = lastMessage?.sender?.trim().toLowerCase() === displayName.trim().toLowerCase();
     if (chatNearBottomRef.current || isOwnMessage || !activeRoom?.id) {
+      programmaticScrollUntilRef.current = Date.now() + 400;
       el.scrollTop = el.scrollHeight;
       setUnseenChatCount(0);
     } else {
@@ -2154,7 +2167,7 @@ export function WatchTogetherView() {
                     })
                   )}
                 </div>
-                {(showScrollUp || showScrollDown) && (
+                {(chatScrollActive && (showScrollUp || showScrollDown)) && (
                   <div className="wt-chat__scroll-btns">
                     {showScrollUp && (
                       <button type="button" className="wt-chat__scroll-btn" onClick={jumpToChatTop} aria-label="Scroll to top of chat">
