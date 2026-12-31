@@ -1409,7 +1409,7 @@ export function WatchTogetherView() {
   const [chatPanelHeight, setChatPanelHeight] = useState<number | null>(null);
 
   useEffect(() => {
-    if (!stageFullscreen || !chatSplit) {
+    if (!(stageFullscreen || theatreMode) || !chatSplit) {
       setChatPanelHeight(null);
       return;
     }
@@ -1420,7 +1420,7 @@ export function WatchTogetherView() {
     const observer = new ResizeObserver(update);
     observer.observe(frame);
     return () => observer.disconnect();
-  }, [stageFullscreen, chatSplit, splitRatio, videoHeightRatio]);
+  }, [stageFullscreen, theatreMode, chatSplit, splitRatio, videoHeightRatio]);
 
   const handleChatSplitToggle = useCallback(() => {
     const stage = stageRef.current;
@@ -1432,8 +1432,14 @@ export function WatchTogetherView() {
       if (stage?.requestFullscreen) {
         void Promise.resolve(document.exitFullscreen?.())
           .then(() => stage.requestFullscreen())
-          .catch(() => {});
+          .catch(() => setTheatreMode(true));
+      } else {
+        // No Fullscreen API (e.g. Brave on iOS): theatre mode is the
+        // in-page approximation of the split layout.
+        setTheatreMode(true);
       }
+    } else if (theatreMode) {
+      setChatSplit((v) => !v);
     } else {
       setChatSplit((v) => !v);
     }
@@ -2038,7 +2044,7 @@ export function WatchTogetherView() {
             <div
               ref={stageRef}
               className={`wt-stage ${stageFullscreen ? 'wt-stage--fullscreen' : ''} ${chatSplit ? '' : 'wt-stage--chat-hidden'}`.trim()}
-              style={stageFullscreen && chatSplit ? { gridTemplateColumns: `minmax(0, ${splitRatio}fr) 12px minmax(260px, ${1 - splitRatio}fr)` } : undefined}
+              style={(stageFullscreen || theatreMode) && chatSplit ? { gridTemplateColumns: `minmax(0, ${splitRatio}fr) 12px minmax(260px, ${1 - splitRatio}fr)` } : undefined}
             >
               <section className="wt-stage__player-col">
                 <div
@@ -2107,7 +2113,7 @@ export function WatchTogetherView() {
                         episode={activeRoom.episode}
                         playbackCommand={playbackCommand}
                         onPlaybackStateChange={handlePlayerPlaybackState}
-                        chatSplit={{ active: chatSplit && stageFullscreen, onToggle: handleChatSplitToggle }}
+                        chatSplit={{ active: chatSplit && (stageFullscreen || theatreMode), onToggle: handleChatSplitToggle }}
                         onUnavailable={() => {
                           if (isEmbedServerIndex(activeRoom.serverIndex)) return;
                           addToast('Direct servers unavailable — switched to Vidgold.', 'info');
@@ -2128,7 +2134,7 @@ export function WatchTogetherView() {
                   </div>
                 </div>
 
-                {stageFullscreen && (
+                {(stageFullscreen || theatreMode) && (
                   <div
                     className="wt-stage__split-handle wt-stage__split-handle--horizontal"
                     role="separator"
@@ -2350,7 +2356,7 @@ export function WatchTogetherView() {
                 </div>
               </section>
 
-              {stageFullscreen && chatSplit && (
+              {(stageFullscreen || theatreMode) && chatSplit && (
                 <div
                   className="wt-stage__split-handle"
                   role="separator"
@@ -2366,7 +2372,7 @@ export function WatchTogetherView() {
               <aside
                 className="wt-chat"
                 aria-label="Room chat"
-                style={stageFullscreen && chatSplit && chatPanelHeight ? { height: chatPanelHeight } : undefined}
+                style={(stageFullscreen || theatreMode) && chatSplit && chatPanelHeight ? { height: chatPanelHeight } : undefined}
               >
                 {!youtubeMode && !customMode && (
                   <div className="wt-source-controls-mobile">

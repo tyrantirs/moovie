@@ -1765,7 +1765,13 @@ export function MooviePlayer({
     const el = containerRef.current;
     if (!el) return;
     if (!document.fullscreenElement) {
-      el.requestFullscreen?.().catch(() => {});
+      const request = (el.requestFullscreen || (el as HTMLElement & { webkitRequestFullscreen?: () => Promise<void> }).webkitRequestFullscreen)?.call(el);
+      Promise.resolve(request).then(undefined, () => {
+        // iOS/iPadOS (incl. Brave) has no element fullscreen: use the
+        // native video fullscreen instead of doing nothing silently.
+        const video = videoRef.current as (HTMLVideoElement & { webkitEnterFullscreen?: () => void }) | null;
+        try { video?.webkitEnterFullscreen?.(); } catch { /* unsupported */ }
+      });
     } else {
       document.exitFullscreen?.().catch(() => {});
     }

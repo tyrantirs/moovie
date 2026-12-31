@@ -1960,6 +1960,49 @@
   .wt-chat { display: none; }
 }
 
+// ── Theatre fallback (no Fullscreen API, e.g. Brave on iOS) ───────────────
+// Mirrors the fullscreen split inside the page: centered video with
+// black letterbox, chat panel matched to the video height beside it.
+.wt-page--theatre {
+  .wt-stage {
+    grid-template-columns: minmax(0, 7fr) minmax(280px, 3fr);
+    align-items: center;
+
+    @media (max-width: 1080px) {
+      grid-template-columns: 1fr;
+    }
+  }
+
+  .wt-stage__player-col {
+    position: relative;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .wt-player-wrap {
+    position: absolute;
+    inset: 0;
+    min-height: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .wt-player-frame {
+    max-height: 100%;
+    max-width: 100%;
+  }
+
+  .wt-chat {
+    align-self: center;
+  }
+
+  .wt-source-controls-desktop,
+  .wt-controls {
+    display: none;
+  }
+}
+
 .wt-stage__split-handle {
   position: relative;
   z-index: 5;
