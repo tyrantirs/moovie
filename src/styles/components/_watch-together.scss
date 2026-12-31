@@ -1976,12 +1976,15 @@
     transform: translate(-50%, -50%);
     border-radius: var(--r-pill);
     background: var(--rule-strong);
-    transition: background-color var(--dur-fast), height var(--dur-fast);
+    opacity: 0;
+    transition: background-color var(--dur-fast), height var(--dur-fast), width var(--dur-fast), opacity 0.18s ease;
   }
 
   &:hover::after,
-  &:focus-visible::after {
+  &:focus-visible::after,
+  &:active::after {
     background: var(--ember);
+    opacity: 1;
     height: 84px;
   }
 
@@ -1997,7 +2000,8 @@
     }
 
     &:hover::after,
-    &:focus-visible::after {
+    &:focus-visible::after,
+    &:active::after {
       width: 84px;
       height: 4px;
     }
