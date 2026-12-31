@@ -1765,9 +1765,8 @@ export function MooviePlayer({
     const el = containerRef.current;
     if (!el) return;
     if (!document.fullscreenElement) {
-      const request = (el.requestFullscreen || (el as HTMLElement & { webkitRequestFullscreen?: () => Promise<void> }).webkitRequestFullscreen)?.call(el);
       const enterNativeFullscreen = () => {
-        // iOS/iPadOS (incl. Brave) has no element fullscreen. Native
+        // iOS/iPadOS (incl. Brave on iPhone) has no element fullscreen. Native
         // video fullscreen only engages when the native controls
         // graft is enabled, so enable it right before entering and
         // restore it shortly after (the OS player takes over).
@@ -1784,7 +1783,26 @@ export function MooviePlayer({
           if (!video.webkitDisplayingFullscreen) video.controls = hadControls;
         }, 1200);
       };
-      Promise.resolve(request).then(undefined, enterNativeFullscreen);
+      const requestFn = el.requestFullscreen || (el as HTMLElement & { webkitRequestFullscreen?: () => Promise<void> }).webkitRequestFullscreen;
+      if (requestFn) {
+        // Call synchronously inside the tap/click so iOS Safari/iPad
+        // keeps transient activation; an async rejection fallback
+        // loses it and forces the native player (no custom seek bar).
+        try {
+          const request = requestFn.call(el) as Promise<void> | undefined;
+          Promise.resolve(request).catch(() => {
+            // Element fullscreen exists but was rejected (rare);
+            // only fall back natively if still not fullscreened.
+            window.setTimeout(() => {
+              if (!document.fullscreenElement) enterNativeFullscreen();
+            }, 60);
+          });
+        } catch {
+          enterNativeFullscreen();
+        }
+      } else {
+        enterNativeFullscreen();
+      }
     } else {
       document.exitFullscreen?.().catch(() => {});
     }
