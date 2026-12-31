@@ -61,12 +61,57 @@ const directServerForIndex = (index: number): DirectPlayerServer =>
 const embedProviderForIndex = (index: number): EmbedPlayerProvider =>
   index === 3 ? 'vidrift' : index === 4 ? 'vidmario' : 'vidgold';
 
-const CHAT_EMOJIS = [
-  '😀', '😁', '😂', '🤣', '😊', '😍', '😘', '😎', '🤩', '😏', '😌', '😴',
-  '😭', '😢', '😮', '😱', '😡', '🤔', '🙄', '😬', '🥹', '🫠', '💀', '👀',
-  '❤️', '💔', '💯', '🔥', '✨', '🎉', '🎬', '🍿', '🎥', '👍', '👎', '👏',
-  '🙏', '💪', '🤝', '🙌', '👋', '🫡', '🤯', '😱', '🥳', '😇', '🤗', '🫶',
-  '⭐', '💥', '🏆', '🚀', '🌙', '☕', '🍜', '🐱', '🐶',
+const CHAT_EMOJI_GROUPS: Array<{ label: string; emojis: string[] }> = [
+  { label: 'Smileys', emojis: [
+    '😀', '😁', '😂', '🤣', '😊', '😍', '😘', '😎', '🤩', '😏',
+    '😌', '😴', '😋', '😛', '😜', '🤪', '🥳', '😇', '🤗', '🫠',
+    '🙃', '😚', '😗', '😉', '😃', '😄', '😆', '😅', '☺️', '🙂',
+    '😺', '😸', '😻', '😼', '😽', '😾', '😿', '🙀', '😹',
+  ]},
+  { label: 'Crying & sad', emojis: [
+    '😭', '😢', '🥺', '😥', '😓', '😞', '😖', '😫', '😩', '😔',
+    '😕', '🙁', '☹️', '😟', '😰', '😨', '😱', '😳', '🥹', '😮‍💨',
+    '😤', '😡', '😠', '🤬', '💔', '🥀',
+  ]},
+  { label: 'Wow & love', emojis: [
+    '😮', '😯', '😲', '🤯', '❤️', '💯', '🔥', '✨', '💖', '💕',
+    '💓', '💗', '💙', '💚', '🖤', '🤍', '💜', '🫶', '❣️', '💘',
+    '💝', '🧡', '💛', '🤎',
+  ]},
+  { label: 'Sick & dizzy', emojis: [
+    '🤧', '🤒', '🤕', '😷', '🤢', '🤮', '🥴', '🥵', '🥶', '😵',
+    '😵‍💫', '🤠', '🥸', '🫡',
+  ]},
+  { label: 'Hands', emojis: [
+    '👍', '👎', '👏', '🙏', '💪', '🤝', '🙌', '👋', '👌', '✌️',
+    '🤞', '🫰', '🤲', '👐', '💅', '👀', '👂', '👃', '🫂',
+  ]},
+  { label: 'Animals', emojis: [
+    '🐱', '🐶', '🦊', '🐻', '🐼', '🐨', '🐯', '🦁', '🐮', '🐷',
+    '🐸', '🐵', '🙈', '🙉', '🙊', '🦄', '🐝', '🦋', '🐢', '🐙',
+    '🦑', '🦀', '🐠', '🐬', '🦩', '🦜', '🐔', '🦉',
+  ]},
+  { label: 'Food & fun', emojis: [
+    '🍿', '🎬', '🍜', '☕', '🎉', '🎂', '🍕', '🍔', '🍟', '🍩',
+    '🍦', '🍫', '🍷', '🍺', '🍾', '🎈', '🎁', '🏆', '⭐', '🌙',
+    '🚀', '💥', '🎥', '⚽', '🏀', '🎮', '🎲', '🎯', '🪩',
+  ]},
+  { label: 'Symbols', emojis: [
+    '🌟', '💫', '💬', '💭', '🌀', '💢', '❗', '❓', '💤', '💦',
+    '💨',
+  ]},
+  { label: 'More animated', emojis: [
+    '😙', '🥰', '🥲', '🤤', '😝', '🫪', '😬', '😑', '😐', '😶',
+    '🫥', '🤐', '🤔', '🤫', '🫢', '🤭', '🥱', '🫣', '🤨', '🧐',
+    '😒', '🙄', '🫤', '😧', '😦', '😣', '🫨', '🫩', '😪', '🤥',
+    '🤑', '🤓', '🤡', '💩', '😈', '👿', '👻', '💀', '🤖', '👹',
+    '⛄', '👽', '👾', '🌚', '🌝', '🌞', '🌛', '🌜', '⚡', '🫯',
+    '🎊', '🩵', '🩶', '🩷', '💞', '💌', '💟', '💋', '👣', '🫆',
+    '🧠', '🫀', '🩸', '🦠', '🦴', '🫦', '🦻', '🦶', '🦵', '🦿',
+    '🦾', '🤜', '🤛', '✊', '👊', '🫳', '🫴', '🫱', '🫲', '🫸',
+    '🫷', '🤚', '✋', '🖖', '🤟', '🤘', '🤙', '🤌', '🤏', '🫵',
+    '👉', '👈', '👆', '👇', '🖕', '🤳', '🪂', '🫈', '💃', '💐',
+  ]},
 ];
 
 function formatPlaybackTime(seconds: number): string {
@@ -2244,16 +2289,21 @@ export function WatchTogetherView() {
 
                 {emojiOpen && (
                   <div className="wt-chat__emoji-picker" role="group" aria-label="Emoji picker">
-                    {CHAT_EMOJIS.map((emoji) => (
-                      <button
-                        key={emoji}
-                        type="button"
-                        className="wt-chat__emoji"
-                        onClick={() => insertEmoji(emoji)}
-                        aria-label={`Insert ${emoji}`}
-                      >
-                        {isAnimatedEmoji(emoji) ? <AnimatedEmoji emoji={emoji} size={30} hoverOnly /> : emoji}
-                      </button>
+                    {CHAT_EMOJI_GROUPS.map((group) => (
+                      <React.Fragment key={group.label}>
+                        <span className="wt-chat__emoji-group-label">{group.label}</span>
+                        {group.emojis.map((emoji) => (
+                          <button
+                            key={`${group.label}-${emoji}`}
+                            type="button"
+                            className="wt-chat__emoji"
+                            onClick={() => insertEmoji(emoji)}
+                            aria-label={`Insert ${emoji}`}
+                          >
+                            {isAnimatedEmoji(emoji) ? <AnimatedEmoji emoji={emoji} size={30} hoverOnly /> : emoji}
+                          </button>
+                        ))}
+                      </React.Fragment>
                     ))}
                     <span className="wt-chat__emoji-credit">
                       Animated emojis by <a href="https://googlefonts.github.io/noto-emoji-animation/" target="_blank" rel="noreferrer">Google · Noto Emoji Animation (CC BY 4.0)</a>

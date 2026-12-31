@@ -47,6 +47,7 @@ interface AnimatedEmojiProps {
 export function AnimatedEmoji({ emoji, size = 28, hoverOnly = false }: AnimatedEmojiProps) {
   const containerRef = useRef<HTMLSpanElement | null>(null);
   const [failed, setFailed] = useState(false);
+  const [ready, setReady] = useState(false);
   const codepoint = emojiCodepoint(emoji);
 
   useEffect(() => {
@@ -59,50 +60,67 @@ export function AnimatedEmoji({ emoji, size = 28, hoverOnly = false }: AnimatedE
     let cancelled = false;
     let anim: AnimationItem | null = null;
     let observer: IntersectionObserver | null = null;
-    const onEnter = () => anim?.play();
-    const onLeave = () => {
-      anim?.pause();
-      anim?.goToAndStop(0, true);
-    };
-    loadAnimationData(codepoint)
-      .then((data) => {
-        if (cancelled || !containerRef.current) return;
-        anim = lottie.loadAnimation({
-          container: containerRef.current,
-          renderer: 'svg',
-          loop: true,
-          autoplay: false,
-          animationData: JSON.parse(JSON.stringify(data)),
-        });
-        anim.goToAndStop(0, true);
-        if (hoverOnly) {
-          container.addEventListener('mouseenter', onEnter);
-          container.addEventListener('focusin', onEnter);
-          container.addEventListener('mouseleave', onLeave);
-          container.addEventListener('focusout', onLeave);
-        } else {
-          observer = new IntersectionObserver(
-            (entries) => {
-              for (const entry of entries) {
-                if (entry.isIntersecting) anim?.play();
-                else anim?.pause();
-              }
-            },
-            { threshold: 0.05 },
-          );
-          observer.observe(containerRef.current);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) setFailed(true);
+    const ensureAnim = async (): Promise<AnimationItem | null> => {
+      if (anim) return anim;
+      const data = await loadAnimationData(codepoint);
+      if (cancelled || !containerRef.current) return null;
+      setReady(true);
+      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      if (cancelled || !containerRef.current) return null;
+      anim = lottie.loadAnimation({
+        container: containerRef.current,
+        renderer: 'svg',
+        loop: true,
+        autoplay: false,
+        animationData: JSON.parse(JSON.stringify(data)),
       });
+      anim.goToAndStop(0, true);
+      return anim;
+    };
+    const fail = () => {
+      if (!cancelled) setFailed(true);
+    };
+    if (hoverOnly) {
+      // Lazy: only fetch/play when actually hovered or focused, so a
+      // picker with hundreds of emojis does not download every file.
+      const onEnter = () => {
+        void ensureAnim().then((a) => a?.play()).catch(fail);
+      };
+      const onLeave = () => {
+        anim?.pause();
+        anim?.goToAndStop(0, true);
+      };
+      container.addEventListener('mouseenter', onEnter);
+      container.addEventListener('focusin', onEnter);
+      container.addEventListener('mouseleave', onLeave);
+      container.addEventListener('focusout', onLeave);
+      return () => {
+        cancelled = true;
+        container.removeEventListener('mouseenter', onEnter);
+        container.removeEventListener('focusin', onEnter);
+        container.removeEventListener('mouseleave', onLeave);
+        container.removeEventListener('focusout', onLeave);
+        anim?.destroy();
+      };
+    }
+    void ensureAnim()
+      .then((created) => {
+        if (!created || cancelled || !containerRef.current) return;
+        observer = new IntersectionObserver(
+          (entries) => {
+            for (const entry of entries) {
+              if (entry.isIntersecting) created.play();
+              else created.pause();
+            }
+          },
+          { threshold: 0.05 },
+        );
+        observer.observe(containerRef.current);
+      })
+      .catch(fail);
     return () => {
       cancelled = true;
       observer?.disconnect();
-      container.removeEventListener('mouseenter', onEnter);
-      container.removeEventListener('focusin', onEnter);
-      container.removeEventListener('mouseleave', onLeave);
-      container.removeEventListener('focusout', onLeave);
       anim?.destroy();
     };
   }, [codepoint, hoverOnly]);
@@ -115,7 +133,9 @@ export function AnimatedEmoji({ emoji, size = 28, hoverOnly = false }: AnimatedE
       style={{ width: size, height: size }}
       role="img"
       aria-label={emoji}
-    />
+    >
+      {!ready && <span style={{ fontSize: size, lineHeight: 1 }}>{emoji}</span>}
+    </span>
   );
 }
 
