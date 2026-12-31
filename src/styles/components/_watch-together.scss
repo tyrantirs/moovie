@@ -1938,6 +1938,13 @@
     margin-top: auto;
   }
 
+  // Server switcher and reload/controls panels stay out of
+  // fullscreen (they overlapped the centered video).
+  .wt-source-controls-desktop,
+  .wt-controls {
+    display: none;
+  }
+
   .wt-chat {
     height: 100%;
     max-height: none;
