@@ -1766,12 +1766,25 @@ export function MooviePlayer({
     if (!el) return;
     if (!document.fullscreenElement) {
       const request = (el.requestFullscreen || (el as HTMLElement & { webkitRequestFullscreen?: () => Promise<void> }).webkitRequestFullscreen)?.call(el);
-      Promise.resolve(request).then(undefined, () => {
-        // iOS/iPadOS (incl. Brave) has no element fullscreen: use the
-        // native video fullscreen instead of doing nothing silently.
-        const video = videoRef.current as (HTMLVideoElement & { webkitEnterFullscreen?: () => void }) | null;
-        try { video?.webkitEnterFullscreen?.(); } catch { /* unsupported */ }
-      });
+      const enterNativeFullscreen = () => {
+        // iOS/iPadOS (incl. Brave) has no element fullscreen. Native
+        // video fullscreen only engages when the native controls
+        // graft is enabled, so enable it right before entering and
+        // restore it shortly after (the OS player takes over).
+        const video = videoRef.current as (HTMLVideoElement & { webkitEnterFullscreen?: () => void; webkitDisplayingFullscreen?: boolean }) | null;
+        if (!video?.webkitEnterFullscreen) return;
+        const hadControls = video.controls;
+        try {
+          video.controls = true;
+          video.webkitEnterFullscreen();
+        } catch {
+          /* unsupported */
+        }
+        window.setTimeout(() => {
+          if (!video.webkitDisplayingFullscreen) video.controls = hadControls;
+        }, 1200);
+      };
+      Promise.resolve(request).then(undefined, enterNativeFullscreen);
     } else {
       document.exitFullscreen?.().catch(() => {});
     }
