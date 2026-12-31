@@ -1910,14 +1910,19 @@
   background: #000;
 
   .wt-stage__player-col {
+    position: relative;
     min-width: 0;
     min-height: 0;
   }
 
-  // Video panel itself sits centered in the left column, with black
-  // letterbox space above and below it.
+  // Video panel sits at the true vertical center of the screen
+  // (all screen sizes): the wrap spans the full column height and
+  // centers the frame, with black letterbox above and below. The
+  // resize handle and controls below anchor to the bottom instead
+  // of taking layout space that would push the video upward.
   .wt-player-wrap {
-    flex: 1 1 auto;
+    position: absolute;
+    inset: 0;
     min-height: 0;
     display: flex;
     align-items: center;
@@ -1926,6 +1931,11 @@
 
   .wt-player-frame {
     max-height: 100%;
+    max-width: 100%;
+  }
+
+  .wt-stage__split-handle--horizontal {
+    margin-top: auto;
   }
 
   .wt-chat {
