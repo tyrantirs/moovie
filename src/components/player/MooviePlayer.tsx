@@ -83,7 +83,6 @@ export interface MooviePlayerProps {
   onAudioVariantChange?: (cmd: { server: 'zekrom' | 'kyurem' | 'reshiram'; variantId?: string }) => void;
   onUnavailable?: () => void;
   onActiveServerChange?: (server: DirectPlayerServer) => void;
-  onRequestFullscreen?: () => void;
   chatSplit?: { active: boolean; onToggle: () => void } | null;
   playbackCommand?: PlaybackCommand | null;
   onPlaybackStateChange?: (event: PlaybackStateEvent) => void;
@@ -337,7 +336,6 @@ export function MooviePlayer({
   onReady,
   onUnavailable,
   onActiveServerChange,
-  onRequestFullscreen,
   chatSplit = null,
   playbackCommand = null,
   onPlaybackStateChange,
@@ -425,7 +423,6 @@ export function MooviePlayer({
   const activeEpisodeRef = useRef<HTMLButtonElement>(null);
   const [settingsView, setSettingsView] = useState<'main' | 'server' | 'quality' | 'subtitles' | 'speed' | 'introdb' | 'audio' | 'episodes'>('main');
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const [isActualFullscreen, setIsActualFullscreen] = useState(false);
   const [controlsVisible, setControlsVisible] = useState(true);
   const [seekFeedback, setSeekFeedback] = useState<string | null>(null);
   const [videoError, setVideoError] = useState(false);
@@ -1584,7 +1581,6 @@ export function MooviePlayer({
   useEffect(() => {
     const onFsChange = () => {
       setIsFullscreen(Boolean(document.fullscreenElement));
-      setIsActualFullscreen(document.fullscreenElement === containerRef.current);
     };
     document.addEventListener('fullscreenchange', onFsChange);
     return () => document.removeEventListener('fullscreenchange', onFsChange);
@@ -1766,33 +1762,12 @@ export function MooviePlayer({
   }, [settings.playback.rememberVolume, updateSettings]);
 
   const toggleFullscreen = useCallback(() => {
-    if (onRequestFullscreen) {
-      onRequestFullscreen();
-      return;
-    }
     const el = containerRef.current;
     if (!el) return;
     if (!document.fullscreenElement) {
       el.requestFullscreen?.().catch(() => {});
     } else {
       document.exitFullscreen?.().catch(() => {});
-    }
-  }, [onRequestFullscreen]);
-
-  const toggleActualFullscreen = useCallback(() => {
-    const el = containerRef.current;
-    if (!el) return;
-    if (document.fullscreenElement === el) {
-      void document.exitFullscreen?.().catch(() => {});
-      return;
-    }
-    const enter = () => {
-      void el.requestFullscreen?.().catch(() => {});
-    };
-    if (document.fullscreenElement) {
-      void document.exitFullscreen?.().then(enter).catch(enter);
-    } else {
-      enter();
     }
   }, []);
 
@@ -2855,7 +2830,7 @@ export function MooviePlayer({
                     isFullscreen={isFullscreen}
                   />
                 </button>
-                {ctrl.id === 'fullscreen' && chatSplit && isFullscreen && !isActualFullscreen && (
+                {ctrl.id === 'fullscreen' && chatSplit && isFullscreen && (
                   <button
                     type="button"
                     className={`moovie-player__btn moovie-player__chat-split-btn ${chatSplit.active ? 'is-active' : ''}`}
@@ -2865,22 +2840,6 @@ export function MooviePlayer({
                     onClick={() => chatSplit.onToggle()}
                   >
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.38 0 0 1 8 8v.5z" /></svg>
-                  </button>
-                )}
-                {ctrl.id === 'fullscreen' && onRequestFullscreen && (
-                  <button
-                    type="button"
-                    className={`moovie-player__btn moovie-player__actual-fs-btn ${isActualFullscreen ? 'is-active' : ''}`}
-                    title={isActualFullscreen ? 'Exit fullscreen (video only)' : 'Actual fullscreen (video only)'}
-                    aria-label="Actual fullscreen (video only)"
-                    aria-pressed={isActualFullscreen}
-                    onClick={() => toggleActualFullscreen()}
-                  >
-                    {isActualFullscreen ? (
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points="4 14 10 14 10 20" /><polyline points="20 10 14 10 14 4" /><line x1="10" y1="14" x2="3" y2="21" /><line x1="14" y1="10" x2="21" y2="3" /></svg>
-                    ) : (
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><polyline points="15 3 21 3 21 9" /><polyline points="9 21 3 21 3 15" /><line x1="21" y1="3" x2="14" y2="10" /><line x1="3" y1="21" x2="10" y2="14" /></svg>
-                    )}
                   </button>
                 )}
                 {ctrl.id === 'volume' && (

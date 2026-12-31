@@ -1406,16 +1406,20 @@ export function WatchTogetherView() {
     return () => document.removeEventListener('fullscreenchange', onFullscreenChange);
   }, []);
 
-  const handleStageFullscreenRequest = useCallback(() => {
-    if (document.fullscreenElement) {
-      void document.exitFullscreen?.().catch(() => {});
-      return;
-    }
-    const el = stageRef.current;
-    if (el?.requestFullscreen) {
-      void el.requestFullscreen().catch(() => setTheatreMode(true));
+  const handleChatSplitToggle = useCallback(() => {
+    const stage = stageRef.current;
+    const fsElement = document.fullscreenElement;
+    const inActualFullscreen = Boolean(fsElement && fsElement !== stage);
+    if (inActualFullscreen) {
+      // Video-only fullscreen -> switch to stage fullscreen with chat split.
+      setChatSplit(true);
+      if (stage?.requestFullscreen) {
+        void Promise.resolve(document.exitFullscreen?.())
+          .then(() => stage.requestFullscreen())
+          .catch(() => {});
+      }
     } else {
-      setTheatreMode(true);
+      setChatSplit((v) => !v);
     }
   }, []);
 
@@ -2087,8 +2091,7 @@ export function WatchTogetherView() {
                         episode={activeRoom.episode}
                         playbackCommand={playbackCommand}
                         onPlaybackStateChange={handlePlayerPlaybackState}
-                        onRequestFullscreen={handleStageFullscreenRequest}
-                        chatSplit={{ active: chatSplit, onToggle: () => setChatSplit((v) => !v) }}
+                        chatSplit={{ active: chatSplit && stageFullscreen, onToggle: handleChatSplitToggle }}
                         onUnavailable={() => {
                           if (isEmbedServerIndex(activeRoom.serverIndex)) return;
                           addToast('Direct servers unavailable — switched to Vidgold.', 'info');
