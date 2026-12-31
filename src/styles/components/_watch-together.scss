@@ -1898,12 +1898,8 @@
 }
 
 // ── Chat split (player fullscreen = stage fullscreen) ─────────────────────
-.wt-stage--chat-hidden {
-  grid-template-columns: minmax(0, 1fr);
-
-  .wt-chat { display: none; }
-}
-
+// Chat visibility only applies inside fullscreen; the normal layout
+// always shows chat.
 .wt-stage:fullscreen {
   grid-template-columns: minmax(0, 7fr) minmax(300px, 3fr);
   align-items: stretch;
@@ -1928,4 +1924,34 @@
 
 .wt-stage:fullscreen.wt-stage--chat-hidden {
   grid-template-columns: minmax(0, 1fr);
+
+  .wt-chat { display: none; }
+}
+
+.wt-stage__split-handle {
+  position: relative;
+  z-index: 5;
+  min-height: 0;
+  cursor: col-resize;
+  touch-action: none;
+  outline: none;
+
+  &::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 4px;
+    height: 56px;
+    transform: translate(-50%, -50%);
+    border-radius: var(--r-pill);
+    background: var(--rule-strong);
+    transition: background-color var(--dur-fast), height var(--dur-fast);
+  }
+
+  &:hover::after,
+  &:focus-visible::after {
+    background: var(--ember);
+    height: 84px;
+  }
 }

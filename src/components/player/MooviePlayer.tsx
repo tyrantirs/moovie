@@ -2836,7 +2836,7 @@ export function MooviePlayer({
                     isFullscreen={isFullscreen}
                   />
                 </button>
-                {ctrl.id === 'fullscreen' && chatSplit && (
+                {ctrl.id === 'fullscreen' && chatSplit && isFullscreen && (
                   <button
                     type="button"
                     className={`moovie-player__btn moovie-player__chat-split-btn ${chatSplit.active ? 'is-active' : ''}`}

@@ -511,6 +511,8 @@ export function WatchTogetherView() {
   const [isPartyPublic, setIsPartyPublic] = useState(true);
   const [theatreMode, setTheatreMode] = useState(false);
   const [chatSplit, setChatSplit] = useState(true);
+  const [splitRatio, setSplitRatio] = useState(0.7);
+  const splitRafRef = useRef(0);
   const [stageFullscreen, setStageFullscreen] = useState(false);
   const stageRef = useRef<HTMLDivElement | null>(null);
 
@@ -1415,6 +1417,43 @@ export function WatchTogetherView() {
     }
   }, []);
 
+  const handleSplitPointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    const stage = stageRef.current;
+    if (!stage) return;
+    event.preventDefault();
+    const rect = stage.getBoundingClientRect();
+    const pad = Number.parseFloat(window.getComputedStyle(stage).paddingLeft || '0') || 0;
+    const updateRatio = (clientX: number) => {
+      const ratio = (clientX - rect.left - pad) / Math.max(1, rect.width - pad * 2);
+      setSplitRatio(Math.min(0.85, Math.max(0.45, ratio)));
+    };
+    const onMove = (moveEvent: PointerEvent) => {
+      if (splitRafRef.current) cancelAnimationFrame(splitRafRef.current);
+      const clientX = moveEvent.clientX;
+      splitRafRef.current = window.requestAnimationFrame(() => updateRatio(clientX));
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      if (splitRafRef.current) cancelAnimationFrame(splitRafRef.current);
+      splitRafRef.current = 0;
+      document.body.style.cursor = '';
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    document.body.style.cursor = 'col-resize';
+  };
+
+  const handleSplitKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === 'ArrowLeft') {
+      event.preventDefault();
+      setSplitRatio((v) => Math.max(0.45, v - 0.02));
+    } else if (event.key === 'ArrowRight') {
+      event.preventDefault();
+      setSplitRatio((v) => Math.min(0.85, v + 0.02));
+    }
+  };
+
   const leaveRoom = () => {
     setActiveRoom(null);
     setMessages([]);
@@ -1887,14 +1926,6 @@ export function WatchTogetherView() {
                   Theatre Mode
                 </Button>
                 <Button
-                  variant={chatSplit ? 'primary' : 'outline'}
-                  size="sm"
-                  aria-pressed={chatSplit}
-                  onClick={() => setChatSplit((v) => !v)}
-                >
-                  Chat
-                </Button>
-                <Button
                   variant="outline"
                   size="sm"
                   onClick={() => setShowMediaPicker((v) => !v)}
@@ -1940,7 +1971,11 @@ export function WatchTogetherView() {
               </section>
             )}
 
-            <div ref={stageRef} className={`wt-stage ${stageFullscreen ? 'wt-stage--fullscreen' : ''} ${chatSplit ? '' : 'wt-stage--chat-hidden'}`.trim()}>
+            <div
+              ref={stageRef}
+              className={`wt-stage ${stageFullscreen ? 'wt-stage--fullscreen' : ''} ${chatSplit ? '' : 'wt-stage--chat-hidden'}`.trim()}
+              style={stageFullscreen && chatSplit ? { gridTemplateColumns: `minmax(0, ${splitRatio}fr) 12px minmax(260px, ${1 - splitRatio}fr)` } : undefined}
+            >
               <section className="wt-stage__player-col">
                 <div className="wt-player-wrap">
                   {ambientImage && (
@@ -2230,6 +2265,19 @@ export function WatchTogetherView() {
 
                 </div>
               </section>
+
+              {stageFullscreen && chatSplit && (
+                <div
+                  className="wt-stage__split-handle"
+                  role="separator"
+                  aria-orientation="vertical"
+                  aria-label="Drag to resize video and chat"
+                  aria-valuenow={Math.round(splitRatio * 100)}
+                  tabIndex={0}
+                  onPointerDown={handleSplitPointerDown}
+                  onKeyDown={handleSplitKeyDown}
+                />
+              )}
 
               <aside className="wt-chat" aria-label="Room chat">
                 {!youtubeMode && !customMode && (
