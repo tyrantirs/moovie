@@ -1896,3 +1896,36 @@
   color: var(--bone-400);
   font-size: var(--fs-xs);
 }
+
+// ── Chat split (player fullscreen = stage fullscreen) ─────────────────────
+.wt-stage--chat-hidden {
+  grid-template-columns: minmax(0, 1fr);
+
+  .wt-chat { display: none; }
+}
+
+.wt-stage:fullscreen {
+  grid-template-columns: minmax(0, 7fr) minmax(300px, 3fr);
+  align-items: stretch;
+  width: 100%;
+  height: 100%;
+  padding: var(--s-3);
+  box-sizing: border-box;
+  background: var(--ink-900);
+
+  .wt-stage__player-col {
+    min-width: 0;
+    justify-content: center;
+    min-height: 0;
+  }
+
+  .wt-chat {
+    height: 100%;
+    max-height: none;
+    min-height: 0;
+  }
+}
+
+.wt-stage:fullscreen.wt-stage--chat-hidden {
+  grid-template-columns: minmax(0, 1fr);
+}

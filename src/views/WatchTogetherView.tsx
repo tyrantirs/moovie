@@ -510,6 +510,9 @@ export function WatchTogetherView() {
   const [showMediaPicker, setShowMediaPicker] = useState(false);
   const [isPartyPublic, setIsPartyPublic] = useState(true);
   const [theatreMode, setTheatreMode] = useState(false);
+  const [chatSplit, setChatSplit] = useState(true);
+  const [stageFullscreen, setStageFullscreen] = useState(false);
+  const stageRef = useRef<HTMLDivElement | null>(null);
 
   const [lobbySearchInput, setLobbySearchInput] = useState('');
   const [lobbySearchQuery, setLobbySearchQuery] = useState('');
@@ -1393,6 +1396,25 @@ export function WatchTogetherView() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [theatreMode]);
 
+  useEffect(() => {
+    const onFullscreenChange = () => setStageFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener('fullscreenchange', onFullscreenChange);
+    return () => document.removeEventListener('fullscreenchange', onFullscreenChange);
+  }, []);
+
+  const handleStageFullscreenRequest = useCallback(() => {
+    if (document.fullscreenElement) {
+      void document.exitFullscreen?.().catch(() => {});
+      return;
+    }
+    const el = stageRef.current;
+    if (el?.requestFullscreen) {
+      void el.requestFullscreen().catch(() => setTheatreMode(true));
+    } else {
+      setTheatreMode(true);
+    }
+  }, []);
+
   const leaveRoom = () => {
     setActiveRoom(null);
     setMessages([]);
@@ -1865,6 +1887,14 @@ export function WatchTogetherView() {
                   Theatre Mode
                 </Button>
                 <Button
+                  variant={chatSplit ? 'primary' : 'outline'}
+                  size="sm"
+                  aria-pressed={chatSplit}
+                  onClick={() => setChatSplit((v) => !v)}
+                >
+                  Chat
+                </Button>
+                <Button
                   variant="outline"
                   size="sm"
                   onClick={() => setShowMediaPicker((v) => !v)}
@@ -1910,7 +1940,7 @@ export function WatchTogetherView() {
               </section>
             )}
 
-            <div className="wt-stage">
+            <div ref={stageRef} className={`wt-stage ${stageFullscreen ? 'wt-stage--fullscreen' : ''} ${chatSplit ? '' : 'wt-stage--chat-hidden'}`.trim()}>
               <section className="wt-stage__player-col">
                 <div className="wt-player-wrap">
                   {ambientImage && (
@@ -1972,6 +2002,8 @@ export function WatchTogetherView() {
                         episode={activeRoom.episode}
                         playbackCommand={playbackCommand}
                         onPlaybackStateChange={handlePlayerPlaybackState}
+                        onRequestFullscreen={handleStageFullscreenRequest}
+                        chatSplit={{ active: chatSplit, onToggle: () => setChatSplit((v) => !v) }}
                         onUnavailable={() => {
                           if (isEmbedServerIndex(activeRoom.serverIndex)) return;
                           addToast('Direct servers unavailable — switched to Vidgold.', 'info');
