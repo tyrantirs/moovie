@@ -3,6 +3,7 @@ import type { Metadata } from 'next';
 import { OpenPanelComponent } from '@openpanel/nextjs';
 import '@/styles/globals.scss';
 import { Providers } from '@/components/layout/Providers';
+import { ChunkReloadGuard } from '@/components/ChunkReloadGuard';
 
 export const metadata: Metadata = {
   title: {
@@ -41,6 +42,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           clientId="70042d8e-bf3f-4b80-a515-694957e34e16"
           trackScreenViews={true}
         />
+        <ChunkReloadGuard />
         <Providers>{children}</Providers>
       </body>
     </html>
