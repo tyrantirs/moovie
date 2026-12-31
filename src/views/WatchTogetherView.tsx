@@ -513,6 +513,8 @@ export function WatchTogetherView() {
   const [chatSplit, setChatSplit] = useState(true);
   const [splitRatio, setSplitRatio] = useState(0.7);
   const splitRafRef = useRef(0);
+  const [videoHeightRatio, setVideoHeightRatio] = useState<number | null>(null);
+  const videoSplitRafRef = useRef(0);
   const [stageFullscreen, setStageFullscreen] = useState(false);
   const stageRef = useRef<HTMLDivElement | null>(null);
 
@@ -1454,6 +1456,48 @@ export function WatchTogetherView() {
     }
   };
 
+  const handleVideoResizePointerDown = (event: React.PointerEvent<HTMLDivElement>) => {
+    const stage = stageRef.current;
+    if (!stage) return;
+    event.preventDefault();
+    const col = stage.querySelector<HTMLElement>('.wt-stage__player-col');
+    const frame = stage.querySelector<HTMLElement>('.wt-player-frame');
+    if (!col || !frame) return;
+    const colHeight = col.getBoundingClientRect().height;
+    if (colHeight <= 0) return;
+    const startY = event.clientY;
+    const startPx = frame.getBoundingClientRect().height;
+    const onMove = (moveEvent: PointerEvent) => {
+      if (videoSplitRafRef.current) cancelAnimationFrame(videoSplitRafRef.current);
+      const clientY = moveEvent.clientY;
+      videoSplitRafRef.current = window.requestAnimationFrame(() => {
+        const ratio = (startPx + (clientY - startY)) / colHeight;
+        setVideoHeightRatio(Math.min(0.9, Math.max(0.25, ratio)));
+      });
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      if (videoSplitRafRef.current) cancelAnimationFrame(videoSplitRafRef.current);
+      videoSplitRafRef.current = 0;
+      document.body.style.cursor = '';
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    document.body.style.cursor = 'row-resize';
+  };
+
+  const handleVideoResizeKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      const delta = event.key === 'ArrowDown' ? 0.02 : -0.02;
+      setVideoHeightRatio((v) => {
+        const base = v ?? 0.7;
+        return Math.min(0.9, Math.max(0.25, base + delta));
+      });
+    }
+  };
+
   const leaveRoom = () => {
     setActiveRoom(null);
     setMessages([]);
@@ -1977,7 +2021,10 @@ export function WatchTogetherView() {
               style={stageFullscreen && chatSplit ? { gridTemplateColumns: `minmax(0, ${splitRatio}fr) 12px minmax(260px, ${1 - splitRatio}fr)` } : undefined}
             >
               <section className="wt-stage__player-col">
-                <div className="wt-player-wrap">
+                <div
+                  className="wt-player-wrap"
+                  style={stageFullscreen && videoHeightRatio !== null ? { height: `${videoHeightRatio * 100}%`, flexShrink: 0 } : undefined}
+                >
                   {ambientImage && (
                     <div
                       className="wt-player-wrap__bloom"
@@ -1985,7 +2032,10 @@ export function WatchTogetherView() {
                       aria-hidden="true"
                     />
                   )}
-                  <div className={`wt-player-frame ${youtubeMode && shortsMode && !customMode ? 'wt-player-frame--shorts' : ''}`}>
+                  <div
+                    className={`wt-player-frame ${youtubeMode && shortsMode && !customMode ? 'wt-player-frame--shorts' : ''}`}
+                    style={stageFullscreen && videoHeightRatio !== null ? { height: '100%', width: 'auto', maxWidth: '100%', marginInline: 'auto' } : undefined}
+                  >
                     {customMode ? (
                       activeCustomUrl ? (
                         <CustomVideoPlayer key={activeCustomUrl} url={activeCustomUrl} roomId={activeRoom.id} />
@@ -2058,6 +2108,21 @@ export function WatchTogetherView() {
                     )}
                   </div>
                 </div>
+
+                {stageFullscreen && (
+                  <div
+                    className="wt-stage__split-handle wt-stage__split-handle--horizontal"
+                    role="separator"
+                    aria-orientation="horizontal"
+                    aria-label="Drag to resize video height"
+                    aria-valuenow={videoHeightRatio !== null ? Math.round(videoHeightRatio * 100) : undefined}
+                    title="Drag to resize video height · Double-click to reset"
+                    tabIndex={0}
+                    onPointerDown={handleVideoResizePointerDown}
+                    onKeyDown={handleVideoResizeKeyDown}
+                    onDoubleClick={() => setVideoHeightRatio(null)}
+                  />
+                )}
 
                 {youtubeMode && shortsMode && !customMode && (
                   <div className="wt-shorts__controls">

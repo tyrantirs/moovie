@@ -1954,4 +1954,22 @@
     background: var(--ember);
     height: 84px;
   }
+
+  &--horizontal {
+    height: 14px;
+    width: 100%;
+    flex: 0 0 auto;
+    cursor: row-resize;
+
+    &::after {
+      width: 56px;
+      height: 4px;
+    }
+
+    &:hover::after,
+    &:focus-visible::after {
+      width: 84px;
+      height: 4px;
+    }
+  }
 }
