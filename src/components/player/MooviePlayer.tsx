@@ -1580,10 +1580,15 @@ export function MooviePlayer({
 
   useEffect(() => {
     const onFsChange = () => {
-      setIsFullscreen(Boolean(document.fullscreenElement));
+      const doc = document as Document & { webkitFullscreenElement?: Element | null };
+      setIsFullscreen(Boolean(document.fullscreenElement || doc.webkitFullscreenElement));
     };
     document.addEventListener('fullscreenchange', onFsChange);
-    return () => document.removeEventListener('fullscreenchange', onFsChange);
+    document.addEventListener('webkitfullscreenchange', onFsChange);
+    return () => {
+      document.removeEventListener('fullscreenchange', onFsChange);
+      document.removeEventListener('webkitfullscreenchange', onFsChange);
+    };
   }, []);
 
   useEffect(() => {
@@ -2003,7 +2008,8 @@ export function MooviePlayer({
         void handleCastClick();
         break;
       case 'fullscreen':
-        toggleFullscreen();
+        // Pointer-up already handled fullscreen (iOS gesture path);
+        // click fires right after and would toggle it back off.
         break;
     }
   };
@@ -2859,6 +2865,7 @@ export function MooviePlayer({
                   aria-label={ctrl.label}
                   disabled={isDisabled}
                   onClick={() => handleControlClick(ctrl.id)}
+                  onPointerUp={ctrl.id === 'fullscreen' ? () => toggleFullscreen() : undefined}
                 >
                   <PlayerControlIcon
                     id={ctrl.id}
