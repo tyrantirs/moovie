@@ -2023,7 +2023,7 @@ export function WatchTogetherView() {
               <section className="wt-stage__player-col">
                 <div
                   className="wt-player-wrap"
-                  style={stageFullscreen && videoHeightRatio !== null ? { height: `${videoHeightRatio * 100}%`, flexShrink: 0 } : undefined}
+                  style={stageFullscreen && videoHeightRatio !== null ? { height: `${videoHeightRatio * 100}%`, flexShrink: 0, flexGrow: 0, marginBlock: 'auto' } : undefined}
                 >
                   {ambientImage && (
                     <div

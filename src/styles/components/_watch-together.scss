@@ -1907,12 +1907,25 @@
   height: 100%;
   padding: var(--s-3);
   box-sizing: border-box;
-  background: var(--ink-900);
+  background: #000;
 
   .wt-stage__player-col {
     min-width: 0;
-    justify-content: center;
     min-height: 0;
+  }
+
+  // Video panel itself sits centered in the left column, with black
+  // letterbox space above and below it.
+  .wt-player-wrap {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .wt-player-frame {
+    max-height: 100%;
   }
 
   .wt-chat {
