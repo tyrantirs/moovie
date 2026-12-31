@@ -1946,9 +1946,11 @@
   }
 
   .wt-chat {
-    height: 100%;
+    // Height is set inline to match the movie panel height;
+    // centered alongside it when that measurement is unavailable.
     max-height: none;
     min-height: 0;
+    align-self: center;
   }
 }
 

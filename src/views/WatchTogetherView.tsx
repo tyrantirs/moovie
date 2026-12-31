@@ -1401,10 +1401,26 @@ export function WatchTogetherView() {
   }, [theatreMode]);
 
   useEffect(() => {
-    const onFullscreenChange = () => setStageFullscreen(Boolean(document.fullscreenElement));
+    const onFullscreenChange = () => setStageFullscreen(document.fullscreenElement === stageRef.current);
     document.addEventListener('fullscreenchange', onFullscreenChange);
     return () => document.removeEventListener('fullscreenchange', onFullscreenChange);
   }, []);
+
+  const [chatPanelHeight, setChatPanelHeight] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (!stageFullscreen || !chatSplit) {
+      setChatPanelHeight(null);
+      return;
+    }
+    const frame = stageRef.current?.querySelector<HTMLElement>('.wt-player-frame');
+    if (!frame) return;
+    const update = () => setChatPanelHeight(frame.getBoundingClientRect().height);
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(frame);
+    return () => observer.disconnect();
+  }, [stageFullscreen, chatSplit, splitRatio, videoHeightRatio]);
 
   const handleChatSplitToggle = useCallback(() => {
     const stage = stageRef.current;
@@ -2347,7 +2363,11 @@ export function WatchTogetherView() {
                 />
               )}
 
-              <aside className="wt-chat" aria-label="Room chat">
+              <aside
+                className="wt-chat"
+                aria-label="Room chat"
+                style={stageFullscreen && chatSplit && chatPanelHeight ? { height: chatPanelHeight } : undefined}
+              >
                 {!youtubeMode && !customMode && (
                   <div className="wt-source-controls-mobile">
                     <PlayerSourceControls
