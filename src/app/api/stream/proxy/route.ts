@@ -100,7 +100,7 @@ export async function GET(request: NextRequest) {
   const signed = verifyProxyParam(rawTarget);
   const blocked = await shieldGuard(request, 'stream-proxy');
   if (blocked) return blocked;
-  if (isRateLimited(request, 'stream-proxy', 600, 60_000)) {
+  if (isRateLimited(request, 'stream-proxy', 3000, 60_000)) {
     void reportShield(request, 'stream-proxy', { rateLimited: true });
     return new NextResponse('Too many stream requests. Try again shortly.', { status: 429 });
   }
