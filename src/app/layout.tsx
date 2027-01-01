@@ -4,6 +4,7 @@ import { OpenPanelComponent } from '@openpanel/nextjs';
 import '@/styles/globals.scss';
 import { Providers } from '@/components/layout/Providers';
 import { ChunkReloadGuard } from '@/components/ChunkReloadGuard';
+import { DomainTransferNotice } from '@/components/DomainTransferNotice';
 
 export const metadata: Metadata = {
   title: {
@@ -43,6 +44,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           trackScreenViews={true}
         />
         <ChunkReloadGuard />
+        <DomainTransferNotice />
         <Providers>{children}</Providers>
       </body>
     </html>
