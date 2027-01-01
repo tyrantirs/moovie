@@ -426,6 +426,10 @@ export function MooviePlayer({
   const [controlsVisible, setControlsVisible] = useState(true);
   const [seekFeedback, setSeekFeedback] = useState<string | null>(null);
   const [videoError, setVideoError] = useState(false);
+  // Zekrom (NetMirror) is temporarily hidden: its media CDN is
+  // throttling our VPS IP (429 on every file). Flip back to false
+  // when the throttle lifts — resolver/UI code stays intact.
+  const ZEKROM_HIDDEN = true;
   const [activeServer, setActiveServer] = useState<'arceus' | 'giratina' | 'rayquaza' | 'dialga' | 'palkia' | 'zekrom' | 'reshiram' | 'kyurem'>('arceus');
   const [animeAudio, setAnimeAudio] = useState<'sub' | 'dub'>('sub');
   const [zekromVariantId, setZekromVariantId] = useState<string | null>(null);
@@ -438,6 +442,7 @@ export function MooviePlayer({
     if (server === 'zekrom' && activeServer === 'zekrom' && variantId && zekromVariantId === variantId) return;
     if (server === 'kyurem' && activeServer === 'kyurem' && variantId && kyuremVariantId === variantId) return;
     if (server === 'reshiram' && activeServer === 'reshiram') return;
+    if (ZEKROM_HIDDEN && server === 'zekrom') return;
     if (server === 'zekrom') setZekromVariantId(variantId || null);
     if (server === 'kyurem') setKyuremVariantId(variantId || null);
     void loadAnimeServer(server, animeAudio, variantId);
@@ -515,6 +520,7 @@ export function MooviePlayer({
         }
       }).catch(() => {});
     }
+    if (ZEKROM_HIDDEN) return;
     if (activeServer === 'zekrom' && streamInfo?.audioOptions?.length) return;
     if (zekromOptionsFetchRef.current === cacheKey) return;
     zekromOptionsFetchRef.current = cacheKey;
@@ -850,9 +856,11 @@ export function MooviePlayer({
         }
         // Giratina failed: fall through to the other direct servers
         // instead of dying straight to the embed fallback.
-        const gZekromOk = await tryLoadAnimeServer('zekrom', animeAudio, zekromVariantId || undefined);
-        if (cancelled) return;
-        if (gZekromOk) return;
+        if (!ZEKROM_HIDDEN) {
+          const gZekromOk = await tryLoadAnimeServer('zekrom', animeAudio, zekromVariantId || undefined);
+          if (cancelled) return;
+          if (gZekromOk) return;
+        }
         const gReshiramOk = await tryLoadAnimeServer('reshiram', animeAudio);
         if (cancelled) return;
         if (gReshiramOk) return;
@@ -945,10 +953,12 @@ export function MooviePlayer({
         setAssetBaseUrls(getStreamAssetBaseUrls(giratina.data.streamUrl, []));
         return;
       }
-      {
+      if (!ZEKROM_HIDDEN) {
         const zekromOk = await tryLoadAnimeServer('zekrom', animeAudio, zekromVariantId || undefined);
         if (cancelled) return;
         if (zekromOk) return;
+      }
+      {
         const reshiramOk = await tryLoadAnimeServer('reshiram', animeAudio);
         if (cancelled) return;
         if (reshiramOk) return;
@@ -2060,7 +2070,7 @@ export function MooviePlayer({
     : null;
   const kyuremDisplayOptions = activeServer === 'kyurem' ? (streamInfo?.audioOptions || kyuremAudioOptions || kyuremSyntheticOption) : kyuremAudioOptions;
   const kyuremActiveVariantId = activeServer === 'kyurem' ? (streamInfo?.audioVariantId || kyuremVariantId) : null;
-  const zekromPillOptions = zekromDisplayOptions && zekromDisplayOptions.length ? zekromDisplayOptions : [];
+  const zekromPillOptions = ZEKROM_HIDDEN ? [] : (zekromDisplayOptions && zekromDisplayOptions.length ? zekromDisplayOptions : []);
   const kyuremPillOptions = kyuremDisplayOptions && kyuremDisplayOptions.length ? kyuremDisplayOptions : [];
   const showReshiramPill = reshiramAvailable && activeServer !== 'reshiram';
   const audioVersionCount = zekromPillOptions.length + kyuremPillOptions.length + (showReshiramPill ? 1 : 0);
@@ -2530,6 +2540,7 @@ export function MooviePlayer({
                 >
                   Palkia
                 </button>
+                {!ZEKROM_HIDDEN && (
                 <button
                   type="button"
                   className={`moovie-player__pill ${activeServer === 'zekrom' ? 'is-active' : ''}`}
@@ -2537,6 +2548,7 @@ export function MooviePlayer({
                 >
                   Zekrom
                 </button>
+                )}
                 <button
                   type="button"
                   className={`moovie-player__pill ${activeServer === 'reshiram' ? 'is-active' : ''}`}

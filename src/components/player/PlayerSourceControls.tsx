@@ -74,7 +74,8 @@ export function PlayerSourceControls({
           {serverButton('rayquaza', 'Rayquaza', directServer === 'rayquaza', playingServer === 'rayquaza', () => onDirectServerChange('rayquaza'))}
           {serverButton('dialga', 'Dialga', directServer === 'dialga', playingServer === 'dialga', () => onDirectServerChange('dialga'))}
           {serverButton('palkia', 'Palkia', directServer === 'palkia', playingServer === 'palkia', () => onDirectServerChange('palkia'))}
-          {serverButton('zekrom', 'Zekrom', directServer === 'zekrom', playingServer === 'zekrom', () => onDirectServerChange('zekrom'))}
+          {/* Zekrom hidden while NetMirror CDN throttles our IP (429s) — flip back when it lifts. */}
+          {false && serverButton('zekrom', 'Zekrom', directServer === 'zekrom', playingServer === 'zekrom', () => onDirectServerChange('zekrom'))}
           {serverButton('reshiram', 'Reshiram', directServer === 'reshiram', playingServer === 'reshiram', () => onDirectServerChange('reshiram'))}
           {serverButton('kyurem', 'Kyurem', directServer === 'kyurem', playingServer === 'kyurem', () => onDirectServerChange('kyurem'))}
         </div>
