@@ -308,7 +308,7 @@ export async function fetchRayquazaStream(
     const lightspeedOrigin = typeof window !== 'undefined' && window.location.hostname.endsWith('.sbs')
       ? 'https://lightspeed.moovie.sbs'
       : 'https://lightspeed.moovie.fun';
-    const response = await fetch(`${lightspeedOrigin}/resolve?${params}`, { cache: 'no-store', headers: { Accept: 'application/json' } });
+    const response = await fetch(`${lightspeedOrigin}/resolve?${params}`, { cache: 'no-store', headers: { Accept: 'application/json' }, signal: AbortSignal.timeout(12_000) });
     const data = await response.json().catch(() => null) as PartnerStreamResponse | null;
     return { data, status: response.status };
   } catch {

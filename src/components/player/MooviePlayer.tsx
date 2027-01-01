@@ -848,6 +848,24 @@ export function MooviePlayer({
           setAssetBaseUrls(getStreamAssetBaseUrls(giratina.data.streamUrl, []));
           return;
         }
+        // Giratina failed: fall through to the other direct servers
+        // instead of dying straight to the embed fallback.
+        const gZekromOk = await tryLoadAnimeServer('zekrom', animeAudio, zekromVariantId || undefined);
+        if (cancelled) return;
+        if (gZekromOk) return;
+        const gReshiramOk = await tryLoadAnimeServer('reshiram', animeAudio);
+        if (cancelled) return;
+        if (gReshiramOk) return;
+        const gKyuremOk = await tryLoadAnimeServer('kyurem', animeAudio, kyuremVariantId || undefined);
+        if (cancelled) return;
+        if (gKyuremOk) return;
+        if (isAnime) {
+          for (const server of ['rayquaza', 'dialga', 'palkia'] as const) {
+            const ok = await tryLoadAnimeServer(server, animeAudio);
+            if (cancelled) return;
+            if (ok) return;
+          }
+        }
         setVideoError(true);
         return;
       }
