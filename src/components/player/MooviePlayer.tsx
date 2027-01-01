@@ -426,10 +426,10 @@ export function MooviePlayer({
   const [controlsVisible, setControlsVisible] = useState(true);
   const [seekFeedback, setSeekFeedback] = useState<string | null>(null);
   const [videoError, setVideoError] = useState(false);
-  // Zekrom (NetMirror) is temporarily hidden: its media CDN is
-  // throttling our VPS IP (429 on every file). Flip back to false
-  // when the throttle lifts — resolver/UI code stays intact.
-  const ZEKROM_HIDDEN = true;
+  // Zekrom (NetMirror) now plays browser-direct (see /api/anime/
+  // resolve direct mode) because its media CDN throttles our VPS
+  // IP. Set true again only if direct playback misbehaves.
+  const ZEKROM_HIDDEN = false;
   const [activeServer, setActiveServer] = useState<'arceus' | 'giratina' | 'rayquaza' | 'dialga' | 'palkia' | 'zekrom' | 'reshiram' | 'kyurem'>('arceus');
   const [animeAudio, setAnimeAudio] = useState<'sub' | 'dub'>('sub');
   const [zekromVariantId, setZekromVariantId] = useState<string | null>(null);
@@ -2103,9 +2103,10 @@ export function MooviePlayer({
 
       {streamUrl && (
         <video
+          key={streamUrl.startsWith('/api/') ? 'proxied' : 'direct'}
           ref={videoRef}
           className="moovie-player__video"
-          crossOrigin="anonymous"
+          crossOrigin={streamUrl.startsWith('/api/') || streamUrl.includes('/api/stream/proxy') ? 'anonymous' : undefined}
           playsInline
           autoPlay={!settings.playback.lowDataMode}
           onPlay={() => {

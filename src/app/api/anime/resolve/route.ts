@@ -20,11 +20,15 @@ import { signProxyUrl } from '@/lib/anime/proxySign';
 
 export const dynamic = 'force-dynamic';
 
-const SERVERS: Record<string, { label: string; resolve: AnimeResolver; needsMapping: boolean }> = {
+const SERVERS: Record<string, { label: string; resolve: AnimeResolver; needsMapping: boolean; direct?: boolean }> = {
   rayquaza: { label: 'Rayquaza', resolve: (input, mapping, signal) => resolveMegaPlay(input, mapping, signal), needsMapping: true },
   dialga: { label: 'Dialga', resolve: (input, mapping, signal) => resolveKaa(input, mapping, signal), needsMapping: false },
   palkia: { label: 'Palkia', resolve: (input, mapping, signal) => resolveReAnime(input, mapping, signal), needsMapping: true },
-  zekrom: { label: 'Zekrom', resolve: (input, mapping, signal) => resolveNetMirror(input, mapping, signal), needsMapping: false },
+  // Zekrom (NetMirror): browser-direct — the signed CDN MP4 is handed
+  // to the player as-is instead of proxied through our VPS, because
+  // NetMirror's media CDN throttles our server IP (aggregate proxy
+  // traffic) while viewers' own IPs are unaffected.
+  zekrom: { label: 'Zekrom', resolve: (input, mapping, signal) => resolveNetMirror(input, mapping, signal), needsMapping: false, direct: true },
   reshiram: { label: 'Reshiram', resolve: (input, mapping, signal) => resolveWhereWatch(input, mapping, signal), needsMapping: false },
   kyurem: { label: 'Kyurem', resolve: (input, mapping, signal) => resolveDramaHq(input, mapping, signal), needsMapping: false },
 };
@@ -87,17 +91,19 @@ export async function GET(request: NextRequest) {
       ...(variant ? { variantId: variant } : {}),
     };
     const result = await server.resolve(input, mapping as AnimeMapping, deadline.signal);
-    const streamUrl = signProxyUrl(result.masterUrl, result.referer, result.origin, 1800, result.xorPlaylistKey);
+    const streamUrl = server.direct
+      ? result.masterUrl
+      : signProxyUrl(result.masterUrl, result.referer, result.origin, 1800, result.xorPlaylistKey);
     return NextResponse.json({
       success: true,
-      mode: 'hls',
+      mode: server.direct ? 'direct' : 'hls',
       server: serverKey,
       serverLabel: server.label,
       streamUrl,
       quality: result.quality,
       subtitles: result.subtitles.map((track) => ({
         ...track,
-        url: signProxyUrl(track.url, result.referer, result.origin),
+        url: server.direct ? track.url : signProxyUrl(track.url, result.referer, result.origin),
       })),
       hasDub: result.hasDub,
       audioType: result.audioType,
