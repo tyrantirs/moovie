@@ -82,20 +82,30 @@ export async function GET(request: NextRequest) {
   if (!/^\d+$/.test(id) || (type === 'tv' && (!/^\d+$/.test(season) || !/^\d+$/.test(episode)))) {
     return json(request, { success: false, error: 'Invalid title or episode.' }, 400);
   }
-  const upstream = new URL(RESOLVER);
-  upstream.searchParams.set('provider', 'citadel');
-  upstream.searchParams.set('id', id);
-  if (type === 'tv') {
-    upstream.searchParams.set('season', season);
-    upstream.searchParams.set('episode', episode);
-  }
-  upstream.searchParams.set('cb', String(Date.now()));
-  try {
+  // Provider failover: citadel (primary) intermittently returns
+  // {data:null} for every title; cinejoy on the same upstream works.
+  // Try citadel first, fall back to cinejoy on empty/error.
+  const fetchProvider = async (provider: string) => {
+    const upstream = new URL(RESOLVER);
+    upstream.searchParams.set('provider', provider);
+    upstream.searchParams.set('id', id);
+    if (type === 'tv') {
+      upstream.searchParams.set('season', season);
+      upstream.searchParams.set('episode', episode);
+    }
+    upstream.searchParams.set('cb', String(Date.now()));
     const response = await fetch(upstream, { headers: REQUEST_HEADERS, cache: 'no-store', signal: AbortSignal.timeout(4500) });
-    if (!response.ok) return json(request, { success: false, error: `Citadel resolver returned ${response.status}.` }, 502);
-    const payload = await response.json();
-    const resolverData = payload?.data?.data ?? payload?.data;
-    const sources = resolverData?.sources;
+    if (!response.ok) return null;
+    const payload = await response.json().catch(() => null);
+    return (payload?.data?.data ?? payload?.data ?? null) as { sources?: unknown; captions?: unknown } | null;
+  };
+  try {
+    let resolverData = await fetchProvider('citadel').catch(() => null);
+    let sources = resolverData?.sources;
+    if (!Array.isArray(sources) || sources.length === 0) {
+      resolverData = await fetchProvider('cinejoy').catch(() => null);
+      sources = resolverData?.sources;
+    }
     if (!Array.isArray(sources) || sources.length === 0) return json(request, { success: false });
     const selected = sources[0];
     if (typeof selected?.url !== 'string') return json(request, { success: false });
