@@ -33,6 +33,20 @@ function timeoutSignal(signal: AbortSignal, ms: number): AbortSignal {
   return AbortSignal.any([signal, AbortSignal.timeout(ms)]);
 }
 
+async function probeStreamUrl(url: string, signal: AbortSignal): Promise<boolean> {
+  try {
+    const res = await fetch(url, {
+      method: 'GET',
+      headers: { 'User-Agent': ANIME_UA, Range: 'bytes=0-0', Accept: '*/*' },
+      signal: timeoutSignal(signal, 8000),
+    });
+    try { await res.body?.cancel(); } catch { /* ignore */ }
+    return res.status === 200 || res.status === 206;
+  } catch {
+    return false;
+  }
+}
+
 const audioOptionsCache = new Map<string, { at: number; options: Array<{ label: string; variantId: string }>; defaultVariantId?: string }>();
 
 function labelFromTitle(value: string): string {
@@ -281,7 +295,15 @@ export async function resolveNetMirror(
       if (!res.ok) continue;
       const html = await res.text();
       const streams = extractStreams(html);
-      const streamUrl = streams[0];
+      // Prefer a candidate the CDN actually serves right now; the
+      // first listed file is often on a host currently throttling us.
+      let streamUrl = streams[0];
+      for (const candidate of streams) {
+        if (await probeStreamUrl(candidate, signal)) {
+          streamUrl = candidate;
+          break;
+        }
+      }
       if (streamUrl) {
         return {
           masterUrl: streamUrl,

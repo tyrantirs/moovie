@@ -167,10 +167,13 @@ export async function GET(request: NextRequest) {
       headers.set('Content-Type', 'text/vtt; charset=utf-8');
       return new NextResponse(body, { status: 200, headers });
     }
+    if (upstream.status === 429 || upstream.status === 503) {
+      headers.set('Retry-After', upstream.headers.get('retry-after') || '10');
+    }
     return new NextResponse(upstream.body, { status: upstream.status, headers });
   } catch {
     const corsOrigin = allowedCorsOrigin(request);
-    return new NextResponse('Upstream stream unavailable', { status: 502, headers: corsOrigin ? { 'Access-Control-Allow-Origin': corsOrigin, Vary: 'Origin' } : { Vary: 'Origin' } });
+    return new NextResponse('Upstream stream unavailable', { status: 502, headers: { ...(corsOrigin ? { 'Access-Control-Allow-Origin': corsOrigin } : {}), Vary: 'Origin', 'Retry-After': '5' } });
   }
 }
 
