@@ -50,8 +50,10 @@ async function handleSubtitle(request: NextRequest, method: 'GET' | 'HEAD') {
         headers: {
           Accept: 'text/vtt, */*',
           'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36',
-          Referer: 'https://streamlyfun.nl/',
-          Origin: 'https://streamlyfun.nl',
+          // Arceus edge allowlists Origin moovie.fun only; streamlyfun
+          // headers now 403. Keep .fun (works regardless of page host).
+          Referer: 'https://moovie.fun/',
+          Origin: 'https://moovie.fun',
         },
         cache: 'no-store',
         redirect: 'manual',

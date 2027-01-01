@@ -105,7 +105,12 @@ export async function GET(request: NextRequest) {
       signal: AbortSignal.timeout(20000),
     });
     const contentType = upstream.headers.get('content-type') || '';
-    const looksLikePlaylist = /mpegurl/i.test(contentType) || /\.m3u8(?:$|\?)/i.test(target.pathname);
+    const looksLikePlaylist = /mpegurl/i.test(contentType)
+      || /\.m3u8(?:$|\?)/i.test(target.pathname)
+      // Some CDNs (cinejoy/nebula) serve variant playlists as
+      // playlist.jpg with an image/* content type; segment lines are
+      // relative, so they must still be rewritten through the proxy.
+      || /(?:^|\/)playlist\.(?:jpe?g|png|webp|txt)(?:$|\?)/i.test(target.pathname);
     const corsOrigin = allowedCorsOrigin(request);
     const headers = new Headers({
       ...(corsOrigin ? { 'Access-Control-Allow-Origin': corsOrigin, Vary: 'Origin' } : { Vary: 'Origin' }),
@@ -120,10 +125,17 @@ export async function GET(request: NextRequest) {
       const publicOrigin = (request.headers.get('host') || '').includes('.sbs')
         ? 'https://lightspeed.moovie.sbs'
         : 'https://lightspeed.moovie.fun';
-      const body = rewritePlaylist(await upstream.text(), target.toString(), referer, origin, publicOrigin);
-      headers.delete('content-length');
-      headers.set('Content-Type', 'application/vnd.apple.mpegurl; charset=utf-8');
-      return new NextResponse(body, { status: upstream.status, headers });
+      const rawBody = await upstream.text();
+      if (rawBody.trimStart().startsWith('#EXTM3U')) {
+        const body = rewritePlaylist(rawBody, target.toString(), referer, origin, publicOrigin);
+        headers.delete('content-length');
+        headers.delete('content-range');
+        headers.delete('accept-ranges');
+        headers.set('Content-Type', 'application/vnd.apple.mpegurl; charset=utf-8');
+        return new NextResponse(body, { status: 200, headers });
+      }
+      // Not actually a playlist (e.g. a real image): stream as-is.
+      return new NextResponse(rawBody, { status: upstream.status, headers });
     }
     return new NextResponse(upstream.body, { status: upstream.status, headers });
   } catch {
