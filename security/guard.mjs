@@ -26,7 +26,7 @@ const EVENTS_FILE = path.join(STATE_DIR, 'events.jsonl');
 const OFFSET_FILE = path.join(STATE_DIR, 'nginx-log.offset');
 const PUBLIC_BASE = (process.env.SHIELD_PUBLIC_BASE || 'https://moovie.fun').replace(/\/$/, '');
 const ALLOWED_HOSTS = new Set(
-  (process.env.SHIELD_ALLOWED_HOSTS || 'moovie.fun,www.moovie.fun,lightspeed.moovie.fun')
+  (process.env.SHIELD_ALLOWED_HOSTS || 'moovie.fun,www.moovie.fun,lightspeed.moovie.fun,moovie.sbs,www.moovie.sbs,lightspeed.moovie.sbs,proxy.moovie.sbs')
     .split(',').map((h) => h.trim().toLowerCase()).filter(Boolean),
 );
 const NGINX_BLOCKLIST_FILE = process.env.SHIELD_NGINX_BLOCKLIST_FILE || '/etc/nginx/moovie-blocklist.conf';
@@ -387,8 +387,9 @@ function buildEmbed({ title, color, ip, actionLabel, reason, detail, origin, ref
   const leechHost =
     (originHost && !ALLOWED_HOSTS.has(originHost) && originHost) ||
     (refererHost && !ALLOWED_HOSTS.has(refererHost) && refererHost);
-  if (leechHost) fields.push({ name: 'Scraper domain', value: String(leechHost).slice(0, 200), inline: true });
-  else if (exactUrl && !originHost && !refererHost) fields.push({ name: 'Scraper domain', value: 'None — direct call (no Origin/Referer)', inline: true });
+  if (leechHost) fields.push({ name: 'Foreign Origin/Referer', value: String(leechHost).slice(0, 200), inline: true });
+  else if (exactUrl && !originHost && !refererHost) fields.push({ name: 'Origin/Referer', value: 'None — direct call (no Origin/Referer)', inline: true });
+  else if (originHost || refererHost) fields.push({ name: 'Origin/Referer', value: `Origin: ${originHost || '—'} · Referer: ${refererHost || '—'}`, inline: true });
 
   const blockedNow = Boolean(state.entries[ip]);
   const components = [];
@@ -558,12 +559,12 @@ async function evaluate(event) {
   let exactUrl = String(event.url || '').slice(0, 600);
   if (!exactUrl && reqPath && !reqPath.startsWith('ssh')) {
     if (host) exactUrl = `https://${host}${reqPath.startsWith('/') ? reqPath : `/${reqPath}`}`;
-    else if (kind === 'luffy-resolve' || kind === 'luffy-proxy') exactUrl = `https://lightspeed.moovie.fun${reqPath.startsWith('/') ? reqPath : `/${reqPath}`}`;
+    else if (kind === 'luffy-resolve' || kind === 'luffy-proxy') exactUrl = `https://${(origin || '').includes('.sbs') ? 'lightspeed.moovie.sbs' : 'lightspeed.moovie.fun'}${reqPath.startsWith('/') ? reqPath : `/${reqPath}`}`;
     else exactUrl = `https://moovie.fun${reqPath.startsWith('/') ? reqPath : `/${reqPath}`}`;
   }
   // nginx maps the public lightspeed URLs to internal Next paths; show the
   // public URL people actually requested in Discord.
-  if (host === 'lightspeed.moovie.fun' && exactUrl.includes('/api/luffy')) {
+  if ((host === 'lightspeed.moovie.fun' || host === 'lightspeed.moovie.sbs') && exactUrl.includes('/api/luffy')) {
     exactUrl = exactUrl.replace('/api/luffy/proxy', '/proxy').replace('/api/luffy', '/resolve');
   }
   const normalized = { ...event, ip, kind, ua, path: reqPath, origin, referer, meta, source, host, url: exactUrl };
@@ -667,11 +668,11 @@ async function evaluate(event) {
   const sensitivePath = ['watch', 'resolve', 'proxy', 'rayquaza'].includes(pathClassFor(normalized));
   if (!hardHit && foreignOrigin && (STRICT_KINDS.has(kind) || SEGMENT_KINDS.has(kind) || (kind === 'edge' && sensitivePath))) {
     if (browserLike) add('foreign-origin', 50, { oncePerWindow: true });
-    else hardHit = hard('foreign-origin', `Origin ${originHost} is not moovie.fun`);
+    else hardHit = hard('foreign-origin', `Origin ${originHost} is not an allowed Moovie host`);
   }
   if (!hardHit && foreignReferer && (STRICT_KINDS.has(kind) || (kind === 'edge' && sensitivePath))) {
     if (browserLike) add('foreign-referer', 50, { oncePerWindow: true });
-    else hardHit = hard('foreign-referer', `Referer ${refererHost} is not moovie.fun`);
+    else hardHit = hard('foreign-referer', `Referer ${refererHost} is not an allowed Moovie host`);
   } else if (!hardHit && foreignReferer && SEGMENT_KINDS.has(kind)) {
     add('foreign-referer-segment', 50, { oncePerWindow: true });
   }
@@ -876,7 +877,9 @@ async function processLogLine(line) {
   else if (pathOnly.startsWith('/api/rayquaza/proxy')) kind = 'rayquaza-proxy';
   else if (pathOnly.startsWith('/api/rayquaza')) kind = 'rayquaza-resolve';
   if (!host) {
-    host = (pathOnly === '/resolve' || pathOnly === '/proxy') ? 'lightspeed.moovie.fun' : 'moovie.fun';
+    host = (pathOnly === '/resolve' || pathOnly === '/proxy')
+      ? ((referer || '').includes('.sbs') ? 'lightspeed.moovie.sbs' : 'lightspeed.moovie.fun')
+      : ((referer || '').includes('.sbs') ? 'moovie.sbs' : 'moovie.fun');
   }
   await evaluate({
     ip, kind, method, path: uri, ua, origin: origin || '', referer, source: 'nginx-log',
