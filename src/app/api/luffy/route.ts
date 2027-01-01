@@ -65,7 +65,9 @@ export function OPTIONS(request: NextRequest) {
 }
 
 export async function GET(request: NextRequest) {
-  const publicOrigin = 'https://lightspeed.moovie.fun';
+  const publicOrigin = (request.headers.get('host') || '').includes('.sbs')
+    ? 'https://lightspeed.moovie.sbs'
+    : 'https://lightspeed.moovie.fun';
   const params = request.nextUrl.searchParams;
   const id = params.get('id')?.trim() || '';
   const type = params.get('type') === 'tv' ? 'tv' : 'movie';
