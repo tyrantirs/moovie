@@ -1622,6 +1622,18 @@
     transition: background var(--dur-fast), transform var(--dur-fast), border-color var(--dur-fast);
     &:hover { transform: translateY(-1px); border-color: var(--rule-strong); background: rgba(25, 23, 20, 0.96); }
     span { color: var(--ember); font-size: 1.2rem; }
+
+    @media (max-width: 768px) {
+      right: var(--s-3);
+      bottom: calc(var(--s-3) + 76px);
+      gap: 0.3rem;
+      padding: 0.45rem 0.7rem;
+      font-size: 0.72rem;
+      line-height: 1;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.28);
+
+      span { font-size: 0.95rem; }
+    }
   }
 
   &__introdb-list {
