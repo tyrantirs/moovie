@@ -20,7 +20,25 @@ let tokenCache: { token: string; expiresAt: number } | null = null;
 // memory (plus the fastcdn nginx/Cloudflare edge cache in front of this
 // route) so AniList API calls stay far below rate limits.
 const RESPONSE_CACHE_MS = 5 * 60 * 1000;
+const FAILURE_CACHE_MS = 20 * 1000;
 const responseCache = new Map<string, { at: number; body: unknown }>();
+const failureCache = new Map<string, number>();
+type AniListResult =
+  | { kind: 'ok'; body: unknown }
+  | { kind: 'stale'; body: unknown }
+  | { kind: 'error'; status: number; error: string };
+
+const inFlight = new Map<string, Promise<AniListResult>>();
+
+function json(body: unknown, init?: { status?: number; stale?: boolean; retryAfter?: number }) {
+  const headers: Record<string, string> = {
+    'Cache-Control': 'public, max-age=60, s-maxage=300',
+    'Access-Control-Allow-Origin': '*',
+  };
+  if (init?.stale) headers['X-Stale'] = '1';
+  if (init?.retryAfter) headers['Retry-After'] = String(init.retryAfter);
+  return NextResponse.json(body, { status: init?.status ?? 200, headers });
+}
 let tokenPromise: Promise<string | null> | null = null;
 
 async function getAniListToken(): Promise<string | null> {
@@ -155,9 +173,9 @@ async function resolveTmdbId(kind: 'movie' | 'tv', media: AniListMedia): Promise
 export async function GET(request: NextRequest) {
   const blocked = await shieldGuard(request, 'anilist');
   if (blocked) return blocked;
-  if (isRateLimited(request, 'anilist', 30, 60_000)) {
+  if (isRateLimited(request, 'anilist', 60, 60_000)) {
     void reportShield(request, 'anilist', { rateLimited: true });
-    return NextResponse.json({ success: false, error: 'Too many requests. Try again shortly.' }, { status: 429 });
+    return json({ success: false, error: 'Too many requests. Try again shortly.' }, { status: 429 });
   }
 
   const listName = request.nextUrl.searchParams.get('list') || 'trending';
@@ -190,9 +208,38 @@ export async function GET(request: NextRequest) {
   const cacheKey = `${listName}|${page}|${genres.join(',')}|${tags.join(',')}|${format}|${sort.join(',')}|${yearMin}|${yearMax}`;
   const cached = responseCache.get(cacheKey);
   if (cached && Date.now() - cached.at < RESPONSE_CACHE_MS) {
-    return NextResponse.json(cached.body, { headers: { 'Cache-Control': 'public, max-age=60, s-maxage=300' } });
+    return json(cached.body);
   }
 
+  const fail = (status: number, error: string): AniListResult => {
+    failureCache.set(cacheKey, Date.now());
+    if (cached) return { kind: 'stale', body: cached.body };
+    return { kind: 'error', status, error };
+  };
+
+  if (!cached) {
+    const lastFail = failureCache.get(cacheKey);
+    if (lastFail && Date.now() - lastFail < FAILURE_CACHE_MS) {
+      return json(
+        { success: false, error: 'AniList is rate-limiting us. Try again in a few seconds.' },
+        { status: 502, retryAfter: 20 },
+      );
+    }
+  } else {
+    const lastFail = failureCache.get(cacheKey);
+    if (lastFail && Date.now() - lastFail < FAILURE_CACHE_MS) return json(cached.body, { stale: true });
+  }
+
+  const toResponse = (result: AniListResult) => {
+    if (result.kind === 'ok') return json(result.body);
+    if (result.kind === 'stale') return json(result.body, { stale: true });
+    return json({ success: false, error: result.error }, { status: result.status, retryAfter: 20 });
+  };
+
+  const pending = inFlight.get(cacheKey);
+  if (pending) return toResponse(await pending);
+
+  const work = (async (): Promise<AniListResult> => {
   try {
     const token = await getAniListToken();
     const res = await fetch(ANILIST_GRAPHQL, {
@@ -225,7 +272,7 @@ export async function GET(request: NextRequest) {
     if (!res.ok) {
       const errBody = await res.text().catch(() => '');
       console.error('[anilist] upstream error', res.status, errBody.slice(0, 300));
-      return NextResponse.json({ success: false, error: `AniList returned ${res.status}.` }, { status: 502 });
+      return fail(502, `AniList returned ${res.status}.`);
     }
     const payload = await res.json().catch(() => null) as {
       data?: { Page?: { pageInfo?: { hasNextPage?: boolean; currentPage?: number; lastPage?: number }; media?: AniListMedia[] } };
@@ -270,8 +317,17 @@ export async function GET(request: NextRequest) {
       for (const key of responseCache.keys()) { responseCache.delete(key); dropped += 1; if (dropped >= 100) break; }
     }
     responseCache.set(cacheKey, { at: Date.now(), body });
-    return NextResponse.json(body, { headers: { 'Cache-Control': 'public, max-age=60, s-maxage=300' } });
+    failureCache.delete(cacheKey);
+    return { kind: 'ok', body };
   } catch {
-    return NextResponse.json({ success: false, error: 'AniList is unavailable.' }, { status: 502 });
+    return fail(502, 'AniList is unavailable.');
+  }
+  })();
+
+  inFlight.set(cacheKey, work);
+  try {
+    return toResponse(await work);
+  } finally {
+    if (inFlight.get(cacheKey) === work) inFlight.delete(cacheKey);
   }
 }
