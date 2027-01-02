@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
+import fs from 'node:fs';
+import path from 'node:path';
 import { shieldGuard, reportShield } from '@/lib/shield';
 import { isRateLimited } from '@/lib/serverRateLimit';
 import tmdbClient from '@/lib/tmdb';
@@ -21,8 +23,51 @@ let tokenCache: { token: string; expiresAt: number } | null = null;
 // route) so AniList API calls stay far below rate limits.
 const RESPONSE_CACHE_MS = 5 * 60 * 1000;
 const FAILURE_CACHE_MS = 20 * 1000;
+const DISK_CACHE_FILE =
+  process.env.ANILIST_CACHE_FILE || '/var/lib/moovie/anilist-cache.json';
+const DISK_CACHE_MAX_MS = 24 * 60 * 60 * 1000;
 const responseCache = new Map<string, { at: number; body: unknown }>();
 const failureCache = new Map<string, number>();
+let rateLimitedUntil = 0;
+
+function loadDiskCache(): void {
+  try {
+    const raw = fs.readFileSync(DISK_CACHE_FILE, 'utf8');
+    const parsed = JSON.parse(raw) as Record<string, { at?: unknown; body?: unknown }>;
+    const now = Date.now();
+    for (const [key, entry] of Object.entries(parsed)) {
+      if (
+        entry &&
+        typeof entry.at === 'number' &&
+        now - entry.at < DISK_CACHE_MAX_MS &&
+        entry.body &&
+        typeof entry.body === 'object'
+      ) {
+        responseCache.set(key, { at: entry.at, body: entry.body });
+      }
+    }
+  } catch {
+    // No cache yet (or unreadable) — start cold.
+  }
+}
+
+function persistDiskCache(): void {
+  try {
+    const now = Date.now();
+    const out: Record<string, { at: number; body: unknown }> = {};
+    for (const [key, entry] of responseCache) {
+      if (now - entry.at < DISK_CACHE_MAX_MS) out[key] = entry;
+    }
+    fs.mkdirSync(path.dirname(DISK_CACHE_FILE), { recursive: true });
+    const tmp = `${DISK_CACHE_FILE}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(out));
+    fs.renameSync(tmp, DISK_CACHE_FILE);
+  } catch {
+    // Cache persistence is best-effort.
+  }
+}
+
+loadDiskCache();
 type AniListResult =
   | { kind: 'ok'; body: unknown }
   | { kind: 'stale'; body: unknown }
@@ -217,6 +262,10 @@ export async function GET(request: NextRequest) {
     return { kind: 'error', status, error };
   };
 
+  if (cached && Date.now() < rateLimitedUntil) {
+    return json(cached.body, { stale: true });
+  }
+
   if (!cached) {
     const lastFail = failureCache.get(cacheKey);
     if (lastFail && Date.now() - lastFail < FAILURE_CACHE_MS) {
@@ -272,6 +321,17 @@ export async function GET(request: NextRequest) {
     if (!res.ok) {
       const errBody = await res.text().catch(() => '');
       console.error('[anilist] upstream error', res.status, errBody.slice(0, 300));
+      if (res.status === 429) {
+        const retryAfterSec = Math.max(0, parseInt(res.headers.get('retry-after') || '', 10) || 0);
+        const resetSec = Math.max(0, parseInt(res.headers.get('x-ratelimit-reset') || '', 10) || 0);
+        const nowSec = Math.floor(Date.now() / 1000);
+        const waitMs = retryAfterSec
+          ? retryAfterSec * 1000
+          : resetSec > nowSec
+            ? (resetSec - nowSec) * 1000
+            : 30_000;
+        rateLimitedUntil = Date.now() + Math.min(300_000, Math.max(10_000, waitMs));
+      }
       return fail(502, `AniList returned ${res.status}.`);
     }
     const payload = await res.json().catch(() => null) as {
@@ -317,6 +377,7 @@ export async function GET(request: NextRequest) {
       for (const key of responseCache.keys()) { responseCache.delete(key); dropped += 1; if (dropped >= 100) break; }
     }
     responseCache.set(cacheKey, { at: Date.now(), body });
+    persistDiskCache();
     failureCache.delete(cacheKey);
     return { kind: 'ok', body };
   } catch {
