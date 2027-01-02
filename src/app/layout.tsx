@@ -1,10 +1,10 @@
 import React from 'react';
 import type { Metadata } from 'next';
-import { OpenPanelComponent } from '@openpanel/nextjs';
 import '@/styles/globals.scss';
 import { Providers } from '@/components/layout/Providers';
 import { ChunkReloadGuard } from '@/components/ChunkReloadGuard';
 import { DomainTransferNotice } from '@/components/DomainTransferNotice';
+import { OpenPanelAnalytics } from '@/components/OpenPanelAnalytics';
 
 export const metadata: Metadata = {
   title: {
@@ -39,10 +39,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         />
       </head>
       <body>
-        <OpenPanelComponent
-          clientId="70042d8e-bf3f-4b80-a515-694957e34e16"
-          trackScreenViews={true}
-        />
+        <OpenPanelAnalytics />
         <ChunkReloadGuard />
         <DomainTransferNotice />
         <Providers>{children}</Providers>
