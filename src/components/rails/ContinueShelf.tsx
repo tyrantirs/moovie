@@ -4,7 +4,7 @@ import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { Rail } from './Rail';
 import { getViewHistory, type ViewedItem } from '@/lib/history';
-import { listProgress, type TitleProgress } from '@/lib/progress';
+import { clearAllProgress, listProgress, type TitleProgress } from '@/lib/progress';
 import { getWebImage } from '@/lib/image';
 import { loadSettings } from '@/lib/settings';
 
@@ -29,6 +29,13 @@ export function ContinueShelf({
   eyebrow?: string;
 }) {
   const [entries, setEntries] = useState<Entry[]>([]);
+  const [confirmClear, setConfirmClear] = useState(false);
+
+  useEffect(() => {
+    if (!confirmClear) return;
+    const timer = window.setTimeout(() => setConfirmClear(false), 4000);
+    return () => window.clearTimeout(timer);
+  }, [confirmClear]);
 
   useEffect(() => {
     const compute = () => {
@@ -81,8 +88,28 @@ export function ContinueShelf({
 
   if (entries.length === 0) return null;
 
+  const handleClear = () => {
+    if (!confirmClear) {
+      setConfirmClear(true);
+      return;
+    }
+    clearAllProgress();
+    setConfirmClear(false);
+    setEntries([]);
+  };
+
   return (
-    <Rail title={title} eyebrow={eyebrow} density="keyart" peekRoom={false}>
+    <Rail title={title} eyebrow={eyebrow} density="keyart" peekRoom={false} headerAction={(
+      <button
+        type="button"
+        className={`continue__clear ${confirmClear ? 'is-confirming' : ''}`}
+        onClick={handleClear}
+        aria-label={confirmClear ? 'Tap again to clear Continue Watching' : 'Clear Continue Watching'}
+        aria-pressed={confirmClear}
+      >
+        {confirmClear ? 'Tap again to confirm' : 'Clear'}
+      </button>
+    )}>
       {entries.map((entry) => (
         <article key={`cw-${entry.type}-${entry.id}`} className="continue">
           <Link href={entry.resumePath} className="continue__link" aria-label={entry.ariaLabel}>

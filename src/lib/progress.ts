@@ -185,6 +185,28 @@ export function listProgress(): TitleProgress[] {
   }));
 }
 
+export function removeProgressEntry(
+  mediaId: string | number,
+  type: 'movie' | 'tv',
+  season?: number,
+  episode?: number,
+): void {
+  const map = getAllProgress();
+  delete map[buildKey(mediaId, type, season, episode)];
+  writeStorage(PROGRESS_KEY, map);
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event('moovie:progress-updated'));
+  }
+}
+
+export function clearAllProgress(): void {
+  writeStorage(PROGRESS_KEY, {});
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event('moovie:progress-updated'));
+    window.dispatchEvent(new Event('moovie:continue-cleared'));
+  }
+}
+
 export function startProgressTracking(
   mediaId: string | number,
   type: 'movie' | 'tv',

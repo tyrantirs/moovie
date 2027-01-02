@@ -22,6 +22,7 @@ interface RailProps {
   density?: Density;
   peekRoom?: boolean;
   columns?: Columns;
+  headerAction?: React.ReactNode;
   children: React.ReactNode;
 }
 
@@ -43,6 +44,7 @@ export function Rail({
   density = 'poster',
   peekRoom = true,
   columns = {},
+  headerAction,
   children,
 }: RailProps) {
   const trackRef = useRef<HTMLDivElement>(null);
@@ -96,6 +98,7 @@ export function Rail({
           </div>
 
           <div className="rail__header-right">
+            {headerAction}
             {moreTo && (
               <Link href={moreTo} className="rail__more">
                 <span>{moreLabel}</span>
