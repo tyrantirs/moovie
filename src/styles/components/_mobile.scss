@@ -5,6 +5,10 @@
 .mobile-search-backdrop { display: none; }
 
 @media (max-width: 768px) {
+  // Watch Together room entry points are desktop-only for now.
+  .billboard__watch-together,
+  .masthead__watch-together { display: none !important; }
+
   .comments-section { width: 100%; max-width: none; margin-top: var(--s-4); padding-top: 0; gap: var(--s-3); }
   .comments-section__title { font-size: var(--fs-md); }
   .comments-section__head { gap: var(--s-2); }

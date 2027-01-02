@@ -281,6 +281,7 @@ export function BillboardHero({
             variant="outline"
             size="lg"
             iconOnly
+            className="billboard__watch-together"
             to={`/watch-together?type=${type}&id=${id}`}
             aria-label={`Watch ${title} together`}
             title="Watch Together"
